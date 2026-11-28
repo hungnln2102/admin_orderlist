@@ -19,6 +19,8 @@ export interface SupplierCostLogItem {
   supply_id: number;
   id_order: string;
   supplier_name: string;
+  information_order?: string | null;
+  slot?: string | null;
   import_cost: number;
   remaining_debt: number;
   receipt_allocations: { receipt_id: number; amount: number }[];

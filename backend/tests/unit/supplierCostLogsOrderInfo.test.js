@@ -1,0 +1,65 @@
+require("module-alias/register");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const { db } = require("../../src/db");
+const { getSupplierCostLogs } = require("../../src/domains/suppliers/services/supplierService");
+
+test("getSupplierCostLogs joins order_list and maps information_order and slot safely", async () => {
+  const originalRaw = db.raw;
+  const calls = [];
+  db.raw = async (sql, params) => {
+    calls.push({ sql, params });
+    if (sql.includes("COUNT(*) AS total")) {
+      return { rows: [{ total: "2" }] };
+    }
+    return {
+      rows: [
+        {
+          id: 101,
+          order_list_id: 501,
+          supply_id: 7,
+          id_order: "MAVK4HX3Z",
+          import_cost: "190000",
+          remaining_debt: "190000",
+          receipt_allocations: null,
+          ncc_payment_status: "Chưa Thanh Toán",
+          logged_at: "2026-11-25T10:00:00.000Z",
+          supplier_name: "@rocky_VIVA",
+          information_order: "  Isabelle67.Bernard@outlook.com  ",
+          slot: "Slot 2",
+        },
+        {
+          id: 102,
+          order_list_id: null,
+          supply_id: 7,
+          id_order: "MAVKOLD01",
+          import_cost: "150000",
+          remaining_debt: "0",
+          receipt_allocations: [{ receipt_id: 12, amount: 150000 }],
+          ncc_payment_status: "Đã Thanh Toán",
+          logged_at: "2026-11-20T10:00:00.000Z",
+          supplier_name: "@rocky_VIVA",
+          information_order: "   ",
+          slot: null,
+        },
+      ],
+    };
+  };
+
+  try {
+    const result = await getSupplierCostLogs({ supplierId: 7, page: 1, limit: 10 });
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].sql, /LEFT JOIN\s+\S*order_list\s+o\s+ON\s+o\.id\s*=\s*l\.order_list_id/i);
+    assert.match(calls[1].sql, /o\.information_order\s+AS\s+information_order/i);
+    assert.match(calls[1].sql, /o\.slot\s+AS\s+slot/i);
+
+    assert.equal(result.data.length, 2);
+    assert.equal(result.data[0].information_order, "Isabelle67.Bernard@outlook.com");
+    assert.equal(result.data[0].slot, "Slot 2");
+    assert.equal(result.data[1].information_order, null);
+    assert.equal(result.data[1].slot, null);
+  } finally {
+    db.raw = originalRaw;
+  }
+});

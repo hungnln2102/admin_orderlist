@@ -14,6 +14,7 @@ const { getDefaultShopBank } = require("@/domains/orders/services/orderService")
 
 const S_COLS = COLS.SUPPLIER;
 const LOG_COLS = COLS.SUPPLIER_ORDER_COST_LOG;
+const O_COLS = COLS.ORDER_LIST;
 const remainingDebtSql = supplierOrderRemainingSql("l");
 const paidCostSql = `CASE
   WHEN l.${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.PAID}' THEN l.${LOG_COLS.IMPORT_COST}
@@ -205,9 +206,12 @@ const getSupplierCostLogs = async ({
         FROM (${supplierOrderPaymentsSql("l")}) p) AS receipt_allocations,
       COALESCE(l.${LOG_COLS.NCC_PAYMENT_STATUS}, '${SUPPLIER_PAYMENT_STATUS.UNPAID}') AS ncc_payment_status,
       l.${LOG_COLS.LOGGED_AT},
-      s.${S_COLS.SUPPLIER_NAME}
+      s.${S_COLS.SUPPLIER_NAME},
+      o.${O_COLS.INFORMATION_ORDER} AS information_order,
+      o.${O_COLS.SLOT} AS slot
     FROM ${TABLES.SUPPLIER_ORDER_COST_LOG} l
     JOIN ${TABLES.SUPPLIER} s ON s.${S_COLS.ID} = l.${LOG_COLS.SUPPLY_ID}
+    LEFT JOIN ${TABLES.ORDER_LIST} o ON o.${O_COLS.ID} = l.${LOG_COLS.ORDER_LIST_ID}
     ${whereClause}
     ORDER BY l.${LOG_COLS.LOGGED_AT} DESC, l.${LOG_COLS.ID} DESC
     LIMIT ? OFFSET ?
@@ -221,6 +225,8 @@ const getSupplierCostLogs = async ({
     supply_id: r[LOG_COLS.SUPPLY_ID],
     id_order: r[LOG_COLS.ID_ORDER],
     supplier_name: r[S_COLS.SUPPLIER_NAME] || "N/A",
+    information_order: r.information_order ? String(r.information_order).trim() : null,
+    slot: r.slot ? String(r.slot).trim() : null,
     import_cost: parseFloat(r.import_cost || 0),
     remaining_debt: Number(r.remaining_debt),
     receipt_allocations: r.receipt_allocations || [],

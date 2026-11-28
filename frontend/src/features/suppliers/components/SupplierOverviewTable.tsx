@@ -1,4 +1,4 @@
-import { TablePagination } from "@/shared/components/TablePagination";
+import { CopyButton, TablePagination } from "@/shared/components";
 import React from "react";
 import {
   ChevronDown,
@@ -337,6 +337,7 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                         <tr>
                                           <th className="py-2.5 px-3 text-center">STT</th>
                                           <th className="py-2.5 px-4">MÃ ĐƠN HÀNG</th>
+                                          <th className="py-2.5 px-4">THÔNG TIN ĐƠN HÀNG</th>
                                           <th className="py-2.5 px-4 text-right">CHI PHÍ / CÔNG NỢ</th>
                                           <th className="py-2.5 px-4 text-center">TRẠNG THÁI TT</th>
                                           <th className="py-2.5 px-4 text-center">NGÀY GHI NHẬN</th>
@@ -351,13 +352,47 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                             <td className="py-2.5 px-3 text-center text-slate-500 text-[11px]">
                                               {startIndex + idx + 1}
                                             </td>
-                                            <td className="py-2.5 px-4 font-mono font-bold text-cyan-400">
+                                            <td className="py-2.5 px-4 font-mono font-bold text-cyan-400 whitespace-nowrap">
                                               {log.id_order}
                                               {log.receipt_allocations?.map((allocation) => (
                                                 <div key={allocation.receipt_id} className="mt-1 text-[11px] font-normal text-slate-400">
                                                   Biên lai #{allocation.receipt_id} · {formatCurrency(allocation.amount)}
                                                 </div>
                                               ))}
+                                            </td>
+                                            <td className="py-2.5 px-4 max-w-[300px]">
+                                              {log.information_order || log.slot ? (
+                                                <div className="space-y-0.5">
+                                                  {log.information_order && (
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                      <span
+                                                        className="truncate font-medium text-slate-200"
+                                                        title={log.information_order}
+                                                      >
+                                                        {log.information_order}
+                                                      </span>
+                                                      <CopyButton
+                                                        text={log.information_order}
+                                                        itemKey={`supplier-log-info-${log.id}`}
+                                                        copiedLabel=""
+                                                        size="xs"
+                                                        variant="ghost"
+                                                        className="shrink-0"
+                                                      />
+                                                    </div>
+                                                  )}
+                                                  {log.slot && (
+                                                    <div
+                                                      className="truncate font-mono text-[11px] text-cyan-400/90"
+                                                      title={`Slot: ${log.slot}`}
+                                                    >
+                                                      Slot: {log.slot}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              ) : (
+                                                <span className="text-slate-500">—</span>
+                                              )}
                                             </td>
                                             <td className="py-2.5 px-4 text-right font-bold">
                                               {log.import_cost < 0 ? (
