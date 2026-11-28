@@ -30,3 +30,9 @@
 ### Mở rộng danh mục ngân hàng nhà cung cấp
 
 - Cập nhật 76 BIN duy nhất từ VietQR. Build frontend và Playwright local qua: VCB theo mã, VIB theo BIN, OCB theo tên, giữ BIN cũ và xóa lựa chọn.
+
+
+### CI #24 - supplier cost logs
+
+- Mocked the DB module before loading supplierService and normalized whitespace-only order information and slot to null.
+- Node 22 with the CI dummy DATABASE_URL: focused test passed and npm test passed 202/202 locally. CI rerun and deployment are pending.
