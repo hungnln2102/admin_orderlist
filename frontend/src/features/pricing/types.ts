@@ -18,6 +18,7 @@ export const PRODUCT_CATEGORIES = [
 
 export interface PricingItem {
   id: number;
+  product_id?: number | null;
   san_pham: string;
   package_product: string;
   parent_package_name?: string;
@@ -56,11 +57,22 @@ export interface Supplier {
   number_bank?: string;
 }
 
-export interface ProductFormData {
+export interface CatalogProductOption {
+  id: number;
   name: string;
+  category?: string;
+}
+
+export interface ProductFormData {
+  product_id?: number | null;
+  product_name: string;
   variant_name: string;
+  display_name: string;
+  name?: string;
   category?: string;
   description?: string;
+  supplier_id?: number;
+  supplier_price?: number;
   base_price: number;
   retail_price: number;
   ctv_price: number;

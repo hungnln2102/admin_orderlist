@@ -2,7 +2,7 @@
  * walletService.js (V2)
  * Quản lý Tài khoản Thanh toán (Bank) và Ví USDT (USDT) từ DB (finance.financial_accounts)
  */
-const { db, TABLES, withTransaction } = require("@/db");
+const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
 
 const BANK_TABLE = TABLES.SHOP_BANK_ACCOUNTS;
@@ -654,6 +654,7 @@ async function creditFinancialAccount(trxContext, {
   amount,
   sourceKind = "payment_receipt",
   sourceId = null,
+  receiptId = null,
   note = null,
 }) {
   const numAmount = toNumber(amount);
@@ -673,13 +674,14 @@ async function creditFinancialAccount(trxContext, {
       .first();
 
     // Chống ghi trùng qua sổ cái (Idempotency)
-    if (sourceKind && sourceId) {
-      const existingLedger = await trx(BANK_LEDGER_TABLE)
-        .where({
-          reference_type: String(sourceKind),
-          reference_id: String(sourceId),
-        })
-        .first();
+    if (receiptId != null || (sourceKind && sourceId)) {
+      const ledger = trx(BANK_LEDGER_TABLE);
+      if (receiptId != null) {
+        ledger.where(COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID, receiptId);
+      } else {
+        ledger.where({ reference_type: String(sourceKind), reference_id: String(sourceId) });
+      }
+      const existingLedger = await ledger.first();
 
       if (existingLedger) {
         return {
@@ -714,6 +716,7 @@ async function creditFinancialAccount(trxContext, {
           balance_after: newBalance,
           reference_type: String(sourceKind),
           reference_id: sourceId ? String(sourceId) : null,
+          ...(receiptId == null ? {} : { [COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID]: receiptId }),
           description: note || `Webhook tiền vào: +${numAmount} ₫`,
           metadata: JSON.stringify({ signed_amount: numAmount }),
         })
@@ -755,6 +758,7 @@ async function debitFinancialAccount(trxContext, {
   amount,
   sourceKind = "payment_receipt",
   sourceId = null,
+  receiptId = null,
   note = null,
 }) {
   const numAmount = toNumber(amount);
@@ -774,13 +778,14 @@ async function debitFinancialAccount(trxContext, {
       .first();
 
     // Chống ghi trùng qua sổ cái (Idempotency)
-    if (sourceKind && sourceId) {
-      const existingLedger = await trx(BANK_LEDGER_TABLE)
-        .where({
-          reference_type: String(sourceKind),
-          reference_id: String(sourceId),
-        })
-        .first();
+    if (receiptId != null || (sourceKind && sourceId)) {
+      const ledger = trx(BANK_LEDGER_TABLE);
+      if (receiptId != null) {
+        ledger.where(COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID, receiptId);
+      } else {
+        ledger.where({ reference_type: String(sourceKind), reference_id: String(sourceId) });
+      }
+      const existingLedger = await ledger.first();
 
       if (existingLedger) {
         return {
@@ -816,6 +821,7 @@ async function debitFinancialAccount(trxContext, {
         balance_after: newBalance,
         reference_type: String(sourceKind),
         reference_id: sourceId ? String(sourceId) : null,
+        ...(receiptId == null ? {} : { [COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID]: receiptId }),
         description: note || `Webhook tiền ra: -${numAmount} ₫`,
         metadata: JSON.stringify({ signed_amount: -numAmount }),
       })

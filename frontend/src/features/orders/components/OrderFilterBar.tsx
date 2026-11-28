@@ -117,8 +117,8 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         {
           title: "TỔNG GIÁ TIỀN ĐÃ NHẬP (VỐN)",
           mainValue: `${fmt(totalCost)} ₫`,
-          subLabel: "Giá bán niêm yết:",
-          subValue: `${fmt(totalRevenue)} ₫`,
+          subLabel: "Tổng giá trị còn lại:",
+          subValue: `${fmt(supplierRemainingValue)} ₫`,
           subColor: "text-cyan-300",
           icon: <DollarSign className="w-4 h-4" />,
           iconBg: "bg-purple-500/10 text-purple-300 border-purple-500/20",

@@ -64,7 +64,7 @@ function registerDailySummaryListeners() {
         return;
       }
 
-      const amount = Number(data.amount || data.price || data.gross_selling_price || 0);
+      const amount = Number(data.revenueAmount ?? (data.amount || data.price || data.gross_selling_price || 0));
       
       // Kiểm tra nếu NCC là Mavryk (Chủ shop) -> Chi phí nhập hàng = 0, cộng thẳng vào lợi nhuận
       let isMavryk = Boolean(data.isSupplierMavryk);
@@ -94,7 +94,7 @@ function registerDailySummaryListeners() {
       const context = isWebhook
         ? (isRenewal ? `webhook.orderRenewed:${data.id_order}` : `webhook.orderPaid:${data.id_order}`)
         : (isRenewal ? `renewal.orderRenewed:${data.id_order}` : `order.completed:${data.id_order}`);
-      const bankDelta = isWebhook ? amount : 0;
+      const bankDelta = isWebhook ? (data.revenueAmount == null ? amount : Number(data.amount)) : 0;
 
       await financeNotifier.notifyFinanceMonthlyDelta({
         monthKey: getVietnamMonthString(dateStr),

@@ -3,60 +3,7 @@ const { debitFinancialAccount } = require("@/domains/wallets/services/walletServ
 const { allocateReceiptInTrx } = require("@/domains/invoices/services/invoiceService");
 const { snapshotObligation, receiptMonth } = require("./profitObligationService");
 
-const toNumber = (val) => {
-  const n = Number(val);
-  return Number.isFinite(n) ? n : 0;
-};
-
-function calculateInstallmentState(item, targetMonth) {
-  const [startYear, startM] = item.start_period.split("-").map(Number);
-  const [targetYear, targetM] = targetMonth.split("-").map(Number);
-  const monthDiff = (targetYear - startYear) * 12 + (targetM - startM);
-  const currentPeriod = monthDiff + 1; // 1-indexed
-
-  const totalPeriods = Number(item.total_periods);
-  const monthlyAmount = toNumber(item.monthly_amount);
-
-  if (currentPeriod < 1) {
-    // Chưa đến kỳ trả
-    return {
-      isEffective: false,
-      status: "NOT_STARTED",
-      currentPeriod: 0,
-      totalPeriods,
-      remainingPeriods: totalPeriods,
-      monthlyAmount,
-      remainingDebt: totalPeriods * monthlyAmount,
-    };
-  } else if (currentPeriod <= totalPeriods) {
-    // Đang trong kỳ trả góp: Số kỳ còn phải trả bao gồm cả kỳ hiện tại chưa tất toán
-    const remainingPeriods = totalPeriods - currentPeriod + 1;
-    return {
-      isEffective: item.is_active !== false,
-      status: "ACTIVE",
-      currentPeriod,
-      totalPeriods,
-      remainingPeriods,
-      monthlyAmount,
-      remainingDebt: remainingPeriods * monthlyAmount,
-    };
-  } else {
-    // Đã hoàn thành tất toán hết số kỳ!
-    return {
-      isEffective: false,
-      status: "COMPLETED",
-      currentPeriod: totalPeriods,
-      totalPeriods,
-      remainingPeriods: 0,
-      monthlyAmount,
-      remainingDebt: 0,
-    };
-  }
-}
-
-/**
- * Tổng hợp toàn bộ bức tranh tài chính tháng (Break-even + Net worth + Cashflow)
- */
+const toNumber = require("./financeNumber");
 
 async function createInstallment(payload) {
   const [created] = await db(TABLES.INSTALLMENTS)
@@ -171,4 +118,4 @@ async function payInstallment(id, payload) {
   });
 }
 
-module.exports = { calculateInstallmentState, createInstallment, updateInstallment, deleteInstallment, payInstallment };
+module.exports = { createInstallment, updateInstallment, deleteInstallment, payInstallment };

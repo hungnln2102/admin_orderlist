@@ -1,12 +1,13 @@
-const { TABLES } = require("@/db");
+const { TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
 const { processCompleteOrder } = require("@/domains/orders/services/orderService");
 const { creditFinancialAccount } = require("@/domains/wallets/services/walletService");
 const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
-const { extractSlotSuffix, getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
+const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
 const { publishEventInTrx, EVENTS } = require("@/events");
 const { isMavrykSupplier } = require("@/domains/suppliers/utils/supplierCheck");
+const { resolveWebhookAccount } = require("@/domains/finance/services/receiptProfitService");
 
 const PAYABLE_STATUSES = [
   ORDER_STATUS.UNPAID,
@@ -39,149 +40,103 @@ async function processInboundReceiptInTrx({
     amount: transferAmount,
     sourceKind: "payment_receipt",
     sourceId: bankTransactionId || `receipt:${receiptId}`,
+    receiptId,
     note: noteContent || `Webhook Tiền vào #${receiptId}`,
   });
   const receivingAccountId = creditRes?.accountId || null;
 
-  // 5. Đối soát 2 Lớp: Kiểm tra xem có khớp Đơn Gộp (Batch Payment Request) không
-  const batchCodeMatch = String(noteContent).match(/MBP-[A-Z0-9-]+/i);
-  let matchedBatch = null;
+  const batchColumns = COLS.BATCH_PAYMENT_REQUESTS;
+  const batchCode = String(noteContent).match(/MBP-[A-Z0-9-]+/i)?.[0].toUpperCase();
+  const batchQuery = trx(TABLES.BATCH_PAYMENT_REQUESTS)
+    .where(batchColumns.STATUS, "PENDING")
+    .where(batchColumns.EXPIRES_AT, ">=", trx.fn.now());
+  if (batchCode) batchQuery.where(batchColumns.BATCH_CODE, batchCode);
+  else batchQuery.where(batchColumns.TOTAL_AMOUNT, transferAmount);
 
-  // Lớp 1: Khớp theo Mã Batch trong nội dung chuyển khoản + xác nhận STK nhận tiền
-  if (batchCodeMatch) {
-    const extractedCode = batchCodeMatch[0].toUpperCase();
-    let queryL1 = trx(TABLES.BATCH_PAYMENT_REQUESTS)
-      .where({ batch_code: extractedCode, status: "PENDING" })
-      .where("expires_at", ">=", trx.fn.now());
-
-    if (receivingAccountId) {
-      queryL1 = queryL1.andWhere(function () {
-        this.whereNull("financial_account_id").orWhere("financial_account_id", receivingAccountId);
-      });
-    }
-    matchedBatch = await queryL1.forUpdate().first();
-}
-
-// Lớp 2: Khớp theo Số Tiền Độc Nhất (kèm Slot Suffix 1..100) + xác nhận STK nhận tiền
-if (!matchedBatch) {
-  let queryL2 = trx(TABLES.BATCH_PAYMENT_REQUESTS)
-    .where({ total_amount: transferAmount, status: "PENDING" })
-    .where("expires_at", ">=", trx.fn.now());
-
-  if (receivingAccountId) {
-    queryL2 = queryL2.andWhere(function () {
-      this.whereNull("financial_account_id").orWhere("financial_account_id", receivingAccountId);
-    });
+  const batchCandidates = await batchQuery.orderBy(batchColumns.ID).forUpdate();
+  const verifiedAccount = batchCandidates.length && receivingAccountId != null
+    ? await resolveWebhookAccount(trx, payload.accountNumber || payload.receiver, gateway)
+    : null;
+  const eligibleBatches = batchCandidates.filter((batch) =>
+    verifiedAccount?.is_active && String(verifiedAccount.id) === String(receivingAccountId) &&
+    Number(batch[batchColumns.TOTAL_AMOUNT]) === transferAmount &&
+    (batch[batchColumns.FINANCIAL_ACCOUNT_ID] == null ||
+      String(batch[batchColumns.FINANCIAL_ACCOUNT_ID]) === String(receivingAccountId)));
+  if (eligibleBatches.length !== 1 && (batchCode || batchCandidates.length > 0)) {
+    return {
+      success: true, matched: false, receiptId, amount: transferAmount,
+      reason: eligibleBatches.length > 1 ? "AMBIGUOUS_BATCH_AMOUNT" : "BATCH_PAYMENT_NOT_MATCHED",
+    };
   }
-  matchedBatch = await queryL2.orderBy("id", "desc").forUpdate().skipLocked().first();
-}
+  const matchedBatch = eligibleBatches[0];
 
-// XỬ LÝ KHỚP ĐỢN GỘP THÀNH CÔNG
 if (matchedBatch) {
-  await trx(TABLES.BATCH_PAYMENT_REQUESTS)
-    .where({ id: matchedBatch.id })
-    .update({
-      status: "COMPLETED",
-      payment_receipt_id: receiptId,
-      updated_at: trx.fn.now(),
-    });
-
   const orderCodes = Array.isArray(matchedBatch.order_codes)
     ? matchedBatch.order_codes
     : JSON.parse(matchedBatch.order_codes || "[]");
-
-  const subOrders = await getOrderTable(trx)
-    .whereIn("id_order", orderCodes)
-    .forUpdate();
-
-  // Đọc danh sách phân bổ giá gốc chuẩn đã lưu lúc tạo batch
   const savedAllocations = Array.isArray(matchedBatch.order_allocations)
     ? matchedBatch.order_allocations
     : JSON.parse(matchedBatch.order_allocations || "[]");
-  const allocMap = new Map(savedAllocations.map((a) => [a.orderCode, a]));
-
-  // Lọc danh sách các đơn con còn chờ thanh toán (PAYABLE)
-  const activePayableOrders = subOrders.filter((o) => PAYABLE_STATUSES.includes(o.status));
-
-  // 1. Tính toán chi phí nhập hàng tổng hợp cho đợt gộp (loại trừ Mavryk)
-  let totalBatchCost = 0;
-  for (const subOrder of subOrders) {
-    const isMavryk = await isMavrykSupplier(trx, subOrder);
-    if (!isMavryk) {
-      totalBatchCost += Number(subOrder.cost || 0);
-    }
+  const allocMap = new Map(savedAllocations.map((a) => [a.orderCode, Number(a.basePrice)]));
+  const lockedOrders = await getOrderTable(trx)
+    .whereIn(COLS.ORDER_LIST.ID_ORDER, orderCodes)
+    .orderBy(COLS.ORDER_LIST.ID)
+    .forUpdate();
+  const ordersByCode = new Map(lockedOrders.map((order) => [order.id_order, order]));
+  const subOrders = orderCodes.map((code) => ordersByCode.get(code));
+  const slotSuffix = Number(matchedBatch[batchColumns.SLOT_SUFFIX]);
+  const amounts = orderCodes.map((code, index) =>
+    allocMap.get(code) + (index === orderCodes.length - 1 ? slotSuffix : 0));
+  if (!subOrders.length || ordersByCode.size !== orderCodes.length ||
+      allocMap.size !== orderCodes.length ||
+      subOrders.some((order) => !order || !PAYABLE_STATUSES.includes(order.status) ||
+        Number(order[COLS.ORDER_LIST.CREDIT_PAID_AMOUNT] || 0) > 0) ||
+      amounts.some((amount) => !Number.isFinite(amount) || amount < 0) ||
+      amounts.reduce((sum, amount) => sum + amount, 0) !== transferAmount) {
+    return { success: true, matched: false, receiptId, amount: transferAmount, reason: "BATCH_ORDERS_CHANGED" };
   }
 
-  let totalAllocated = 0;
+  await trx(TABLES.BATCH_PAYMENT_REQUESTS).where(batchColumns.ID, matchedBatch.id).update({
+    [batchColumns.STATUS]: "COMPLETED",
+    [batchColumns.PAYMENT_RECEIPT_ID]: receiptId,
+    [batchColumns.UPDATED_AT]: trx.fn.now(),
+  });
+
+  let totalBatchCost = 0;
+  const totalAllocated = transferAmount;
   const updatedOrders = [];
   const failedOrders = [];
-
-  for (let i = 0; i < subOrders.length; i++) {
-    const subOrder = subOrders[i];
-
-    // Nếu đơn con đã chuyển sang PAID trước đó -> Bỏ qua, chống nhân đôi thanh toán & ledger
-    if (!PAYABLE_STATUSES.includes(subOrder.status)) {
-      console.warn(`[WebhookBatch] Đơn ${subOrder.id_order} đã ở trạng thái ${subOrder.status}, bỏ qua thanh toán trùng.`);
-      continue;
-    }
-
-    const allocInfo = allocMap.get(subOrder.id_order);
-    const baseOrderPrice = allocInfo
-      ? Number(allocInfo.basePrice || 0)
-      : Math.round(Number(subOrder.price || subOrder.gross_selling_price || 0));
-
-    // Đơn cuối cùng trong số các đơn còn chờ thanh toán nhận phần bù slot_suffix
-    const isLastActive = (subOrder.id_order === activePayableOrders[activePayableOrders.length - 1]?.id_order);
-    const allocAmount = isLastActive
-      ? (transferAmount - totalAllocated)
-      : baseOrderPrice;
-
-    totalAllocated += allocAmount;
-
+  for (const [index, subOrder] of subOrders.entries()) {
+    if (!(await isMavrykSupplier(trx, subOrder))) totalBatchCost += Number(subOrder.cost || 0);
+    const allocAmount = amounts[index];
     await getAllocationsTable(trx).insert({
       receipt_id: receiptId,
       allocation_type: ALLOCATION_TYPE.ORDER,
       target_code: subOrder.id_order,
       amount: allocAmount,
       remaining_balance: 0,
-      note: `Tự động khớp Đơn gộp #${matchedBatch.batch_code} (${subOrder.id_order})`,
+      note: `Batch payment #${matchedBatch.batch_code} (${subOrder.id_order})`,
       created_by: ALLOCATION_CREATOR.SYSTEM_WEBHOOK,
     });
-
-    // Bọc độc lập việc gia hạn kỹ thuật cho từng đơn con
-    try {
-      const { updatedOrder, isRenewal } = await processCompleteOrder(trx, subOrder, allocAmount, {
-        receiptId,
-        action: "BATCH_WEBHOOK_PAYMENT_MATCH",
-        skipFinanceNotification: true,
-        isBatch: true,
-      });
-
-      updatedOrders.push({
-        id: updatedOrder.id,
-        id_order: updatedOrder.id_order,
-        customer: updatedOrder.customer,
-        amount: allocAmount,
-        previousStatus: subOrder.status,
-        newStatus: updatedOrder.status,
-        isRenewal,
-      });
-    } catch (err) {
-      console.error(`[WebhookBatch] Lỗi gia hạn đơn con #${subOrder.id_order} trong đợt gộp:`, err.message);
-      failedOrders.push({
-        id: subOrder.id,
-        id_order: subOrder.id_order,
-        customer: subOrder.customer,
-        error: err.message,
-      });
-    }
+    const { updatedOrder, isRenewal } = await processCompleteOrder(trx, subOrder, allocAmount, {
+      receiptId,
+      action: "BATCH_WEBHOOK_PAYMENT_MATCH",
+      skipFinanceNotification: true,
+      isBatch: true,
+    });
+    updatedOrders.push({
+      id: updatedOrder.id,
+      id_order: updatedOrder.id_order,
+      customer: updatedOrder.customer,
+      amount: allocAmount,
+      previousStatus: subOrder.status,
+      newStatus: updatedOrder.status,
+      isRenewal,
+    });
   }
 
-  // Cập nhật trạng thái và số dư Biên lai (nếu có đơn đã thanh toán trước thì giữ tiền thừa ở unallocated)
-  const unallocatedAmount = Math.max(0, transferAmount - totalAllocated);
-  const finalReceiptStatus = unallocatedAmount <= 0
-    ? RECEIPT_STATUS.FULLY_ALLOCATED
-    : RECEIPT_STATUS.PARTIALLY_ALLOCATED;
+  const unallocatedAmount = 0;
+  const finalReceiptStatus = RECEIPT_STATUS.FULLY_ALLOCATED;
 
   await getReceiptTable(trx)
     .where({ id: receiptId })
@@ -246,99 +201,44 @@ if (matchedBatch) {
 }
 
 // 6. Nếu không khớp đợt gộp nào: Tìm đơn hàng lẻ
-// 6a. Tìm theo SỐ TIỀN THỰC CHUYỂN lưu trong DB
-let matchedOrder = await getOrderTable(trx)
-  .where((builder) => {
-    builder.where("price", transferAmount).orWhere("gross_selling_price", transferAmount);
+const orderColumns = COLS.ORDER_LIST;
+const { CREDIT_PAID_AMOUNT: creditPaid, PRICE: price, GROSS_SELLING_PRICE: grossPrice } = orderColumns;
+const renewalStatuses = [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"];
+const candidates = await getOrderTable(trx)
+  .whereIn(orderColumns.STATUS, PAYABLE_STATUSES)
+  .where((query) => {
+    query.whereRaw("?? - COALESCE(??, 0) = ?", [price, creditPaid, transferAmount])
+      .orWhereIn(orderColumns.STATUS, renewalStatuses);
   })
-  .whereIn("status", PAYABLE_STATUSES)
-  .orderBy("id", "desc")
-  .forUpdate()
-  .skipLocked()
-  .first();
+  .orderBy(orderColumns.ID)
+  .forUpdate();
 
-// 6b. Đối soát nâng cao: Nếu nội dung chuyển khoản có chứa mã đơn hàng (VD: MAVLUQXW, MAVK12345...)
-if (!matchedOrder && noteContent) {
-  const orderCodeMatch = String(noteContent).match(/\b(MAV[A-Z0-9]{5,10})\b/i);
-  if (orderCodeMatch) {
-    const extractedCode = orderCodeMatch[1].toUpperCase();
-    const candidateByCode = await getOrderTable(trx)
-      .where("id_order", extractedCode)
-      .whereIn("status", PAYABLE_STATUSES)
-      .forUpdate()
-      .skipLocked()
-      .first();
-
-    if (candidateByCode) {
-      const isRenew = [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"].includes(candidateByCode.status);
-      if (isRenew) {
-        const { catalogBasePrice } = await resolveOrderCatalogPricing(trx, candidateByCode);
-        const suffix = extractSlotSuffix(candidateByCode) || await getAvailableSuffix(trx, candidateByCode.id);
-        const expectedPrice = catalogBasePrice > 0 ? applySuffixToPrice(catalogBasePrice, suffix) : Number(candidateByCode.price || 0);
-
-        if (
-          transferAmount === expectedPrice ||
-          transferAmount === catalogBasePrice ||
-          transferAmount === Number(candidateByCode.price) ||
-          transferAmount === Number(candidateByCode.gross_selling_price)
-        ) {
-          matchedOrder = candidateByCode;
-          if (catalogBasePrice > 0) {
-            await getOrderTable(trx)
-              .where({ id: candidateByCode.id })
-              .update({
-                gross_selling_price: catalogBasePrice,
-                price: expectedPrice,
-              });
-            matchedOrder.gross_selling_price = catalogBasePrice;
-            matchedOrder.price = expectedPrice;
-          }
-        }
-      } else if (
-        transferAmount === Number(candidateByCode.price) ||
-        transferAmount === Number(candidateByCode.gross_selling_price)
-      ) {
-        matchedOrder = candidateByCode;
+const matches = [];
+for (const order of candidates) {
+  const appliedCredit = Number(order[creditPaid] || 0);
+  let expectedPrice = Number(order[price]);
+  let renewalPricing;
+  if (appliedCredit === 0 && renewalStatuses.includes(order[orderColumns.STATUS])) {
+    const { catalogBasePrice, catalogCostPrice } = await resolveOrderCatalogPricing(trx, order);
+    if (catalogBasePrice > 0) {
+      expectedPrice = applySuffixToPrice(catalogBasePrice, extractSlotSuffix(order) || 0);
+      renewalPricing = { [grossPrice]: catalogBasePrice, [price]: expectedPrice };
+      if (Number.isFinite(catalogCostPrice) && catalogCostPrice > 0) {
+        renewalPricing[orderColumns.COST] = catalogCostPrice;
       }
     }
   }
+  if (expectedPrice - appliedCredit === transferAmount) matches.push({ order, renewalPricing });
 }
 
-// 6c. Nâng cấp cốt lõi (Chỉ đạo của Master): Đơn CẦN GIA HẠN (RENEW_REQUIRED) bắt buộc lấy GIÁ CATALOG MỚI NHẤT
-// Nếu khách chuyển tiền theo giá Catalog mới mà trong DB đơn chưa kịp cập nhật giá -> Tự động tính giá Catalog và khớp ngay
-if (!matchedOrder) {
-  const renewCandidates = await getOrderTable(trx)
-    .whereIn("status", [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"])
-    .orderBy("id", "desc")
-    .forUpdate()
-    .skipLocked();
-
-  for (const candidate of renewCandidates) {
-    const { catalogBasePrice, catalogCostPrice } = await resolveOrderCatalogPricing(trx, candidate);
-    if (catalogBasePrice > 0) {
-      const suffix = extractSlotSuffix(candidate) || await getAvailableSuffix(trx, candidate.id);
-      const expectedRenewalPrice = applySuffixToPrice(catalogBasePrice, suffix);
-
-      if (transferAmount === expectedRenewalPrice || transferAmount === catalogBasePrice) {
-        matchedOrder = candidate;
-        // Đồng bộ luôn giá Catalog mới (cả giá bán và giá nhập NCC) vào đơn hàng trong DB
-        const syncRenewalData = {
-          gross_selling_price: catalogBasePrice,
-          price: expectedRenewalPrice,
-        };
-        if (catalogCostPrice != null && Number.isFinite(catalogCostPrice) && catalogCostPrice > 0) {
-          syncRenewalData.cost = catalogCostPrice;
-          matchedOrder.cost = catalogCostPrice;
-        }
-        await getOrderTable(trx)
-          .where({ id: candidate.id })
-          .update(syncRenewalData);
-        matchedOrder.gross_selling_price = catalogBasePrice;
-        matchedOrder.price = expectedRenewalPrice;
-        break;
-      }
-    }
-  }
+if (matches.length > 1) {
+  return { success: true, matched: false, receiptId, amount: transferAmount, reason: "AMBIGUOUS_ORDER_AMOUNT" };
+}
+const matchedOrder = matches[0]?.order;
+const renewalPricing = matches[0]?.renewalPricing;
+if (renewalPricing) {
+  await getOrderTable(trx).where(orderColumns.ID, matchedOrder[orderColumns.ID]).update(renewalPricing);
+  Object.assign(matchedOrder, renewalPricing);
 }
 
 // KHÔNG KHỚP ĐƠN NÀO — Giữ Biên lai ở UNALLOCATED
@@ -379,8 +279,10 @@ await publishEventInTrx(trx, {
   source: "PAYMENT_WEBHOOK",
   payload: { receiptId, orderId: matchedOrder.id, id_order: matchedOrder.id_order, amount: transferAmount },
 });
+const appliedCredit = Number(matchedOrder[creditPaid] || 0);
 const { updatedOrder, isRenewal } = await processCompleteOrder(trx, matchedOrder, transferAmount, {
   receiptId,
+  revenueAmount: appliedCredit > 0 ? Number(matchedOrder[price]) : undefined,
   action: "WEBHOOK_PAYMENT_MATCH",
   transactionDate: payload.transactionDate,
 });

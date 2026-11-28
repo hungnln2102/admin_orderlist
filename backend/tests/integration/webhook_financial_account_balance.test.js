@@ -5,7 +5,7 @@
 const path = require("path");
 require("module-alias/register");
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
 const { TRANSFER_TYPE } = require("@/constants/receiptStatus");
 
@@ -13,6 +13,7 @@ let PASS = 0;
 let FAIL = 0;
 const createdReceiptIds = [];
 const createdTransactionIds = [];
+const ledgerColumns = COLS.FINANCIAL_ACCOUNT_LEDGER;
 let createdBankAccountId = null;
 
 function assert(condition, message) {
@@ -240,6 +241,7 @@ async function main() {
 
       assert(receipt.sepay_transaction_id === txId, "Receipt must store transaction_id");
       assert(Boolean(ledger), "Ledger must use transaction_id as reference_id");
+      assert(String(ledger[ledgerColumns.RECEIPT_ID]) === String(receipt.id), "Incoming ledger must link to its receipt");
 
       const second = await processPaymentWebhook({
         transaction_id: txId,
@@ -270,6 +272,15 @@ async function main() {
       const before = await accountQuery().first();
       const initial = await processPaymentWebhook(payload);
       createdReceiptIds.push(initial.receiptId);
+      // A legacy IN transaction can have the same text reference as this OUT receipt ID.
+      await db(TABLES.SHOP_BANK_ACCOUNT_LEDGER).insert({
+        [ledgerColumns.FINANCIAL_ACCOUNT_ID]: testAccountId,
+        [ledgerColumns.ENTRY_TYPE]: "receipt_in",
+        [ledgerColumns.AMOUNT]: amount,
+        [ledgerColumns.BALANCE_AFTER]: before.balance,
+        [ledgerColumns.REFERENCE_TYPE]: "payment_receipt",
+        [ledgerColumns.REFERENCE_ID]: String(initial.receiptId),
+      });
       assert(initial.reason === "ACCOUNT_NOT_RESOLVED", "Missing mapping must leave the OUT receipt pending");
       assert((await processPaymentWebhook(payload)).duplicate, "Replay without a mapping must stay pending");
       assert((await ledgerQuery()).length === 0, "Pending receipt must not create a ledger entry");
@@ -287,6 +298,7 @@ async function main() {
         const ledger = await ledgerQuery();
         const after = await accountQuery().first();
         assert(ledger.length === 1 && ledger[0].entry_type === "receipt_out", "One OUT ledger entry must be written");
+        assert(String(ledger[0][ledgerColumns.RECEIPT_ID]) === String(initial.receiptId), "Ledger must link to the existing receipt");
         assert(Number(after.balance) === Number(before.balance) - amount, "Balance must be debited once");
       } finally {
         await accountQuery().update({ account_number: testAccountNumber });

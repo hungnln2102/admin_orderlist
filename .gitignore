@@ -68,3 +68,6 @@ v1-operational-import-*.json
 scripts/
 !backend/scripts/
 !backend/scripts/**
+
+# Local system map
+/docs/architecture/system-map/

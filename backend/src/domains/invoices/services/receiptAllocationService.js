@@ -140,19 +140,28 @@ async function allocateReceipt(receiptId, payload) {
         throw new Error(`Đơn hàng ${code} đang ở trạng thái ${order.status}, không thể phân bổ thanh toán.`);
       }
 
+      if (receipt.transfer_type !== TRANSFER_TYPE.IN) {
+        throw new Error("Order payment requires an incoming receipt.");
+      }
+      const appliedCredit = Number(order[COLS.ORDER_LIST.CREDIT_PAID_AMOUNT] || 0);
       let orderPrice = Number(order.price || order.gross_selling_price || 0);
-      const isRenewal = [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"].includes(order.status);
-      if (isRenewal) {
+      let basePrice = Number(order.gross_selling_price || orderPrice);
+      const isRenewal = order.status === ORDER_STATUS.RENEW_REQUIRED;
+      if (isRenewal && appliedCredit === 0) {
         const { catalogBasePrice } = await resolveOrderCatalogPricing(trx, order);
         if (catalogBasePrice > 0) {
-          const suffix = extractSlotSuffix(order) || 0;
-          const dynamicPrice = applySuffixToPrice(catalogBasePrice, suffix);
-          orderPrice = Math.max(orderPrice, dynamicPrice, catalogBasePrice);
+          basePrice = catalogBasePrice;
+          orderPrice = applySuffixToPrice(basePrice, extractSlotSuffix(order) || 0);
         }
       }
-      if (orderPrice > 0 && allocAmount > orderPrice) {
-        throw new Error(`Số tiền phân bổ (${allocAmount.toLocaleString("vi-VN")} ₫) vượt quá giá trị đơn hàng (${orderPrice.toLocaleString("vi-VN")} ₫). Vui lòng nhập tối đa ${orderPrice.toLocaleString("vi-VN")} ₫.`);
+      const expectedAmount = orderPrice - appliedCredit;
+      const baseAmount = basePrice - appliedCredit;
+      const suffix = orderPrice - basePrice;
+      const waivesSuffix = suffix > 0 && suffix <= 100 && Number.isInteger(suffix) && allocAmount === baseAmount;
+      if (allocAmount !== expectedAmount && !waivesSuffix) {
+        throw new Error("Order allocation must equal the outstanding payment or that amount excluding the slot suffix.");
       }
+
     }
 
     // 1. Thêm bản ghi phân bổ

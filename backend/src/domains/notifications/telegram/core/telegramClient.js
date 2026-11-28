@@ -23,12 +23,6 @@ const { HTTP_TIMEOUT_MS, TELEGRAM_BOT_TOKEN } = require("@/domains/notifications
 const systemConfigService = require("@/domains/system/services/systemConfigService");
 const { db, TABLES } = require("@/db");
 
-const RATE_LIMIT_MS = 1500; // Giãn cách 1.5s giữa mỗi tin nhắn
-const MAX_QUEUE = 300; // Ngăn rò rỉ bộ nhớ nếu mạng sập dài hạn
-
-const queue = [];
-let isSending = false;
-
 const agent = new https.Agent({ keepAlive: true });
 
 /**
@@ -159,62 +153,6 @@ function preparePayload(basePayload) {
     delete finalPayload.message_thread_id;
   }
   return finalPayload;
-}
-
-/**
- * Xử lý hàng đợi
- */
-async function processQueue() {
-  if (isSending || queue.length === 0) return;
-  isSending = true;
-
-  const job = queue.shift(); // Lấy job đầu tiên
-
-  try {
-    const payloadToSend = preparePayload(job.payload);
-    await rawPostToTelegram(payloadToSend, job.eventType);
-    job.resolve(true);
-  } catch (error) {
-    getLogger().error("[TelegramClient] Failed to send message", { error: error.message });
-    
-    // Auto-retry/Fallback logic: Nếu lỗi "message thread not found", thử gửi ra chat chung
-    if (error.message.includes("message thread not found") && job.payload && job.payload.message_thread_id) {
-      getLogger().warn("[TelegramClient] Thread not found, falling back to main chat");
-      delete job.payload.message_thread_id;
-      try {
-        const retryPayload = preparePayload(job.payload);
-        await rawPostToTelegram(retryPayload, job.eventType);
-        job.resolve(true);
-      } catch (fallbackError) {
-        getLogger().error("[TelegramClient] Fallback failed", { error: fallbackError.message });
-        job.resolve(false); // Resolve false instead of reject to prevent unhandledRejection
-      }
-    } else if (error.message.includes("429") || error.message.includes("Too Many Requests")) {
-      let retryAfter = 5; // Default 5s
-      const match = error.message.match(/retry after (\d+)/i) || error.message.match(/"retry_after":\s*(\d+)/i);
-      if (match && match[1]) {
-        retryAfter = parseInt(match[1], 10);
-      }
-      
-      getLogger().warn(`[TelegramClient] Rate limited (429), pausing queue for ${retryAfter}s`);
-      queue.unshift(job); // Trả lại job về đầu hàng chờ
-      
-      setTimeout(() => {
-        isSending = false;
-        processQueue();
-      }, retryAfter * 1000 + 500); // Đợi số giây yêu cầu + 0.5s bù trừ
-      
-      return; // Không gọi set timeout RATE_LIMIT_MS ở dưới nữa
-    } else {
-      job.resolve(false); // Resolve false instead of reject to prevent unhandledRejection
-    }
-  }
-
-  // Chờ cho hết RATE_LIMIT_MS rồi xử lý tiếp
-  setTimeout(() => {
-    isSending = false;
-    processQueue();
-  }, RATE_LIMIT_MS);
 }
 
 /**

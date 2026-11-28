@@ -470,6 +470,7 @@ const COLS = {
     ENTRY_TYPE: "entry_type",
     REFERENCE_TYPE: "reference_type",
     REFERENCE_ID: "reference_id",
+    RECEIPT_ID: "receipt_id",
     DESCRIPTION: "description",
     METADATA: "metadata",
     CREATED_AT: "created_at",

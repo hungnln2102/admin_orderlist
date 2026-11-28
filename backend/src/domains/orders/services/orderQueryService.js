@@ -159,6 +159,7 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
   // 4b. Nạp số tiền đã khớp thanh toán qua webhook/biên lai từ payment_receipt_allocations trong 1 batch query
   const orderCodes = orders.map((o) => o.id_order).filter(Boolean);
   const webhookAmountMap = new Map();
+  const batchPaymentMap = new Map();
   if (orderCodes.length > 0) {
     try {
       const allocations = await queryDb(TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
@@ -167,6 +168,38 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
         .select("target_code", queryDb.raw("COALESCE(SUM(amount), 0)::numeric as total_allocated"));
       for (const a of allocations) {
         webhookAmountMap.set(a.target_code, Number(a.total_allocated || 0));
+      }
+      const a = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
+      const b = COLS.BATCH_PAYMENT_REQUESTS;
+      const batchAllocations = await queryDb({ allocation: TABLES.PAYMENT_RECEIPT_ALLOCATIONS })
+        .join({ batch: TABLES.BATCH_PAYMENT_REQUESTS }, `batch.${b.PAYMENT_RECEIPT_ID}`, `allocation.${a.RECEIPT_ID}`)
+        .whereIn(`allocation.${a.TARGET_CODE}`, orderCodes)
+        .where(`allocation.${a.ALLOCATION_TYPE}`, "ORDER")
+        .where(`batch.${b.STATUS}`, "COMPLETED")
+        .orderBy(`allocation.${a.ID}`, "desc")
+        .select({
+          orderCode: `allocation.${a.TARGET_CODE}`,
+          amount: `allocation.${a.AMOUNT}`,
+          plan: `batch.${b.ORDER_ALLOCATIONS}`,
+          suffix: `batch.${b.SLOT_SUFFIX}`,
+          receivesSuffix: queryDb.raw(`?? = (
+            SELECT MAX(??) FROM ?? AS ??
+            WHERE ?? = ?? AND ?? = ?
+          )`, [
+            `allocation.${a.ID}`, `child.${a.ID}`, TABLES.PAYMENT_RECEIPT_ALLOCATIONS, "child",
+            `child.${a.RECEIPT_ID}`, `allocation.${a.RECEIPT_ID}`, `child.${a.ALLOCATION_TYPE}`, "ORDER",
+          ]),
+        });
+      for (const row of batchAllocations) {
+        if (batchPaymentMap.has(row.orderCode)) continue;
+        const plan = Array.isArray(row.plan) ? row.plan : JSON.parse(row.plan || "[]");
+        const entry = plan.find((item) => item.orderCode === row.orderCode);
+        if (!entry || !Number.isFinite(Number(entry.basePrice))) continue;
+        const base = Number(entry.basePrice);
+        const received = Number(row.amount);
+        // Both old and new webhook allocations put the suffix on the last inserted order.
+        const expected = base + (row.receivesSuffix ? Number(row.suffix || 0) : 0);
+        batchPaymentMap.set(row.orderCode, { received, expected });
       }
     } catch (allocErr) {
       console.warn("[attachBatchSupplierAndQrInfo] Không thể nạp allocations:", allocErr.message);
@@ -219,6 +252,7 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
       gross_selling_price: effectiveGrossPrice,
       is_variant_inactive: isRenewRequired && !isVariantActive,
       webhook_amount: webhookAmount,
+      batch_payment: isPaid ? batchPaymentMap.get(order.id_order) : undefined,
     };
 
     const isImport = String(order.id_order || "").toUpperCase().startsWith("MAVN") ||

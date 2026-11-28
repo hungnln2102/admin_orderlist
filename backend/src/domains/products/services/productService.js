@@ -69,6 +69,7 @@ const getProductPrices = async ({
   const dataSql = `
     SELECT
       v.${V_COLS.ID},
+      v.${V_COLS.PRODUCT_ID} AS product_id,
       v.${V_COLS.DISPLAY_NAME} AS san_pham,
       v.${V_COLS.VARIANT_NAME} AS package_product,
       v.${V_COLS.DESCRIPTION} AS description,
@@ -198,6 +199,7 @@ const getProductPrices = async ({
 
     return {
       id: r.id,
+      product_id: r.product_id ? Number(r.product_id) : null,
       san_pham: r.san_pham || r.package_product || "N/A",
       package_product: r.package_product || "",
       parent_package_name: r.parent_package_name || "",
@@ -293,31 +295,45 @@ const getAllSuppliersList = async () => {
 };
 
 /**
- * Thêm mới Sản phẩm & Bảng giá (Event: PRODUCT_CREATED)
+ * Khớp hoặc tạo Product chính trong bảng product.product theo product_id / product_name.
  */
-const createProduct = async (data) => withTransaction(async (trx) => {
-  const {
-    san_pham,
-    package_product,
-    category,
-    description,
-    base_price = 0,
-    retail_price = 0,
-    ctv_price = 0,
-    student_price = 0,
-    promo_price = 0,
-    is_active = true,
-  } = data;
-
-  const displayName = san_pham || package_product;
-  const variantName = package_product || san_pham;
+const resolveCatalogProductInTrx = async (trx, { productId, productName, fallbackName, category }) => {
   const normalizedCategory = typeof category === "string" && category.trim() ? category.trim() : null;
-  const normalizedDescription = normalizeDescription(description);
+  const parsedProductId = parseInt(productId, 10);
+  const trimmedProductName = typeof productName === "string" ? productName.trim() : "";
 
-  // Tim hoac tao product_id trong catalog product
-  let catalogProduct = await trx(TABLES.PRODUCT)
-    .whereRaw(`LOWER(${P_COLS.PACKAGE_NAME}) = LOWER(?)`, [variantName || displayName])
-    .first();
+  let catalogProduct = null;
+  if (parsedProductId > 0) {
+    catalogProduct = await trx(TABLES.PRODUCT).where({ [P_COLS.ID]: parsedProductId }).first();
+  }
+
+  if (!catalogProduct && trimmedProductName) {
+    catalogProduct = await trx(TABLES.PRODUCT)
+      .whereRaw(`LOWER(BTRIM(${P_COLS.PACKAGE_NAME})) = LOWER(?)`, [trimmedProductName])
+      .first();
+
+    if (!catalogProduct) {
+      const [newP] = await trx(TABLES.PRODUCT)
+        .insert({
+          [P_COLS.PACKAGE_NAME]: trimmedProductName,
+          [P_COLS.CATEGORY]: normalizedCategory || "Khác",
+          [P_COLS.IS_ACTIVE]: true,
+          [P_COLS.CREATED_AT]: trx.fn.now(),
+          [P_COLS.UPDATED_AT]: trx.fn.now(),
+        })
+        .returning("*");
+      return newP;
+    }
+  }
+
+  if (!catalogProduct) {
+    const legacyKey = String(fallbackName || "").trim();
+    if (legacyKey) {
+      catalogProduct = await trx(TABLES.PRODUCT)
+        .whereRaw(`LOWER(${P_COLS.PACKAGE_NAME}) = LOWER(?)`, [legacyKey])
+        .first();
+    }
+  }
 
   if (!catalogProduct) {
     const firstProduct = await trx(TABLES.PRODUCT).first();
@@ -326,20 +342,72 @@ const createProduct = async (data) => withTransaction(async (trx) => {
     } else {
       const [newP] = await trx(TABLES.PRODUCT)
         .insert({
-          [P_COLS.PACKAGE_NAME]: variantName || displayName,
+          [P_COLS.PACKAGE_NAME]: trimmedProductName || fallbackName,
           [P_COLS.CATEGORY]: normalizedCategory || "Khác",
           [P_COLS.IS_ACTIVE]: true,
           [P_COLS.CREATED_AT]: trx.fn.now(),
           [P_COLS.UPDATED_AT]: trx.fn.now(),
         })
         .returning("*");
-      catalogProduct = newP;
+      return newP;
     }
-  } else if (normalizedCategory && catalogProduct[P_COLS.CATEGORY] !== normalizedCategory) {
+  }
+
+  if (normalizedCategory && catalogProduct[P_COLS.CATEGORY] !== normalizedCategory) {
     await trx(TABLES.PRODUCT)
       .where({ [P_COLS.ID]: catalogProduct[P_COLS.ID] })
       .update({ [P_COLS.CATEGORY]: normalizedCategory, [P_COLS.UPDATED_AT]: trx.fn.now() });
+    catalogProduct = { ...catalogProduct, [P_COLS.CATEGORY]: normalizedCategory };
   }
+
+  return catalogProduct;
+};
+
+/**
+ * Thêm mới Sản phẩm & Bảng giá (Event: PRODUCT_CREATED)
+ * Hỗ trợ chọn Product chính, variant_name, display_name và gắn sẵn NCC + Giá NCC trong cùng transaction.
+ */
+const createProduct = async (data) => withTransaction(async (trx) => {
+  const {
+    product_id,
+    product_name,
+    variant_name,
+    display_name,
+    san_pham,
+    package_product,
+    name,
+    category,
+    description,
+    supplier_id,
+    supplier_price = 0,
+    base_price = 0,
+    retail_price = 0,
+    ctv_price = 0,
+    student_price = 0,
+    promo_price = 0,
+    is_active = true,
+  } = data;
+
+  const variantName = String(variant_name ?? package_product ?? display_name ?? san_pham ?? name ?? "").trim();
+  const displayName = String(display_name ?? san_pham ?? name ?? variantName).trim();
+  if (!variantName || !displayName) {
+    throw Object.assign(new Error("Vui lòng nhập đầy đủ mã biến thể (variant_name) và tên hiển thị (display_name)."), {
+      statusCode: 400,
+    });
+  }
+
+  const normalizedDescription = normalizeDescription(description);
+  const parsedSupplierId = parseInt(supplier_id, 10) || 0;
+  const parsedSupplierPrice = Math.max(0, parseFloat(supplier_price || 0) || 0);
+  const parsedBasePrice = Math.max(0, parseFloat(base_price || 0) || 0);
+  const effectiveBasePrice = parsedBasePrice > 0 ? parsedBasePrice : (parsedSupplierId > 0 && parsedSupplierPrice > 0 ? parsedSupplierPrice : 0);
+
+  const catalogProduct = await resolveCatalogProductInTrx(trx, {
+    productId: product_id,
+    productName: product_name,
+    fallbackName: variantName || displayName,
+    category,
+  });
 
   const [insertedVariant] = await trx(TABLES.VARIANT)
     .insert({
@@ -347,7 +415,7 @@ const createProduct = async (data) => withTransaction(async (trx) => {
       [V_COLS.DISPLAY_NAME]: displayName,
       [V_COLS.VARIANT_NAME]: variantName,
       [V_COLS.DESCRIPTION]: normalizedDescription,
-      [V_COLS.BASE_PRICE]: base_price || null,
+      [V_COLS.BASE_PRICE]: effectiveBasePrice || null,
       [V_COLS.IS_ACTIVE]: is_active ?? true,
       [V_COLS.CREATED_AT]: trx.fn.now(),
       [V_COLS.UPDATED_AT]: trx.fn.now(),
@@ -356,27 +424,76 @@ const createProduct = async (data) => withTransaction(async (trx) => {
 
   const variantId = insertedVariant[V_COLS.ID];
 
-  // Insert tier prices (1: CTV, 2: Customer, 3: Promo, 4: Student)
+  // Insert tier prices (1: CTV/Sỉ, 2: Bán lẻ, 3: Khuyến mãi, 4: Sinh viên)
   const tierPrices = [
-    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 1, [VP_COLS.PRICE]: ctv_price || 0 },
-    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 2, [VP_COLS.PRICE]: retail_price || 0 },
-    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 3, [VP_COLS.PRICE]: promo_price || 0 },
-    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 4, [VP_COLS.PRICE]: student_price || 0 },
+    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 1, [VP_COLS.PRICE]: Math.max(0, parseFloat(ctv_price || 0) || 0) },
+    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 2, [VP_COLS.PRICE]: Math.max(0, parseFloat(retail_price || 0) || 0) },
+    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 3, [VP_COLS.PRICE]: Math.max(0, parseFloat(promo_price || 0) || 0) },
+    { [VP_COLS.VARIANT_ID]: variantId, [VP_COLS.TIER_ID]: 4, [VP_COLS.PRICE]: Math.max(0, parseFloat(student_price || 0) || 0) },
   ].filter((p) => p[VP_COLS.PRICE] > 0);
 
   if (tierPrices.length > 0) {
     await trx(TABLES.VARIANT_PRICE).insert(tierPrices);
   }
 
+  let createdSupplierCost = null;
+  if (parsedSupplierId > 0 && parsedSupplierPrice > 0) {
+    const supplier = await trx(TABLES.SUPPLIER).where({ [S_COLS.ID]: parsedSupplierId }).first();
+    if (!supplier) {
+      throw Object.assign(new Error("Nhà cung cấp được chọn không tồn tại."), { statusCode: 400 });
+    }
+    const maxRes = await trx(TABLES.SUPPLIER_COST).max(`${SC_COLS.ID} as maxId`).first();
+    const nextId = (parseInt(maxRes?.maxId || 0, 10)) + 1;
+    const [insertedCost] = await trx(TABLES.SUPPLIER_COST)
+      .insert({
+        [SC_COLS.ID]: nextId,
+        [SC_COLS.VARIANT_ID]: variantId,
+        [SC_COLS.SUPPLIER_ID]: parsedSupplierId,
+        [SC_COLS.PRICE]: parsedSupplierPrice,
+        [SC_COLS.CREATED_AT]: trx.fn.now(),
+        [SC_COLS.UPDATED_AT]: trx.fn.now(),
+      })
+      .returning("*");
+
+    createdSupplierCost = {
+      id: insertedCost[SC_COLS.ID],
+      supplier_id: parsedSupplierId,
+      supplier_name: supplier[S_COLS.SUPPLIER_NAME] || "",
+      price: parsedSupplierPrice,
+    };
+
+    const formatMoney = (v) => new Intl.NumberFormat("vi-VN").format(v) + " ₫";
+    await publishEventInTrx(trx, {
+      eventName: EVENTS.SUPPLIER_COST_ADDED,
+      aggregateType: "PRODUCT",
+      aggregateId: variantId,
+      source: "PRODUCT",
+      payload: {
+        id: insertedCost[SC_COLS.ID],
+        variant_id: variantId,
+        supplier_id: parsedSupplierId,
+        supplier_name: supplier[S_COLS.SUPPLIER_NAME] || "",
+        price: parsedSupplierPrice,
+        summary: `Thêm nguồn NCC "${supplier[S_COLS.SUPPLIER_NAME] || parsedSupplierId}" với giá nhập ${formatMoney(parsedSupplierPrice)}`,
+      },
+    });
+  }
+
   const resultProduct = {
     id: variantId,
+    product_id: catalogProduct[P_COLS.ID],
+    parent_package_name: catalogProduct[P_COLS.PACKAGE_NAME] || "",
+    category: catalogProduct[P_COLS.CATEGORY] || "Khác",
     san_pham: displayName,
     package_product: variantName,
-    base_price,
-    retail_price,
-    ctv_price,
-    student_price,
-    promo_price,
+    display_name: displayName,
+    variant_name: variantName,
+    base_price: effectiveBasePrice,
+    retail_price: Math.max(0, parseFloat(retail_price || 0) || 0),
+    ctv_price: Math.max(0, parseFloat(ctv_price || 0) || 0),
+    student_price: Math.max(0, parseFloat(student_price || 0) || 0),
+    promo_price: Math.max(0, parseFloat(promo_price || 0) || 0),
+    supplier_cost: createdSupplierCost,
     is_active,
   };
 
@@ -410,11 +527,24 @@ const updateProduct = async (id, data) => withTransaction(async (trx) => {
     promo_price: getOldPrice(3),
     student_price: getOldPrice(4),
   };
-  const san_pham = data.san_pham !== undefined ? data.san_pham : data.name;
-  const package_product = data.package_product !== undefined ? data.package_product : data.variant_name;
-  const { base_price, retail_price, ctv_price, student_price, promo_price, is_active, description, category } = data;
+  const san_pham = data.display_name !== undefined ? data.display_name : (data.san_pham !== undefined ? data.san_pham : data.name);
+  const package_product = data.variant_name !== undefined ? data.variant_name : data.package_product;
+  const { product_id, product_name, base_price, retail_price, ctv_price, student_price, promo_price, is_active, description, category } = data;
 
   const updateFields = { [V_COLS.UPDATED_AT]: trx.fn.now() };
+  let resolvedProductId = oldVariant[V_COLS.PRODUCT_ID];
+  if (product_id !== undefined || (typeof product_name === "string" && product_name.trim())) {
+    const resolvedProduct = await resolveCatalogProductInTrx(trx, {
+      productId: product_id,
+      productName: product_name,
+      fallbackName: package_product || san_pham,
+      category,
+    });
+    if (resolvedProduct?.[P_COLS.ID]) {
+      resolvedProductId = resolvedProduct[P_COLS.ID];
+      updateFields[V_COLS.PRODUCT_ID] = resolvedProductId;
+    }
+  }
   if (san_pham !== undefined) updateFields[V_COLS.DISPLAY_NAME] = san_pham;
   if (package_product !== undefined) updateFields[V_COLS.VARIANT_NAME] = package_product;
   if (description !== undefined) {
@@ -428,10 +558,10 @@ const updateProduct = async (id, data) => withTransaction(async (trx) => {
   if (is_active !== undefined) updateFields[V_COLS.IS_ACTIVE] = is_active;
   await trx(TABLES.VARIANT).where({ [V_COLS.ID]: variantId }).update(updateFields);
 
-  if (category !== undefined && oldVariant[V_COLS.PRODUCT_ID]) {
+  if (category !== undefined && resolvedProductId) {
     const normalizedCat = typeof category === "string" && category.trim() ? category.trim() : "Khác";
     await trx(TABLES.PRODUCT)
-      .where({ [P_COLS.ID]: oldVariant[V_COLS.PRODUCT_ID] })
+      .where({ [P_COLS.ID]: resolvedProductId })
       .update({ [P_COLS.CATEGORY]: normalizedCat, [P_COLS.UPDATED_AT]: trx.fn.now() });
   }
 
@@ -466,7 +596,7 @@ const updateProduct = async (id, data) => withTransaction(async (trx) => {
   trackChange("package_product", "Tên gói");
   trackChange("base_price", "Giá gốc", true);
   trackChange("retail_price", "Giá bán lẻ", true);
-  trackChange("ctv_price", "Gi? CTV", true);
+  trackChange("ctv_price", "Giá CTV", true);
   trackChange("student_price", "Giá sinh viên", true);
   trackChange("promo_price", "Giá khuyến mại", true);
   if (is_active !== undefined && Boolean(is_active) !== oldState.is_active) {

@@ -4,6 +4,7 @@ import { TablePagination } from "@/shared/components/TablePagination";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
 import {
+  CatalogProductOption,
   PricingItem,
   SupplierCostItem,
   Supplier,
@@ -35,8 +36,9 @@ export const PricingPage: React.FC = () => {
   const [supplierCosts, setSupplierCosts] = useState<Record<number, SupplierCostItem[]>>({});
   const [loadingSuppliers, setLoadingSuppliers] = useState<Record<number, boolean>>({});
 
-  // All suppliers list for adding new cost
+  // All suppliers & catalog products list
   const [allSuppliers, setAllSuppliers] = useState<Supplier[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<CatalogProductOption[]>([]);
 
   // Modal States
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
@@ -48,10 +50,15 @@ export const PricingPage: React.FC = () => {
 
   // Form States
   const [productForm, setProductForm] = useState<ProductFormData>({
-    name: "",
+    product_id: null,
+    product_name: "",
     variant_name: "",
+    display_name: "",
+    name: "",
     category: "Khác",
     description: "",
+    supplier_id: 0,
+    supplier_price: 0,
     base_price: 0,
     retail_price: 0,
     ctv_price: 0,
@@ -118,6 +125,18 @@ export const PricingPage: React.FC = () => {
     }
   }, []);
 
+  const fetchCatalogProducts = useCallback(async () => {
+    try {
+      const res = await apiClient("/api/products/packages/catalog-names");
+      const data = await res.json();
+      if (res.ok) {
+        setCatalogProducts(Array.isArray(data) ? data : data.data || []);
+      }
+    } catch (err) {
+      console.error("Lỗi khi tải danh sách Product chính:", err);
+    }
+  }, []);
+
   const fetchSupplierCosts = async (productId: number) => {
     setLoadingSuppliers((prev) => ({ ...prev, [productId]: true }));
     try {
@@ -142,7 +161,8 @@ export const PricingPage: React.FC = () => {
 
   useEffect(() => {
     fetchAllSuppliers();
-  }, [fetchAllSuppliers]);
+    fetchCatalogProducts();
+  }, [fetchAllSuppliers, fetchCatalogProducts]);
 
   const toggleExpandRow = (productId: number) => {
     if (expandedRowId === productId) {
@@ -166,10 +186,15 @@ export const PricingPage: React.FC = () => {
 
   const handleOpenCreateModal = () => {
     setProductForm({
-      name: "",
+      product_id: null,
+      product_name: "",
       variant_name: "",
+      display_name: "",
+      name: "",
       category: "Khác",
       description: "",
+      supplier_id: 0,
+      supplier_price: 0,
       base_price: 0,
       retail_price: 0,
       ctv_price: 0,
@@ -182,8 +207,8 @@ export const PricingPage: React.FC = () => {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!productForm.name.trim()) {
-      notify.warning("Vui lòng nhập tên sản phẩm!", "Thiếu Thông Tin");
+    if (!productForm.variant_name.trim() || !productForm.display_name.trim()) {
+      notify.warning("Vui lòng nhập đầy đủ mã biến thể và tên hiển thị!", "Thiếu Thông Tin");
       return;
     }
 
@@ -192,13 +217,21 @@ export const PricingPage: React.FC = () => {
       const res = await apiClient("/api/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...productForm, san_pham: productForm.name, package_product: productForm.variant_name }),
+        body: JSON.stringify({
+          ...productForm,
+          san_pham: productForm.display_name.trim(),
+          package_product: productForm.variant_name.trim(),
+          display_name: productForm.display_name.trim(),
+          variant_name: productForm.variant_name.trim(),
+          product_name: productForm.product_name.trim(),
+        }),
       });
       const data = await res.json();
       if (res.ok) {
         notify.success("Tạo sản phẩm thành công! Đã phát event PRODUCT_CREATED", "Thành Công");
         setIsCreateModalOpen(false);
         fetchPricingData();
+        fetchCatalogProducts();
       } else {
         notify.error(data.error || "Tạo sản phẩm thất bại", "Lỗi Sửa Dữ Liệu");
       }
@@ -212,10 +245,15 @@ export const PricingPage: React.FC = () => {
   const handleOpenEditModal = (item: PricingItem) => {
     setEditingItem(item);
     setProductForm({
-      name: item.san_pham,
+      product_id: item.product_id ?? null,
+      product_name: item.parent_package_name || "",
       variant_name: item.package_product || item.san_pham,
+      display_name: item.san_pham,
+      name: item.san_pham,
       category: item.category || "Khác",
       description: item.description || "",
+      supplier_id: 0,
+      supplier_price: 0,
       base_price: item.base_price || 0,
       retail_price: item.retail_price || 0,
       ctv_price: item.ctv_price || 0,
@@ -278,7 +316,15 @@ export const PricingPage: React.FC = () => {
       const res = await apiClient(`/api/products/${editingItem.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...productForm, description, san_pham: productForm.name, package_product: productForm.variant_name }),
+        body: JSON.stringify({
+          ...productForm,
+          description,
+          san_pham: productForm.display_name.trim(),
+          package_product: productForm.variant_name.trim(),
+          display_name: productForm.display_name.trim(),
+          variant_name: productForm.variant_name.trim(),
+          product_name: productForm.product_name.trim(),
+        }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -458,6 +504,9 @@ export const PricingPage: React.FC = () => {
         }}
         productForm={productForm}
         setProductForm={setProductForm}
+        catalogProducts={catalogProducts}
+        existingVariants={items}
+        allSuppliers={allSuppliers}
         onSubmit={editingItem ? handleEditSubmit : handleCreateSubmit}
         submitting={submitting}
       />

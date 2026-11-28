@@ -140,15 +140,6 @@ export const DashboardPage: React.FC = () => {
     return new Intl.NumberFormat("vi-VN").format(Math.round(num)) + " ₫";
   };
 
-  const formatShorthand = (num: number): string => {
-    if (!num || num === 0) return "0";
-    const abs = Math.abs(num);
-    if (abs >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
-    if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-    if (abs >= 1_000) return `${(num / 1_000).toFixed(0)}K`;
-    return `${Math.round(num)}`;
-  };
-
   // Helper cho đường cong mượt Bezier
   const getSmoothPath = (pts: { x: number; y: number }[]): string => {
     if (!pts || pts.length === 0) return "";
@@ -218,17 +209,6 @@ export const DashboardPage: React.FC = () => {
       return `Tháng ${point.label.replace(/\D/g, "")}/${selectedYear}`;
     }
     return point.label;
-  };
-
-  // Helper xác định mốc nhãn được hiển thị theo yêu cầu (1, 5, 10, 15, 20, 25, 30/31 cho tháng; toàn bộ cho năm/ngày)
-  const isTickVisible = (label: string, index: number, totalItems: number, activeIdx: number | null): boolean => {
-    if (activeIdx === index) return true;
-    if (totalItems <= 15) return true;
-    const num = parseInt(label.replace(/\D/g, ""), 10);
-    if (!isNaN(num)) {
-      return num === 1 || num === 5 || num === 10 || num === 15 || num === 20 || num === 25 || num === 30 || num === 31 || index === 0 || index === totalItems - 1;
-    }
-    return index % 3 === 0;
   };
 
   const getVisibleTicks = () => {

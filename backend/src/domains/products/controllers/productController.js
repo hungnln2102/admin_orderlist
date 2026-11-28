@@ -134,7 +134,8 @@ const createProduct = async (req, res) => {
     res.status(201).json({ message: "Tạo sản phẩm thành công", data: result });
   } catch (error) {
     console.error("Lỗi createProduct:", error);
-    res.status(500).json({ error: getClientErrorMessage(error, "Tạo sản phẩm thất bại") });
+    const status = error.statusCode || 500;
+    res.status(status).json({ error: getClientErrorMessage(error, "Tạo sản phẩm thất bại") });
   }
 };
 

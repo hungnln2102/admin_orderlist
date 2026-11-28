@@ -86,6 +86,28 @@ const SupplierMarginPreview: React.FC<{
         <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              Lãi Sỉ / CTV
+            </div>
+            {ctvPrice > 0 ? (
+              <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
+                <span
+                  className={`text-xs sm:text-sm font-black font-mono ${
+                    ctvProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {ctvProfit > 0 ? `+${formatVND(ctvProfit)}` : formatVND(ctvProfit)}
+                </span>
+                <span className="text-[10px] font-mono font-semibold text-slate-400">
+                  ({ctvMarginPct}%)
+                </span>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-xs font-mono text-slate-500">Chưa có giá CTV</div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
               Lãi Bán Lẻ
             </div>
             {retailPrice > 0 ? (
@@ -103,28 +125,6 @@ const SupplierMarginPreview: React.FC<{
               </div>
             ) : (
               <div className="mt-0.5 text-xs font-mono text-slate-500">Chưa có giá lẻ</div>
-            )}
-          </div>
-
-          <div className="rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              Lãi CTV
-            </div>
-            {ctvPrice > 0 ? (
-              <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
-                <span
-                  className={`text-xs sm:text-sm font-black font-mono ${
-                    ctvProfit >= 0 ? "text-emerald-400" : "text-rose-400"
-                  }`}
-                >
-                  {ctvProfit > 0 ? `+${formatVND(ctvProfit)}` : formatVND(ctvProfit)}
-                </span>
-                <span className="text-[10px] font-mono font-semibold text-slate-400">
-                  ({ctvMarginPct}%)
-                </span>
-              </div>
-            ) : (
-              <div className="mt-0.5 text-xs font-mono text-slate-500">Chưa có giá CTV</div>
             )}
           </div>
         </div>

@@ -948,14 +948,16 @@ const deletePackageProduct = async (id, connection) => {
  * Lấy toàn bộ danh sách tên sản phẩm trong bảng Master Catalog (warehouse.product_names)
  */
 const getAllCatalogProductNames = async () => {
+  const P = COLS.PRODUCT;
   const list = await db(TABLES.PRODUCT)
-    .select("id", "package_name as name", "is_active")
-    .where("is_active", true)
-    .orderBy("package_name", "asc");
+    .select(P.ID, `${P.PACKAGE_NAME} as name`, P.CATEGORY, P.IS_ACTIVE)
+    .where(P.IS_ACTIVE, true)
+    .orderBy(P.PACKAGE_NAME, "asc");
 
   return list.map((item) => ({
-    id: item.id,
+    id: item[P.ID],
     name: item.name,
+    category: item[P.CATEGORY] || "Khác",
     isPackage: true,
     loginUrl: null,
   }));

@@ -8,7 +8,7 @@
 
 require("module-alias/register");
 const assert = require("assert");
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 const financeHubService = require("@/domains/finance/services/financeHubService");
 
 async function runTest() {
@@ -17,13 +17,16 @@ async function runTest() {
   // Chuẩn bị tháng test
   const currentMonth = "2026-10";
 
-  // Dọn dẹp dữ liệu test cũ nếu có
-  await db(TABLES.FIXED_COSTS).where("name", "like", "TEST_%").del();
-  await db(TABLES.INSTALLMENTS).where("name", "like", "TEST_%").del();
-  await db(TABLES.PERSONAL_ASSETS).where("name", "like", "TEST_%").del();
-  await db(TABLES.ORDER_LIST).where("id_order", "like", "MAVFINTST%").del();
+  const summary = COLS.DAILY_REVENUE_SUMMARY;
+  const saleDate = currentMonth + "-05";
+  let fixedCostId, installmentId, personalAssetId, dailySummaryId;
 
   try {
+    const existingSummary = await db(TABLES.DAILY_REVENUE_SUMMARY)
+      .whereBetween(summary.SUMMARY_DATE, [currentMonth + "-01", currentMonth + "-31"])
+      .first(summary.ID);
+    assert(!existingSummary, "The fixture month must have no existing daily revenue summary");
+
     // ----------------------------------------------------
     // TC-01: Kiểm tra thuật toán xác định kỳ trả góp
     // ----------------------------------------------------
@@ -77,6 +80,7 @@ async function runTest() {
       isActive: true,
       note: "Thuê chung cư hàng tháng",
     });
+    fixedCostId = fixedRent.id;
     assert(fixedRent.id > 0, "Phải tạo được chi phí cố định");
 
     const instMacbook = await financeHubService.createInstallment({
@@ -88,15 +92,18 @@ async function runTest() {
       isActive: true,
       note: "Góp qua thẻ tín dụng",
     });
+    installmentId = instMacbook.id;
     assert(instMacbook.id > 0, "Phải tạo được khoản trả góp");
 
     // Tạo tài sản cá nhân: Sổ tiết kiệm 50tr
-    await financeHubService.createPersonalAsset({
+    const savings = await financeHubService.createPersonalAsset({
       name: "TEST_Sổ tiết kiệm Techcombank",
       type: "SAVINGS",
       amount: 50000000,
       note: "Gửi kỳ hạn 6 tháng",
     });
+
+    personalAssetId = savings.id;
 
     console.log("✅ [TC-02] Dữ liệu mẫu đã được lưu vào DB thành công!");
 
@@ -122,18 +129,18 @@ async function runTest() {
     // ----------------------------------------------------
     // TC-04: Giả lập đơn bán hàng của Shop để kéo dần về điểm hòa vốn
     // ----------------------------------------------------
-    console.log("⏳ [TC-04] Giả lập đơn bán hàng MAVFINTST01 (Giá bán 12tr, Giá vốn 2tr => Lãi gộp 10tr)...");
+    const saleRevenue = beInitial.breakEvenTarget + 7_000_000;
+    const saleCost = 2_000_000;
+    const saleProfit = saleRevenue - saleCost;
+    console.log(`[TC-04] Posted sale on ${saleDate}: revenue ${saleRevenue}, cost ${saleCost}`);
 
-    const testPrice = beInitial.breakEvenTarget + 7000000;
-    await db(TABLES.ORDER_LIST).insert({
-      id_order: "MAVFINTST01",
-      customer: "Khách VIP Test",
-      price: testPrice,
-      cost: 2000000,
-      status: "PAID",
-      information_order: "vip_test@gmail.com",
-      created_at: "2026-10-05 10:00:00+07",
-    });
+    const [postedSale] = await db(TABLES.DAILY_REVENUE_SUMMARY).insert({
+      [summary.SUMMARY_DATE]: saleDate,
+      [summary.EARNED_REVENUE]: saleRevenue,
+      [summary.TOTAL_SHOP_COST]: saleCost,
+      [summary.DASHBOARD_ORDERS_COUNT]: 1,
+    }).returning(summary.ID);
+    dailySummaryId = postedSale[summary.ID];
 
     const summaryAfterSale = await financeHubService.getFinanceSummary("2026-10");
     const beAfter = summaryAfterSale.breakEven;
@@ -143,10 +150,9 @@ async function runTest() {
     console.log(`   - Tiến độ hòa vốn: ${beAfter.breakEvenPercent}%`);
     console.log(`   - Đã vượt hòa vốn: ${beAfter.isBreakEvenPassed}`);
 
-    assert.strictEqual(beAfter.shopGrossProfit >= beInitial.breakEvenTarget, true, "Lãi gộp shop phải vượt mục tiêu hòa vốn");
-    // Lợi nhuận ròng = Lãi gộp (>= 10tr) - Chi phí cố định & Trả góp (>= 8tr) => Phải chuyển sang số dương!
-    assert.strictEqual(beAfter.netProfit >= 0, true, "Lợi nhuận ròng đã chuyển sang dương");
-    assert.strictEqual(beAfter.isBreakEvenPassed, true, "Trạng thái đã vượt điểm hòa vốn");
+    assert.strictEqual(beAfter.shopGrossProfit, saleProfit);
+    assert.strictEqual(beAfter.netProfit, saleProfit - beInitial.breakEvenTarget);
+    assert.strictEqual(beAfter.isBreakEvenPassed, true);
 
     console.log("✅ [TC-04] Đơn hàng bán ra đã kéo thành công từ số âm sang vùng lãi ròng dương!");
 
@@ -159,7 +165,9 @@ async function runTest() {
     console.log(`   - Tổng nợ & dư nợ trả góp: ${nw.totalLiabilities.toLocaleString()} ₫`);
     console.log(`   - Tài sản ròng (Net Worth): ${nw.netWorth.toLocaleString()} ₫`);
 
-    assert(nw.totalAssets >= 50000000, "Tổng tài sản phải bao gồm 50tr tiền tiết kiệm");
+    assert.strictEqual(nw.totalAssets, nw.breakdown.shopBalanceTotal);
+    assert(nw.breakdown.personalSavingsTotal >= 50_000_000, "Personal savings must include the savings fixture");
+    assert(summaryAfterSale.personalAssets.some((asset) => asset.id === personalAssetId && asset.amount === 50_000_000));
     assert(nw.totalLiabilities >= 36000000, "Tổng nợ phải bao gồm 12 kỳ của MacBook = 36tr");
     assert.strictEqual(nw.netWorth, nw.totalAssets - nw.totalLiabilities, "Net Worth phải = Tổng tài sản - Tổng nợ");
 
@@ -174,7 +182,7 @@ async function runTest() {
     assert.strictEqual(dbe.daysInMonth, 31, "Tháng 10 phải có 31 ngày");
     assert.strictEqual(dbe.chartData.length, 31, "chartData phải có 31 phần tử");
     assert.strictEqual(dbe.dailyBurden, Math.round(beAfter.breakEvenTarget / 31), "Định mức ngày phải bằng Target / 31");
-    assert.strictEqual(dbe.breakEvenDay, 5, "Ngày 5 phát sinh đơn 10tr kéo vượt mốc 8tr nên phải là ngày hòa vốn!");
+    assert.strictEqual(dbe.breakEvenDay, 5);
 
     const day1 = dbe.chartData[0];
     assert.strictEqual(day1.day, 1);
@@ -197,12 +205,23 @@ async function runTest() {
     console.log("🎉 TẤT CẢ 6/6 TEST CASES ĐỘNG CƠ HÒA VỐN & TRẢ GÓP ĐÃ PASS 100%!");
     console.log("======================================================");
   } finally {
-    // Dọn dẹp bản ghi test
-    await db(TABLES.FIXED_COSTS).where("name", "like", "TEST_%").del();
-    await db(TABLES.INSTALLMENTS).where("name", "like", "TEST_%").del();
-    await db(TABLES.PERSONAL_ASSETS).where("name", "like", "TEST_%").del();
-    await db(TABLES.ORDER_LIST).where("id_order", "like", "MAVFINTST%").del();
-    await db.destroy();
+    try {
+      if (dailySummaryId) await db(TABLES.DAILY_REVENUE_SUMMARY).where(summary.ID, dailySummaryId).del();
+      if (fixedCostId) {
+        const event = COLS.DOMAIN_EVENT_STORE;
+        await db.transaction(async (trx) => {
+          await trx(TABLES.DOMAIN_EVENT_STORE).where({
+            [event.AGGREGATE_TYPE]: "FIXED_COST",
+            [event.AGGREGATE_ID]: String(fixedCostId),
+          }).del();
+          await trx(TABLES.FIXED_COSTS).where("id", fixedCostId).del();
+        });
+      }
+      if (installmentId) await db(TABLES.INSTALLMENTS).where("id", installmentId).del();
+      if (personalAssetId) await db(TABLES.PERSONAL_ASSETS).where(COLS.PERSONAL_ASSETS.ID, personalAssetId).del();
+    } finally {
+      await db.destroy();
+    }
   }
 }
 

@@ -104,8 +104,11 @@ async function processPaymentWebhook(payload = {}) {
 
       const receiptId = receipt[R.ID];
       const ledger = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
-        .where(L.REFERENCE_TYPE, "payment_receipt")
-        .whereIn(L.REFERENCE_ID, [bankTransactionId, `receipt:${receiptId}`, String(receiptId)])
+        .where(L.RECEIPT_ID, receiptId)
+        .orWhere((legacy) => legacy.whereNull(L.RECEIPT_ID)
+          .where(L.REFERENCE_TYPE, "payment_receipt")
+          .where(L.ENTRY_TYPE, "receipt_out")
+          .whereIn(L.REFERENCE_ID, [bankTransactionId, `receipt:${receiptId}`, String(receiptId)]))
         .first(L.ID);
       if (ledger) return toDuplicateResult(receipt);
 

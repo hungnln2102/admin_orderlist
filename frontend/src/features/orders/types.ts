@@ -29,6 +29,7 @@ export interface Order {
   vietqr_url?: string;
   was_paid?: boolean;
   webhook_amount?: number;
+  batch_payment?: { received: number; expected: number };
   bank_info?: {
     bank_name?: string;
     bank_bin?: string;
@@ -171,6 +172,14 @@ export function calculateRemainingValue(order: Order): number {
   const totalDays = Number(order.days || 365);
   if (totalDays <= 0) return 0;
   return Math.max(0, Math.round((price / totalDays) * remainingDays));
+}
+
+export function calculateImportRemainingValue(order: Order): number {
+  if (!order.expired_at || !parseDateToMidnight(order.expired_at)) return 0;
+
+  const remainingDays = calculateRemainingDays(order);
+  const totalDays = Math.max(1, Number(order.days) || 365);
+  return Math.round((Number(order.cost || 0) / totalDays) * Math.max(0, remainingDays));
 }
 
 export function formatDateDisplay(dateStr?: string): string {

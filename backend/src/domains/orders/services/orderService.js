@@ -1102,6 +1102,7 @@ async function processCompleteOrder(trxContext, order, amount, options = {}) {
       id_order: updatedOrder.id_order,
       customer: updatedOrder.customer,
       amount: payAmount,
+      ...(options.revenueAmount == null ? {} : { revenueAmount: options.revenueAmount }),
       price: Number(updatedOrder.price || 0),
       cost: effectiveCost,
       isSupplierMavryk,

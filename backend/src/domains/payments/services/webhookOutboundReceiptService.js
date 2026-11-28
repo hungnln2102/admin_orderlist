@@ -30,6 +30,7 @@ async function processOutboundReceiptInTrx({
   amount: transferAmount,
   sourceKind: "payment_receipt",
   sourceId: bankTransactionId || `receipt:${receiptId}`,
+    receiptId,
   note: noteContent || `Webhook Tiền ra #${receiptId}`,
   });
   if (debit.skipped) {

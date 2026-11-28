@@ -137,7 +137,6 @@ export const SystemPage: React.FC = () => {
     }
   };
 
-  const getConfigObj = (key: string) => configs.find((c) => c.config_key === key);
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto font-sans text-slate-100">

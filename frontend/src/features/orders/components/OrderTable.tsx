@@ -15,12 +15,13 @@ import {
   OrderDatasetKey,
   CatalogProduct,
   CatalogSupplier,
+  calculateImportRemainingValue,
   calculateRemainingDays,
   calculateRemainingValue,
   formatDateDisplay,
   getDisplayProductName,
 } from "../types";
-import { getOrderPrefixConfig } from "../constants/orderPrefix";
+import { getOrderPrefixConfig, ORDER_PREFIX } from "../constants/orderPrefix";
 import { ORDER_STATUS } from "../constants/orderStatus";
 import { renderStatusBadge } from "./StatusBadge";
 
@@ -85,8 +86,10 @@ export const OrderTable: React.FC<OrderTableProps> = ({
     return "Mavryk";
   };
 
+  const isImportTab = activeTab === "import";
   const showActions = activeTab !== "expired" && activeTab !== "canceled";
-  const totalColumns = 7 + (activeTab === "import" ? 1 : 0) + (showActions ? 1 : 0);
+  const totalColumns = 7 + (isImportTab ? 1 : 0) + (showActions ? 1 : 0);
+  const formatMoney = (amount: number) => new Intl.NumberFormat("vi-VN").format(amount) + " ₫";
 
   return (
     <div className="bg-slate-900/60 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl overflow-hidden flex flex-col w-full">
@@ -102,8 +105,8 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               <th className="py-3.5 px-2 w-[180px] text-center whitespace-nowrap">
                 <span className="hidden xl:inline">Ngày Đăng Ký - </span>Hết Hạn
               </th>
-              <th className="py-3.5 px-2 w-24 text-right whitespace-nowrap">Giá Bán</th>
-              {activeTab === "import" && <th className="py-3.5 px-2 w-24 text-right whitespace-nowrap">Giá Nhập</th>}
+              <th className="py-3.5 px-2 w-24 text-right whitespace-nowrap">{isImportTab ? "Giá nhập" : "Giá Bán"}</th>
+              {isImportTab && <th className="py-3.5 px-2 w-32 text-right whitespace-nowrap">Giá trị còn lại</th>}
               <th className="py-3.5 px-2 w-32 text-center whitespace-nowrap">Trạng Thái</th>
               {showActions && <th className="py-3.5 px-2 w-20 text-right whitespace-nowrap">Thao Tác</th>}
             </tr>
@@ -131,18 +134,21 @@ export const OrderTable: React.FC<OrderTableProps> = ({
             ) : (
               orders.map((order, idx) => {
                 const prefixConfig = getOrderPrefixConfig(order.id_order);
+                const isMavn = prefixConfig.prefix === ORDER_PREFIX.MAVN;
                 const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name);
                 const remainingDays = calculateRemainingDays(order);
                 const isExpanded = expandedRowId === order.id;
 
                 const supplierName = getSupplierDisplayName(order);
-                const remainingValue = calculateRemainingValue(order);
+                const remainingValue = isMavn ? calculateImportRemainingValue(order) : calculateRemainingValue(order);
                 const isPaid = order.status === ORDER_STATUS.PAID || order.status === "Đã Thanh Toán" || Boolean(order.was_paid);
                 const rawWebhookAmount = order.webhook_amount ?? (order as any).latest_webhook_amount;
                 const webhookAmount = rawWebhookAmount != null
                   ? Number(rawWebhookAmount)
                   : (isPaid ? Number(order.price || 0) : 0);
-                const webhookDelta = Number(webhookAmount) - Number(order.price || 0);
+                const webhookDelta = order.batch_payment
+                  ? order.batch_payment.received - order.batch_payment.expected
+                  : Number(webhookAmount) - Number(order.price || 0);
 
                 return (
                   <React.Fragment key={order.id}>
@@ -262,15 +268,13 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                         )}
                       </td>
 
-                      {/* Selling Price */}
-                      <td className="py-3.5 px-2 text-right font-bold text-emerald-400 font-mono text-xs whitespace-nowrap overflow-hidden">
-                        {new Intl.NumberFormat("vi-VN").format(Number(order.price || 0))} ₫
+                      <td className={`py-3.5 px-2 text-right font-bold font-mono text-xs whitespace-nowrap overflow-hidden ${isImportTab ? "text-purple-300" : "text-emerald-400"}`}>
+                        {formatMoney(Number((isImportTab ? order.cost : order.price) || 0))}
                       </td>
 
-                      {/* Import Cost (Only for Import tab) */}
-                      {activeTab === "import" && (
-                        <td className="py-3.5 px-2 text-right font-semibold text-purple-300 font-mono text-xs whitespace-nowrap overflow-hidden">
-                          {new Intl.NumberFormat("vi-VN").format(Number(order.cost || 0))} ₫
+                      {isImportTab && (
+                        <td className="py-3.5 px-2 text-right font-semibold text-cyan-300 font-mono text-xs whitespace-nowrap overflow-hidden">
+                          {formatMoney(remainingValue)}
                         </td>
                       )}
 
@@ -405,62 +409,63 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                               </div>
                             </div>
 
-                            {/* 6 Info Cards Grid */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                              {/* 1. Nguồn */}
-                              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">NGUỒN</div>
-                                <div className="font-bold text-white text-xs truncate" title={supplierName}>
-                                  {supplierName}
+                            <div className={`grid grid-cols-2 gap-3 ${isMavn ? "" : "sm:grid-cols-3 md:grid-cols-6"}`}>
+                              {!isMavn && (
+                                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
+                                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">NGUỒN</div>
+                                  <div className="font-bold text-white text-xs truncate" title={supplierName}>
+                                    {supplierName}
+                                  </div>
                                 </div>
-                              </div>
+                              )}
 
-                              {/* 2. Giá Nhập */}
                               <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
                                 <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ NHẬP</div>
                                 <div className="font-bold text-purple-300 text-xs font-mono">
-                                  {new Intl.NumberFormat("vi-VN").format(Number(order.cost || 0))} ₫
+                                  {formatMoney(Number(order.cost || 0))}
                                 </div>
                               </div>
 
-                              {/* 3. Giá Bán */}
-                              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ BÁN</div>
-                                <div className="font-bold text-emerald-400 text-xs font-mono">
-                                  {new Intl.NumberFormat("vi-VN").format(Number(order.price || 0))} ₫
+                              {!isMavn && (
+                                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
+                                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ BÁN</div>
+                                  <div className="font-bold text-emerald-400 text-xs font-mono">
+                                    {formatMoney(Number(order.price || 0))}
+                                  </div>
                                 </div>
-                              </div>
+                              )}
 
-                              {/* 4. Giá Trị Còn Lại */}
                               <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
                                 <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ TRỊ CÒN LẠI</div>
                                 <div className="font-bold text-cyan-300 text-xs font-mono">
-                                  {new Intl.NumberFormat("vi-VN").format(remainingValue)} ₫
+                                  {formatMoney(remainingValue)}
                                 </div>
                               </div>
 
-                              {/* 5. Còn Thiếu */}
-                              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CÒN THIẾU</div>
-                                <div
-                                  className={`font-bold text-xs font-mono ${webhookDelta < 0
-                                      ? "text-rose-400"
-                                      : webhookDelta > 0
-                                        ? "text-amber-400"
-                                        : "text-emerald-400"
-                                    }`}
-                                >
-                                  {new Intl.NumberFormat("vi-VN").format(webhookDelta)} ₫
-                                </div>
-                              </div>
+                              {!isMavn && (
+                                <>
+                                  <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
+                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CÒN THIẾU</div>
+                                    <div
+                                      className={`font-bold text-xs font-mono ${webhookDelta < 0
+                                          ? "text-rose-400"
+                                          : webhookDelta > 0
+                                            ? "text-amber-400"
+                                            : "text-emerald-400"
+                                        }`}
+                                    >
+                                      {formatMoney(webhookDelta)}
+                                    </div>
+                                  </div>
 
-                              {/* 6. Số Ngày */}
-                              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">SỐ NGÀY</div>
-                                <div className="font-bold text-amber-300 text-xs font-mono">
-                                  {order.days || 365}
-                                </div>
-                              </div>
+                                  <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
+                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">SỐ NGÀY</div>
+                                    <div className="font-bold text-amber-300 text-xs font-mono">
+                                      {order.days || 365}
+                                    </div>
+                                  </div>
+                                </>
+                              )}
                             </div>
 
                             {/* Full width Note Card */}
@@ -572,11 +577,21 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                     )}
                   </div>
 
-                  <div className="text-right">
-                    <div className="text-[10.5px] text-slate-400">Giá bán</div>
-                    <div className="font-bold text-emerald-400 font-mono text-sm">
-                      {new Intl.NumberFormat("vi-VN").format(Number(order.price || 0))} ₫
+                  <div className="text-right space-y-1">
+                    <div>
+                      <div className="text-[10.5px] text-slate-400">{isImportTab ? "Giá nhập" : "Giá bán"}</div>
+                      <div className={`font-bold font-mono text-sm ${isImportTab ? "text-purple-300" : "text-emerald-400"}`}>
+                        {formatMoney(Number((isImportTab ? order.cost : order.price) || 0))}
+                      </div>
                     </div>
+                    {isImportTab && (
+                      <div>
+                        <div className="text-[10.5px] text-slate-400">Giá trị còn lại</div>
+                        <div className="font-bold text-cyan-300 font-mono text-sm">
+                          {formatMoney(calculateImportRemainingValue(order))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
