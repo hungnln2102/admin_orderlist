@@ -1,6 +1,14 @@
 import React from "react";
 import { Plus, Pencil, X } from "lucide-react";
+import { CustomSelect } from "@/shared/components";
+import { VIET_QR_BANKS } from "@/shared/utils/vietQrBankCatalog";
 import { SupplierItem, SupplierFormData } from "../types";
+
+const BANK_OPTIONS = VIET_QR_BANKS.map(({ name, shortName, code, bin }) => ({
+  value: bin,
+  searchText: `${name} ${shortName} ${code} ${bin}`,
+  label: shortName.toLowerCase() === code.toLowerCase() ? shortName : `${shortName} (${code})`,
+}));
 
 interface SupplierCreateEditModalProps {
   isOpen: boolean;
@@ -24,6 +32,11 @@ export const SupplierCreateEditModal: React.FC<SupplierCreateEditModalProps> = (
   if (!isOpen && !editingSupplier) return null;
 
   const isEdit = Boolean(editingSupplier);
+  const savedBin = editingSupplier?.bin_bank;
+  const bankOptions = [{ value: "", label: "Chưa chọn ngân hàng" }, ...BANK_OPTIONS];
+  if (savedBin && !BANK_OPTIONS.some(({ value }) => value === savedBin)) {
+    bankOptions.push({ value: savedBin, label: savedBin });
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
@@ -76,13 +89,14 @@ export const SupplierCreateEditModal: React.FC<SupplierCreateEditModalProps> = (
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-400 mb-1 font-semibold">Mã Ngân Hàng (Bin Bank)</label>
-              <input
-                type="text"
-                placeholder="VD: 970422"
+              <div className="mb-1 font-semibold text-slate-400">Ngân hàng</div>
+              <CustomSelect
+                ariaLabel="Ngân hàng"
+                options={bankOptions}
                 value={formData.bin_bank}
-                onChange={(e) => setFormData({ ...formData, bin_bank: e.target.value })}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-cyan-500"
+                onChange={(bin_bank) => setFormData((current) => ({ ...current, bin_bank }))}
+                searchable
+                size="sm"
               />
             </div>
             <div>

@@ -1,3 +1,4 @@
+import { POPULAR_BANKS } from "@/shared/utils/bankCatalog";
 import React, { useState, useEffect } from "react";
 import { Building2, XCircle, Loader2 } from "lucide-react";
 import { CurrencyInputVN, CustomSelect } from "@/shared/components";
@@ -10,17 +11,8 @@ interface Props {
   editingItem?: any | null;
 }
 
-const POPULAR_BANKS = [
-  { name: "MBBank", shortCode: "MB", bin: "970422" },
-  { name: "Techcombank", shortCode: "TCB", bin: "970407" },
-  { name: "Vietcombank", shortCode: "VCB", bin: "970436" },
-  { name: "ACB", shortCode: "ACB", bin: "970416" },
-  { name: "VPBank", shortCode: "VPB", bin: "970432" },
-  { name: "TPBank", shortCode: "TPB", bin: "970423" },
-  { name: "BIDV", shortCode: "BIDV", bin: "970418" },
-  { name: "Sacombank", shortCode: "STB", bin: "970403" },
-  { name: "VietinBank", shortCode: "CTG", bin: "970415" },
-  { name: "Agribank", shortCode: "AGR", bin: "970405" },
+const ACCOUNT_PROVIDERS = [
+  ...POPULAR_BANKS,
   { name: "Momo", shortCode: "MOMO", bin: "MOMO" },
   { name: "ZaloPay", shortCode: "ZLP", bin: "ZLP" },
 ];
@@ -80,7 +72,7 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
   if (!isOpen) return null;
 
   const handleBankSelect = (selectedName: string) => {
-    const found = POPULAR_BANKS.find((b) => b.name === selectedName);
+    const found = ACCOUNT_PROVIDERS.find((b) => b.name === selectedName);
     if (found) {
       setFormData({
         ...formData,
@@ -168,7 +160,7 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
               <label className="block text-xs font-semibold text-slate-300 mb-1">Chọn Ngân Hàng / Ví *</label>
               <CustomSelect
                 value={
-                  POPULAR_BANKS.find(
+                  ACCOUNT_PROVIDERS.find(
                     (b) => b.name === formData.bankDisplayName || formData.bankDisplayName.startsWith(b.name)
                   )?.name || formData.bankDisplayName
                 }
@@ -176,7 +168,7 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
                 size="sm"
                 accent="cyan"
                 className="bg-slate-950"
-                options={POPULAR_BANKS.map((b) => ({
+                options={ACCOUNT_PROVIDERS.map((b) => ({
                   value: b.name,
                   label: `${b.name} (${b.shortCode})`,
                 }))}

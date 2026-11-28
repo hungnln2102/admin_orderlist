@@ -5,6 +5,7 @@ import { Check, ChevronDown, Search } from "lucide-react";
 export interface CustomSelectOption {
   value: string;
   label: string;
+  searchText?: string;
   disabled?: boolean;
 }
 
@@ -114,9 +115,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 
   const filteredOptions = useMemo(() => {
     if (onSearchChange) return options;
-    const q = search.trim().toLowerCase();
+    const q = search.trim().normalize("NFC").toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    return options.filter((opt) => (opt.searchText ?? opt.label).normalize("NFC").toLowerCase().includes(q));
   }, [onSearchChange, options, search]);
 
   const updatePosition = () => {

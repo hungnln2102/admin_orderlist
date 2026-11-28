@@ -14,3 +14,19 @@
 - Kiểm thử PostgreSQL 16 local cô lập xác nhận biên lai 160.000 ₫ gán 145.000 ₫ cho đơn mẫu MAVL3DXJ1, dư 15.000 ₫, giữ đúng một bút toán ngân hàng và bảo toàn công nợ của đơn khác. Đã kiểm tra gửi lại, phân bổ đồng thời và tất toán số dư sau khi gán một phần. Kiểm thử giao diện Edge với API giả lập xác nhận luồng từ biên lai đến lịch sử NCC.
 - Bộ kiểm thử tích hợp biên lai có hai ca trả nợ cá nhân lỗi `receiptMonth is not defined` ở `personalAssetService.js`. Đối chiếu với HEAD xác nhận tham chiếu thiếu import đã có trước thay đổi này.
 - Phạm vi kiểm tra là local. Mã đơn và số tiền lấy từ ảnh làm dữ liệu thử. Thêm bản dịch vào `lang.xlsx`. Repo hiện chưa có lệnh `i18n:extract` để sinh từ điển runtime.
+
+## Điều chỉnh giá vốn đơn MAVL3DXJ1 trên VPS
+
+- Cập nhật cùng giao dịch giá vốn đơn ID 1447 và chi phí NCC Yuna tại bản ghi ID 563 từ 145.000 ₫ lên 160.000 ₫. Sự kiện Outbox ID 1888 đã phát thành công.
+- Đọc lại sau commit xác nhận công nợ chưa thanh toán của Yuna là 160.000 ₫. Giá bán khách vẫn là 350.005 ₫. Biên lai #138 vẫn chưa phân bổ và còn 160.000 ₫ khả dụng.
+
+
+### Dropdown ngân hàng nhà cung cấp
+
+- Dùng CustomSelect và danh mục 10 ngân hàng dùng chung. Giữ BIN cũ ngoài danh mục.
+- Playwright local trên modal: giữ BIN cũ, tìm VCB, chọn Vietcombank ghi 970436 và xóa lựa chọn. Chưa kiểm thử lưu qua backend.
+
+
+### Mở rộng danh mục ngân hàng nhà cung cấp
+
+- Cập nhật 76 BIN duy nhất từ VietQR. Build frontend và Playwright local qua: VCB theo mã, VIB theo BIN, OCB theo tên, giữ BIN cũ và xóa lựa chọn.
