@@ -8,10 +8,28 @@ const { providerConfig } = require("../providers/providerConfig");
 const { fetchYunaAccountOrder, parseYunaReportReason, reportYunaAccountOrder } = require("../providers/yuna2faProvider");
 const { classifyFixAdesStatus, fetchFixAdesStatus } = require("../providers/fixAdesStatusProvider");
 const { getPortalUrlConfig } = require("../services/portalUrlConfigService");
-const { getPublicPriceList } = require("@/domains/products/services/publicPricingService");
+const {
+  getPublicPriceList,
+  getSellerPriceList,
+  verifySellerPriceKey,
+} = require("@/domains/products/services/publicPricingService");
 
 const router = express.Router();
 const supportMessage = "Vui lòng liên hệ admin.";
+
+const SELLER_KEY_WINDOW_MS = 60 * 1000;
+const SELLER_KEY_MAX_FAILURES = 10;
+const sellerKeyFailures = new Map();
+
+const sellerPruneTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of sellerKeyFailures) {
+    if (now - entry.startedAt >= SELLER_KEY_WINDOW_MS) {
+      sellerKeyFailures.delete(ip);
+    }
+  }
+}, SELLER_KEY_WINDOW_MS);
+sellerPruneTimer.unref();
 
 router.get("/price-list", async (req, res) => {
   try {
@@ -24,6 +42,54 @@ router.get("/price-list", async (req, res) => {
       success: false,
       error: "Không thể tải bảng giá sản phẩm.",
       message: "Không thể tải bảng giá sản phẩm.",
+    });
+  }
+});
+
+router.post("/price-list/seller", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  const now = Date.now();
+  const current = sellerKeyFailures.get(clientIp);
+  const activeEntry =
+    current && now - current.startedAt < SELLER_KEY_WINDOW_MS ? current : null;
+
+  if (activeEntry && activeEntry.count >= SELLER_KEY_MAX_FAILURES) {
+    const retryAfterSeconds = Math.ceil(
+      (SELLER_KEY_WINDOW_MS - (now - activeEntry.startedAt)) / 1000
+    );
+    res.set("Retry-After", String(Math.max(1, retryAfterSeconds)));
+    return res.status(429).json({
+      success: false,
+      error: "Thử sai quá nhiều lần. Vui lòng thử lại sau ít phút.",
+      message: "Thử sai quá nhiều lần. Vui lòng thử lại sau ít phút.",
+    });
+  }
+
+  const submittedKey = req.body?.key;
+  if (!verifySellerPriceKey(submittedKey)) {
+    const nextEntry = activeEntry
+      ? { count: activeEntry.count + 1, startedAt: activeEntry.startedAt }
+      : { count: 1, startedAt: now };
+    sellerKeyFailures.set(clientIp, nextEntry);
+    return res.status(401).json({
+      success: false,
+      error: "Mã xác minh không chính xác.",
+      message: "Mã xác minh không chính xác.",
+    });
+  }
+
+  sellerKeyFailures.delete(clientIp);
+
+  try {
+    const data = await getSellerPriceList();
+    return res.json({ success: true, ...data });
+  } catch (err) {
+    console.error("[Seller Price List API] Error:", err.message);
+    return res.status(500).json({
+      success: false,
+      error: "Không thể tải bảng giá CTV.",
+      message: "Không thể tải bảng giá CTV.",
     });
   }
 });

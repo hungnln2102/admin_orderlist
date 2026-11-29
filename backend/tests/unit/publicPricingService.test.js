@@ -22,7 +22,9 @@ require.cache[dbIndexPath] = {
 
 const {
   parseVariantDurationAndGroup,
+  verifySellerPriceKey,
   getPublicPriceList,
+  getSellerPriceList,
 } = require("../../src/domains/products/services/publicPricingService");
 
 test.after(() => {
@@ -158,5 +160,63 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
     for (const key of forbidden) {
       assert.equal(key in item, false, `Không được lộ trường nội bộ: ${key}`);
     }
+  }
+});
+
+test("verifySellerPriceKey xác minh đúng key mặc định MAVRYKSELLER và từ chối key sai", () => {
+  const prevEnv = process.env.SELLER_PRICE_KEY;
+  delete process.env.SELLER_PRICE_KEY;
+  try {
+    assert.equal(verifySellerPriceKey("MAVRYKSELLER"), true);
+    assert.equal(verifySellerPriceKey("  MAVRYKSELLER  "), true);
+    assert.equal(verifySellerPriceKey("mavrykseller"), false);
+    assert.equal(verifySellerPriceKey("WRONGKEY"), false);
+    assert.equal(verifySellerPriceKey(""), false);
+    assert.equal(verifySellerPriceKey(null), false);
+  } finally {
+    if (prevEnv !== undefined) process.env.SELLER_PRICE_KEY = prevEnv;
+    else delete process.env.SELLER_PRICE_KEY;
+  }
+});
+
+test("getSellerPriceList lấy giá CTV (tier_id = 1), không trả promo_price và không lộ trường nội bộ", async () => {
+  let capturedSql = "";
+  mockRawHandler = async (sql) => {
+    capturedSql = sql;
+    return {
+      rows: [
+        {
+          id: "259",
+          product_id: "1",
+          product_name: "Adobe",
+          category: "Thiết kế & Đồ họa",
+          image_url: null,
+          variant_name: "Adobe Acc Cấp",
+          display_name: "Adobe_Renew2--1m",
+          description: "Bảo hành trọn gói",
+          ctv_price: "110000.00",
+          promo_price: "140000.00",
+        },
+      ],
+    };
+  };
+
+  const result = await getSellerPriceList();
+  assert.match(capturedSql, /TIER_ID\s*=\s*1|tier_id\s*=\s*1/i);
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0].price, 110000);
+  assert.equal(result.items[0].promo_price, null);
+
+  const forbidden = [
+    "base_price",
+    "cost_price",
+    "supplier_min_cost",
+    "ctv_price",
+    "retail_price",
+    "student_price",
+    "margin_ratio",
+  ];
+  for (const key of forbidden) {
+    assert.equal(key in result.items[0], false, `Không được lộ trường nội bộ: ${key}`);
   }
 });

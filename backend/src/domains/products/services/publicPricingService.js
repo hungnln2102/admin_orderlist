@@ -1,9 +1,12 @@
+const crypto = require("crypto");
 const { db, TABLES, COLS } = require("@/db");
 const { convert: htmlToText } = require("html-to-text");
 
 const P_COLS = COLS.PRODUCT;
 const V_COLS = COLS.VARIANT;
 const VP_COLS = COLS.VARIANT_PRICE;
+
+const DEFAULT_SELLER_PRICE_KEY = "MAVRYKSELLER";
 
 const DEFAULT_CATEGORY_ORDER = [
   "AI & Trợ lý",
@@ -78,11 +81,53 @@ function getCategoryOrderIndex(name) {
   return idx === -1 ? DEFAULT_CATEGORY_ORDER.length : idx;
 }
 
+function getSellerPriceKey() {
+  return String(process.env.SELLER_PRICE_KEY || DEFAULT_SELLER_PRICE_KEY).trim();
+}
+
 /**
- * Lấy bảng giá công khai cho khách hàng (mavrykpremium.com/price).
- * Chỉ trả về các trường công khai, tuyệt đối không lộ giá vốn/NCC/CTV/margin.
+ * Xác minh mã truy cập bảng giá CTV (/price-seller) theo hằng thời gian.
  */
-async function getPublicPriceList() {
+function verifySellerPriceKey(rawKey) {
+  const candidate = String(rawKey || "").trim();
+  const expected = getSellerPriceKey();
+  if (!candidate || !expected) return false;
+  const candidateDigest = crypto.createHash("sha256").update(candidate, "utf8").digest();
+  const expectedDigest = crypto.createHash("sha256").update(expected, "utf8").digest();
+  return crypto.timingSafeEqual(candidateDigest, expectedDigest);
+}
+
+/**
+ * Truy vấn bảng giá theo bậc giá:
+ * - "retail": giá bán lẻ (tier_id = 2) + khuyến mãi (tier_id = 3)
+ * - "ctv": giá CTV/sỉ (tier_id = 1), không trả giá khuyến mãi lẻ
+ * Tuyệt đối không lộ giá vốn/NCC/margin.
+ */
+async function getPriceListByTier(tier = "retail") {
+  const isSeller = tier === "ctv";
+  const priceJoinSql = isSeller
+    ? `
+    LEFT JOIN ${TABLES.VARIANT_PRICE} p_ctv
+      ON p_ctv.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
+     AND p_ctv.${VP_COLS.TIER_ID} = 1`
+    : `
+    LEFT JOIN ${TABLES.VARIANT_PRICE} p_retail
+      ON p_retail.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
+     AND p_retail.${VP_COLS.TIER_ID} = 2
+    LEFT JOIN ${TABLES.VARIANT_PRICE} p_promo
+      ON p_promo.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
+     AND p_promo.${VP_COLS.TIER_ID} = 3`;
+
+  const priceSelectSql = isSeller
+    ? `COALESCE(p_ctv.${VP_COLS.PRICE}, 0) AS ctv_price,
+      0 AS promo_price`
+    : `COALESCE(p_retail.${VP_COLS.PRICE}, 0) AS retail_price,
+      COALESCE(p_promo.${VP_COLS.PRICE}, 0) AS promo_price`;
+
+  const priceFilterSql = isSeller
+    ? `AND COALESCE(p_ctv.${VP_COLS.PRICE}, 0) > 0`
+    : `AND COALESCE(p_retail.${VP_COLS.PRICE}, 0) > 0`;
+
   const sql = `
     SELECT
       v.${V_COLS.ID} AS id,
@@ -94,19 +139,13 @@ async function getPublicPriceList() {
       v.${V_COLS.DISPLAY_NAME} AS display_name,
       v.${V_COLS.DESCRIPTION} AS description,
       v.${V_COLS.DESCRIPTION_PUBLISHED_VERSION} AS published_version,
-      COALESCE(p_retail.${VP_COLS.PRICE}, 0) AS retail_price,
-      COALESCE(p_promo.${VP_COLS.PRICE}, 0) AS promo_price
+      ${priceSelectSql}
     FROM ${TABLES.VARIANT} v
     JOIN ${TABLES.PRODUCT} p ON p.${P_COLS.ID} = v.${V_COLS.PRODUCT_ID}
-    LEFT JOIN ${TABLES.VARIANT_PRICE} p_retail
-      ON p_retail.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
-     AND p_retail.${VP_COLS.TIER_ID} = 2
-    LEFT JOIN ${TABLES.VARIANT_PRICE} p_promo
-      ON p_promo.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
-     AND p_promo.${VP_COLS.TIER_ID} = 3
+    ${priceJoinSql}
     WHERE v.${V_COLS.IS_ACTIVE} = true
       AND (p.${P_COLS.IS_ACTIVE} IS NULL OR p.${P_COLS.IS_ACTIVE} = true)
-      AND COALESCE(p_retail.${VP_COLS.PRICE}, 0) > 0
+      ${priceFilterSql}
   `;
 
   const result = await db.raw(sql);
@@ -114,9 +153,10 @@ async function getPublicPriceList() {
 
   const categoryCounts = new Map();
   const items = rows.map((row) => {
-    const retailPrice = Math.round(Number(row.retail_price || 0));
+    const rawMainPrice = isSeller ? row.ctv_price : row.retail_price;
+    const price = Math.round(Number(rawMainPrice ?? 0));
     const promoRaw = Math.round(Number(row.promo_price || 0));
-    const promoPrice = promoRaw > 0 ? promoRaw : null;
+    const promoPrice = !isSeller && promoRaw > 0 ? promoRaw : null;
 
     const category = resolveCategoryName(row.category);
     categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
@@ -147,7 +187,7 @@ async function getPublicPriceList() {
           ],
         }).trim()
         : String(row.description || "").trim(),
-      price: retailPrice,
+      price,
       promo_price: promoPrice,
     };
   });
@@ -196,8 +236,26 @@ async function getPublicPriceList() {
   };
 }
 
+/**
+ * Lấy bảng giá công khai cho khách hàng (mavrykpremium.com/price).
+ * Chỉ trả về các trường công khai, tuyệt đối không lộ giá vốn/NCC/CTV/margin.
+ */
+async function getPublicPriceList() {
+  return getPriceListByTier("retail");
+}
+
+/**
+ * Lấy bảng giá CTV sau khi xác minh key (mavrykpremium.com/price-seller).
+ */
+async function getSellerPriceList() {
+  return getPriceListByTier("ctv");
+}
+
 module.exports = {
   DEFAULT_CATEGORY_ORDER,
+  DEFAULT_SELLER_PRICE_KEY,
   parseVariantDurationAndGroup,
+  verifySellerPriceKey,
   getPublicPriceList,
+  getSellerPriceList,
 };
