@@ -20,6 +20,7 @@ import {
   calculateRemainingValue,
   formatDateDisplay,
   getDisplayProductName,
+  isPurchaseOrder,
 } from "../types";
 import { getOrderPrefixConfig, ORDER_PREFIX } from "../constants/orderPrefix";
 import { ORDER_STATUS } from "../constants/orderStatus";
@@ -66,9 +67,9 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   onPayWithCredit,
   onCompleteOrder,
 }) => {
-  const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
 
-  const toggleRow = (id: number) => {
+  const toggleRow = (id: string) => {
     setExpandedRowId((prev) => (prev === id ? null : id));
   };
 
@@ -133,11 +134,12 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               </tr>
             ) : (
               orders.map((order, idx) => {
-                const prefixConfig = getOrderPrefixConfig(order.id_order);
-                const isMavn = prefixConfig.prefix === ORDER_PREFIX.MAVN;
+                const isMavn = isPurchaseOrder(order);
+                const prefixConfig = getOrderPrefixConfig(isMavn ? ORDER_PREFIX.MAVN : order.id_order);
+                const rowKey = `${isMavn ? "purchase" : "sales"}:${order.id}`;
                 const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name);
                 const remainingDays = calculateRemainingDays(order);
-                const isExpanded = expandedRowId === order.id;
+                const isExpanded = expandedRowId === rowKey;
 
                 const supplierName = getSupplierDisplayName(order);
                 const remainingValue = isMavn ? calculateImportRemainingValue(order) : calculateRemainingValue(order);
@@ -151,9 +153,9 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                   : Number(webhookAmount) - Number(order.price || 0);
 
                 return (
-                  <React.Fragment key={order.id}>
+                  <React.Fragment key={rowKey}>
                     <tr
-                      onClick={() => toggleRow(order.id)}
+                      onClick={() => toggleRow(rowKey)}
                       className={`hover:bg-slate-800/50 transition-colors group border-b border-slate-800/40 cursor-pointer ${isExpanded ? "bg-slate-800/60" : ""
                         }`}
                     >
@@ -164,7 +166,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              toggleRow(order.id);
+                              toggleRow(rowKey);
                             }}
                             className="text-slate-500 hover:text-cyan-400 p-0.5 rounded transition-colors"
                           >
@@ -332,14 +334,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
                               <div className="flex items-center gap-2 flex-wrap">
                                 {(() => {
-                                  const isImport = Boolean(
-                                    (order.id_order && String(order.id_order).toUpperCase().startsWith("MAVN")) ||
-                                    (order.customer && String(order.customer).trim().toLowerCase() === "mavryk") ||
-                                    activeTab === "import"
-                                  );
-
-                                  // Đối với đơn nhập hàng (MAVN/Mavryk) ở trạng thái cần gia hạn hoặc hết hạn: hiển thị button "Gia Hạn"
-                                  const isMavnRenewable = isImport && (
+                                  const isMavnRenewable = isMavn && (
                                     order.status === ORDER_STATUS.RENEW_REQUIRED ||
                                     order.status === ORDER_STATUS.EXPIRED ||
                                     order.status === "EXPIRED" ||
@@ -360,7 +355,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                     );
                                   }
 
-                                  if (order.status === ORDER_STATUS.PROCESSING) {
+                                  if (!isMavn && order.status === ORDER_STATUS.PROCESSING) {
                                     return (
                                       onCompleteOrder && (
                                         <button
@@ -373,7 +368,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                     );
                                   }
 
-                                  if (order.status === ORDER_STATUS.PAID) {
+                                  if (isMavn || order.status === ORDER_STATUS.PAID) {
                                     return null;
                                   }
 
@@ -395,7 +390,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                           Thanh Toán
                                         </button>
                                       )}
-                                      {onRenewOrder && (order.status === ORDER_STATUS.RENEW_REQUIRED || (isImport && (order.status === ORDER_STATUS.EXPIRED || activeTab === "expired"))) && (
+                                      {onRenewOrder && order.status === ORDER_STATUS.RENEW_REQUIRED && (
                                         <button
                                           onClick={() => onRenewOrder(order)}
                                           className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-amber-600 to-orange-700 hover:from-amber-500 hover:to-orange-600 rounded-full shadow-md shadow-amber-900/30 transition-all cursor-pointer active:scale-95"
@@ -501,13 +496,14 @@ export const OrderTable: React.FC<OrderTableProps> = ({
           </div>
         ) : (
           orders.map((order) => {
-            const prefixConfig = getOrderPrefixConfig(order.id_order);
+            const isMavn = isPurchaseOrder(order);
+            const prefixConfig = getOrderPrefixConfig(isMavn ? ORDER_PREFIX.MAVN : order.id_order);
             const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name);
             const remainingDays = calculateRemainingDays(order);
 
             return (
               <div
-                key={order.id}
+                key={`${isMavn ? "purchase" : "sales"}:${order.id}`}
                 className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-3 shadow-md"
               >
                 {/* Header: Order Code Badge & Status Badge */}

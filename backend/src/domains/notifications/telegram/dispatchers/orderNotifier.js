@@ -309,10 +309,14 @@ async function notifyOrderRenewed(orderData) {
     // Nếu thiếu rawProduct hoặc price, query nhanh từ DB
     if ((!rawProduct || price == null) && (orderData.id_order || orderData.orderId)) {
       try {
-        const orderRow = await db(TABLES.ORDER_LIST)
-          .where(orderData.id_order ? { id_order: orderData.id_order } : { id: orderData.orderId })
-          .select("id_product", "price")
-          .first();
+        const { orderTable, orderRecord, purchaseColumn } = require("@/domains/orders/services/orderStorage");
+        const code = orderData.id_order || orderData.orderCode;
+        const orderColumns = require("@/db").COLS.ORDER_LIST;
+        const purchaseRow = code ? await orderTable(db, true)
+          .where(purchaseColumn(orderColumns.ID_ORDER), code).first() : null;
+        const orderRow = purchaseRow ? orderRecord(purchaseRow, true) : await orderTable(db)
+          .where(code ? { id_order: code } : { id: orderData.orderId })
+          .select(orderColumns.ID_PRODUCT, orderColumns.PRICE).first();
         if (orderRow) {
           if (!rawProduct) rawProduct = orderRow.id_product;
           if (price == null) price = orderRow.price;

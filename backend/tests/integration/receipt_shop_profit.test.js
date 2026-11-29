@@ -50,6 +50,37 @@ async function debt(amount = 2000000) {
 }
 async function summary() { return (await finance.getFinanceSummary(month)).breakEven; }
 
+test("receipt list resolves purchase metadata only for matching allocation types", async () => {
+  const purchaseCode = "MAVNRECEIPTTEST";
+  const [purchase] = await db(TABLES.PURCHASE_ORDERS)
+    .insert({ order_code: purchaseCode, customer: "Purchase receipt customer", status: "Purchase receipt status" })
+    .onConflict("order_code").merge().returning("*");
+  const [supplier] = await db(TABLES.SUPPLIER).insert({ supplier_name: "Purchase receipt supplier" }).returning("*");
+  const [cost] = await db(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
+    supply_id: supplier.id,
+    purchase_order_id: purchase.id,
+    id_order: purchaseCode,
+    import_cost: 100000,
+  }).returning("*");
+
+  for (const [allocationType, targetCode, expectedCustomer] of [
+    ["ORDER", purchaseCode, purchase.customer],
+    ["SUPPLIER_ORDER", String(cost.id), purchase.customer],
+    ["OTHER", purchaseCode, null],
+  ]) {
+    const { receiptId } = await outgoing(100000);
+    await db(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).insert({
+      receipt_id: receiptId, allocation_type: allocationType, target_code: targetCode,
+      amount: 100000, remaining_balance: 0,
+    });
+    const invoices = await getInvoices({ search: purchaseCode });
+    const receipt = invoices.data.find(({ id }) => Number(id) === Number(receiptId));
+    assert.ok(receipt);
+    assert.equal(receipt.order_customer, expectedCustomer);
+    assert.equal(receipt.order_status, expectedCustomer ? purchase.status : null);
+  }
+});
+
 test("unlisted shop OUT immediately reduces profit, including zero revenue and negative bank balance", async () => {
   const result = await outgoing(11000000);
   const receipt = await db(TABLES.PAYMENT_RECEIPT).where("id", result.receiptId).first();

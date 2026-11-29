@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 
@@ -40,6 +41,7 @@ async function getAvailableSuffix(trxContext = null, excludeOrderId = null) {
   try {
     // 1. Lấy tất cả giá / suffix của các đơn đang ở trạng thái UNPAID hoặc RENEW_REQUIRED
     let pendingOrdersQuery = queryDb(TABLES.ORDER_LIST)
+      .modify(excludeLegacyPurchases)
       .select("id", "price", "gross_selling_price")
       .whereIn("status", [ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED]);
 

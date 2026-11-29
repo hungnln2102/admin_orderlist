@@ -1,7 +1,7 @@
 /**
  * Persists daily vacant-slot cost logs atomically and returns the finance delta.
  */
-const { TABLES, withTransaction } = require("@/db");
+const { TABLES, COLS, withTransaction } = require("@/db");
 
 const toNumber = (value) => {
   const number = Number(value);
@@ -9,60 +9,37 @@ const toNumber = (value) => {
 };
 
 async function persistDailySlotCostLogs({ date, logs, totalVacantCost }) {
+  const column = COLS.PACKAGE_SLOT_DAILY_LOGS;
   return withTransaction(async (trx) => {
     const existingLogs = await trx(TABLES.PACKAGE_SLOT_DAILY_LOGS)
-      .where("log_date", date)
-      .select("vacant_cost");
+      .where(column.LOG_DATE, date)
+      .select(column.VACANT_COST);
 
     const previousTotalVacantCost = existingLogs.reduce(
-      (sum, row) => sum + toNumber(row.vacant_cost),
+      (sum, row) => sum + toNumber(row[column.VACANT_COST]),
       0
     );
 
-    for (const log of logs) {
-      await trx.raw(
-        `
-        INSERT INTO ${TABLES.PACKAGE_SLOT_DAILY_LOGS} (
-          log_date,
-          package_product_id,
-          import_order_id,
-          import_order_code,
-          account_username,
-          total_slots,
-          occupied_slots,
-          vacant_slots,
-          cost_per_slot_day,
-          vacant_cost,
-          note,
-          metadata,
-          updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-        ON CONFLICT (log_date, package_product_id, import_order_id)
-        DO UPDATE SET
-          total_slots = EXCLUDED.total_slots,
-          occupied_slots = EXCLUDED.occupied_slots,
-          vacant_slots = EXCLUDED.vacant_slots,
-          cost_per_slot_day = EXCLUDED.cost_per_slot_day,
-          vacant_cost = EXCLUDED.vacant_cost,
-          note = EXCLUDED.note,
-          metadata = EXCLUDED.metadata,
-          updated_at = NOW()
-      `,
-        [
-          log.log_date,
-          log.package_product_id,
-          log.import_order_id,
-          log.import_order_code,
-          log.account_username,
-          log.total_slots,
-          log.occupied_slots,
-          log.vacant_slots,
-          log.cost_per_slot_day,
-          log.vacant_cost,
-          log.note,
-          log.metadata,
-        ]
-      );
+    if (logs.length > 0) {
+      const rows = logs.map(({ [column.IMPORT_ORDER_ID]: legacyId, ...log }) => ({
+        ...log,
+        [column.UPDATED_AT]: trx.fn.now(),
+      }));
+      await trx(TABLES.PACKAGE_SLOT_DAILY_LOGS)
+        .insert(rows)
+        .onConflict([column.LOG_DATE, column.PACKAGE_PRODUCT_ID, column.PURCHASE_ORDER_ID])
+        .merge([
+          column.IMPORT_ORDER_CODE,
+          column.ACCOUNT_USERNAME,
+          column.TOTAL_SLOTS,
+          column.OCCUPIED_SLOTS,
+          column.VACANT_SLOTS,
+          column.COST_PER_SLOT_DAY,
+          column.VACANT_COST,
+          column.NOTE,
+          column.METADATA,
+          column.UPDATED_AT,
+        ]);
     }
 
     const costDelta = Math.round((totalVacantCost - previousTotalVacantCost) * 100) / 100;

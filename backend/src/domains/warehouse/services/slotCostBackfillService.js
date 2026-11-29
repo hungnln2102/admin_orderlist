@@ -1,21 +1,21 @@
 /**
  * Orchestrates historical daily vacant-slot cost recalculation.
  */
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 const { getVietnamDateString } = require("@/utils/time");
 const { calculateDailySlotCosts } = require("./slotCostService");
 async function backfillSlotCosts({ fromDate, toDate } = {}) {
+  const purchase = COLS.PURCHASE_ORDERS;
   let startStr = fromDate;
   if (!startStr) {
     // Tìm ngày đơn MAVN sớm nhất
-    const earliestOrder = await db(TABLES.ORDER_LIST)
-      .where("id_order", "ilike", "MAVN%")
-      .whereNotNull("order_date")
-      .orderBy("order_date", "asc")
+    const earliestOrder = await db(TABLES.PURCHASE_ORDERS)
+      .whereNotNull(purchase.ORDER_DATE)
+      .orderBy(purchase.ORDER_DATE, "asc")
       .first();
 
-    startStr = earliestOrder?.order_date
-      ? getVietnamDateString(earliestOrder.order_date)
+    startStr = earliestOrder?.[purchase.ORDER_DATE]
+      ? getVietnamDateString(earliestOrder[purchase.ORDER_DATE])
       : getVietnamDateString();
   }
 
@@ -30,7 +30,7 @@ async function backfillSlotCosts({ fromDate, toDate } = {}) {
   let totalCostGenerated = 0;
 
   while (current <= end) {
-    const curDateStr = current.toISOString().slice(0, 10);
+    const curDateStr = getVietnamDateString(current);
     try {
       const res = await calculateDailySlotCosts(curDateStr);
       daysCount++;
@@ -38,7 +38,7 @@ async function backfillSlotCosts({ fromDate, toDate } = {}) {
     } catch (err) {
       console.error(`[SlotCostService] Lỗi tính ngày ${curDateStr}:`, err.message);
     }
-    current.setDate(current.getDate() + 1);
+    current.setUTCDate(current.getUTCDate() + 1);
   }
 
   console.log(

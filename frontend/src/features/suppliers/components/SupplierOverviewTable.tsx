@@ -13,6 +13,22 @@ import {
 } from "lucide-react";
 import { SupplierItem, SupplierCostLogItem } from "../types";
 
+const supplierPaymentStatuses = new Map([
+  ["PAID", { label: "Đã Thanh Toán", style: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" }],
+  ["UNPAID", { label: "Chưa Thanh Toán", style: "text-amber-400 bg-amber-500/10 border-amber-500/20" }],
+  ["CANCELED", { label: "Đã Hủy", style: "text-slate-400 bg-slate-500/10 border-slate-500/20" }],
+]);
+
+const unknownSupplierPaymentStatus = {
+  label: "Chưa xác định",
+  style: "text-slate-400 bg-slate-500/10 border-slate-500/20",
+};
+
+function SupplierPaymentStatus({ status }: { status: string }) {
+  const { label, style } = supplierPaymentStatuses.get(status) ?? unknownSupplierPaymentStatus;
+  return <span className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold ${style}`}>{label}</span>;
+}
+
 interface SupplierOverviewTableProps {
   suppliers: SupplierItem[];
   loadingOverview: boolean;
@@ -409,15 +425,7 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                               )}
                                             </td>
                                             <td className="py-2.5 px-4 text-center">
-                                              {log.ncc_payment_status === "Đã Thanh Toán" ? (
-                                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
-                                                  Đã Thanh Toán
-                                                </span>
-                                              ) : (
-                                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20">
-                                                  Chưa Thanh Toán
-                                                </span>
-                                              )}
+                                              <SupplierPaymentStatus status={log.ncc_payment_status} />
                                             </td>
                                             <td className="py-2.5 px-4 text-center text-slate-400 text-[11px]">
                                               {formatDate(log.logged_at)}

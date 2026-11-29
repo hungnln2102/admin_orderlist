@@ -1,7 +1,7 @@
 import React from "react";
 import { AlertTriangle, Trash2, X, Clock, RefreshCw, AlertCircle } from "lucide-react";
-import { Order } from "../types";
-import { getOrderPrefixConfig } from "../constants/orderPrefix";
+import { Order, isPurchaseOrder } from "../types";
+import { getOrderPrefixConfig, ORDER_PREFIX } from "../constants/orderPrefix";
 import { ORDER_STATUS, ORDER_STATUS_LABELS, getOrderStatusLabel } from "../constants/orderStatus";
 
 interface OrderDeleteModalProps {
@@ -19,7 +19,7 @@ export const OrderDeleteModal: React.FC<OrderDeleteModalProps> = ({
 }) => {
   if (!isOpen || !order) return null;
 
-  const prefixConfig = getOrderPrefixConfig(order.id_order);
+  const prefixConfig = getOrderPrefixConfig(isPurchaseOrder(order) ? ORDER_PREFIX.MAVN : order.id_order);
   const statusLabel = getOrderStatusLabel(order.status);
 
   const isRenewRequired = order.status === ORDER_STATUS.RENEW_REQUIRED || order.status === "Cần Gia Hạn";

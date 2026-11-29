@@ -6,8 +6,7 @@ const { getDefaultShopBank } = require("./orderQueryService");
 const { buildVietQrImageUrl } = require("@/utils/qrUrl");
 const { ensureSupplierCostLog } = require("./supplierCostLogService");
 const { calculateRemainingDaysVietnam } = require("@/utils/time");
-
-const getOrderTable = (trx) => (trx || db)(TABLES.ORDER_LIST);
+const { orderTable: getOrderTable } = require("./orderStorage");
 
 async function emitOrderEvent(trx, eventName, payload) {
   const aggregateId = payload.orderId || payload.order_id || payload.id || payload.id_order || "";

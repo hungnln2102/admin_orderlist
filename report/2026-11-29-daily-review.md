@@ -11,3 +11,119 @@
 - Webhook chỉ hoàn tất đợt còn hiệu lực khi đúng tổng QR, xác minh được tài khoản nhận và khớp một đợt. Mã MBP không bỏ qua số tiền. Nếu đơn con đã đổi trạng thái, đã dùng credit hoặc phân bổ không khớp tổng, giữ biên lai chưa phân bổ để đối soát.
 - PostgreSQL local: QR 300.004 đồng phân bổ 100.000 và 200.004 đồng, chênh lệch từng đơn bằng 0. Kiểm tra thiếu suffix có mã MBP, sai tài khoản, trùng đợt, gửi lại và hiển thị thiếu thật đều đạt. Fixture đã dọn.
 - Backend unit 204/204, credit 5/5, webhook tài khoản 5/5, frontend build đạt. Chưa triển khai production.
+
+## Tạo bảng đơn nhập và ánh xạ ID
+
+- Sao chép 76 đơn MAVN từ database local `mydtbmav` vào `business.purchase_orders`. ID mới 1–76, ID kế tiếp 77. Tổng giá nhập 10.883.699 đồng; đối chiếu từng trường không có dòng lệch.
+- Bảng `business.purchase_order_id_map` lưu ánh xạ bên dưới. `product_id` giữ định danh catalog cũ; 76/76 mã hiện khớp variant trên local. Giữ trạng thái gốc, ngày tạo/cập nhật và ngày nghiệp vụ/ngày hết hạn theo giờ Việt Nam.
+- Database test local có sẵn: sao chép và đối chiếu 77/77 dòng. Nguồn local và 82 dòng công nợ, 317 dòng nhật ký slot vẫn giữ nguyên. Luồng ứng dụng vẫn dùng nguồn hiện tại.
+
+| ID cũ | ID mới | Mã đơn |
+|---:|---:|---|
+| 846 | 1 | MAVN252220AHKYOJ |
+| 864 | 2 | MAVN946730TROMZH |
+| 912 | 3 | MAVNBJ82Q |
+| 932 | 4 | MAVN8Y439 |
+| 948 | 5 | MAVN8RYZR |
+| 990 | 6 | MAVNTN8PR |
+| 991 | 7 | MAVN284K7Q |
+| 992 | 8 | MAVN9F31B2X |
+| 993 | 9 | MAVNPQ88LM4 |
+| 994 | 10 | MAVN6120THN9 |
+| 995 | 11 | MAVNWX3DK8R |
+| 996 | 12 | MAVN7JH42C1M |
+| 997 | 13 | MAVNZA19NU56 |
+| 1027 | 14 | MAVNQEU86 |
+| 1040 | 15 | MAVNDCZEP |
+| 1042 | 16 | MAVN5YRMZ |
+| 1049 | 17 | MAVNY2VJ8 |
+| 1059 | 18 | MAVNQJKWS |
+| 1070 | 19 | MAVN2AMQA |
+| 1072 | 20 | MAVNT4ZEU |
+| 1073 | 21 | MAVNPV5P5 |
+| 1086 | 22 | MAVN2FZ28 |
+| 1091 | 23 | MAVNS78FD |
+| 1107 | 24 | MAVNTSYDC |
+| 1108 | 25 | MAVNQFSA3 |
+| 1111 | 26 | MAVN3DWMC |
+| 1112 | 27 | MAVNP8LGA |
+| 1126 | 28 | MAVN3ETHV |
+| 1134 | 29 | MAVNCPZVT |
+| 1136 | 30 | MAVNZJR69 |
+| 1146 | 31 | MAVNKQMKZ |
+| 1148 | 32 | MAVNYNG4K |
+| 1149 | 33 | MAVND2YMB |
+| 1153 | 34 | MAVNKQY6M |
+| 1162 | 35 | MAVNY276B |
+| 1163 | 36 | MAVNTUXB3 |
+| 1164 | 37 | MAVNK3WXK |
+| 1165 | 38 | MAVNRZARK |
+| 1169 | 39 | MAVNMQGN3 |
+| 1173 | 40 | MAVNJM66Z |
+| 1175 | 41 | MAVNWWSEP |
+| 1180 | 42 | MAVNM492K |
+| 1182 | 43 | MAVNW9U99 |
+| 1183 | 44 | MAVNQB92F |
+| 1189 | 45 | MAVNVAS7A |
+| 1192 | 46 | MAVNEWECB |
+| 1194 | 47 | MAVNCPFF4 |
+| 1204 | 48 | MAVNQA4MX |
+| 1241 | 49 | MAVNQXPBH |
+| 1250 | 50 | MAVNY68JT |
+| 1263 | 51 | MAVNFQN7E |
+| 1270 | 52 | MAVNTX7MQ |
+| 1278 | 53 | MAVNS5ECR |
+| 1282 | 54 | MAVNQR37Y |
+| 1289 | 55 | MAVN5DGJU |
+| 1291 | 56 | MAVNNDHGX |
+| 1296 | 57 | MAVN5XUSH |
+| 1312 | 58 | MAVNLFA9V |
+| 1318 | 59 | MAVN6JFLG |
+| 1326 | 60 | MAVNP3R5G |
+| 1328 | 61 | MAVNAGJPQ |
+| 1336 | 62 | MAVNWX5B3 |
+| 1338 | 63 | MAVNXUQB8 |
+| 1352 | 64 | MAVN954U5 |
+| 1356 | 65 | MAVNVJM7A |
+| 1359 | 66 | MAVNLZUDR |
+| 1360 | 67 | MAVNMB3ZK |
+| 1361 | 68 | MAVNR2E5M |
+| 1362 | 69 | MAVN2HPMY |
+| 1363 | 70 | MAVNM7MZK |
+| 1364 | 71 | MAVNTZ65H |
+| 1365 | 72 | MAVNVPGES |
+| 1387 | 73 | MAVNCCEG5 |
+| 1420 | 74 | MAVNYIRHQ |
+| 1424 | 75 | MAVN8SHZY |
+| 1425 | 76 | MAVNMY4PK |
+
+## Giữ ID gốc khi sao chép đơn nhập
+
+- Quyết định này thay thế dãy ID 1–76 và danh sách mapping ở mục trước. Bảng mới giữ trực tiếp ID của từng đơn nguồn. Database không còn bảng mapping.
+- Migration 20261129000001 được sửa tại chỗ và chạy lại trên hai database local. PostgreSQL mydtbmav khớp 76/76 dòng và tổng giá nhập 10.883.699 đồng, ID lớn nhất 1425, sequence kế tiếp 1426. Test local khớp 77/77 dòng, sequence kế tiếp 1431.
+- Đối chiếu trước/sau xác nhận 76 dòng nguồn, 82 dòng giá vốn NCC và 317 dòng log slot trên mydtbmav. Chưa chuyển API hoặc áp dụng lên production.
+
+## Chuyển nguồn dữ liệu đơn nhập MAVN sang purchase_orders
+
+- Dùng lại migration 20261129000001. Giữ ID gốc, bảo toàn trường nghiệp vụ dùng bởi kho và thêm khóa ngoại purchase_order_id cho sổ giá vốn NCC và nhật ký chi phí slot. Không xóa nguồn order_list và không tạo bảng mapping.
+- mydtbmav khớp 76/76 đơn, tổng giá nhập 10.883.699 đồng, ID 846–1425, 82 liên kết giá vốn và 317 liên kết slot. Database test khớp 77 đơn, 82 và 57 liên kết tương ứng trước khi chạy fixture.
+- Chuyển tạo, xem, sửa, hủy, gia hạn MAVN sang /api/purchase-orders. Giữ danh sách hết hạn/đã hủy phân trang kết hợp và dùng loại đơn để tách thao tác. Hủy đơn nhập giữ bản ghi và lịch sử. Kho, gói, log slot, scheduler, sổ NCC và các điểm tổng hợp/tra cứu đã được cập nhật. Luồng thanh toán bán hàng và tra cứu đơn khách OTP loại đơn nhập lịch sử.
+- PostgreSQL test local đạt vòng đời đơn nhập, ba lựa chọn lưu kho/gói và chạy lại upsert phí slot có delta 0. Bài test import_order_finance xác minh outbox, công nợ và hai loại đơn trùng số ID, dọn theo fixture. Webhook và credit đều 5/5, unit backend 204/204, frontend build đạt, 9 kiểm tra API frontend qua mock đạt. Smoke đọc mydtbmav đạt danh sách 12 đang hoạt động + 61 hết hạn + 3 đã hủy, 26 gói, sổ NCC, log slot và Dashboard.
+- Đã áp dụng migration phụ thuộc liên kết gói/slot có sẵn trên DB test local để chạy ca tạo gói. Chưa chạy E2E trình duyệt với server thật, gửi thông báo hoặc kiểm tra provider OTP live. mydtbmav còn thiếu migration ledger receipt_id của thay đổi webhook trước đó. Chưa triển khai production.
+
+## Loại bộ lọc tiền tố khỏi truy vấn đơn bán
+
+- Các truy vấn runtime đã đổi bộ lọc tiền tố trên order_list sang NOT EXISTS đối chiếu mã với purchase_orders. Kho, Dashboard, hóa đơn, webhook, cấp suffix, OTP, activation và cron dùng cùng phạm vi loại bản sao lịch sử.
+- Sửa, hủy, gia hạn và QR đơn nhập dùng loại đơn từ API/bảng nguồn. Sổ NCC và thông báo tra dữ liệu nhập từ purchase_orders. Script tổng hợp và nhập sandbox dùng nguồn chi phí nhập từ bảng mới.
+- Local đối chiếu đủ 76/76 mã nguồn. Smoke truy vấn đơn bán bỏ bản sao đúng theo mã, đơn nhập vẫn tra được, Dashboard và phí slot đọc được. Unit 204/204, credit 5/5, webhook 5/5, vòng đời đơn nhập và frontend build đạt. Chưa chạy script nhập V1 hoặc provider OTP live.
+
+## Hoàn tất chuyển liên kết đơn nhập sang purchase_orders
+
+- Biên lai chọn nguồn theo loại phân bổ. Sổ NCC và log slot dùng purchase_order_id khi trỏ đến đơn nhập. Sự kiện phát loại đơn tường minh và tra NCC theo đúng bảng khi có loại đơn. Script nhập V1 chỉ ghi đơn nhập vào purchase_orders và gán khóa NCC tương ứng. Bỏ nhánh Dashboard theo giờ vì không có bộ lọc nào chọn chế độ này.
+- Đồng bộ mydtbmav bằng hàm trong migration hiện có. Giữ 76 đơn nhập, 76 bản sao và tổng giá nhập 10.883.699 đồng. Giữ đủ 82 liên kết sổ NCC và 317 liên kết log slot. Số dòng còn đồng thời mang khóa đơn nhập và khóa cũ giảm về 0 ở cả hai bảng.
+- Unit backend đạt 204/204. Integration vòng đời đơn nhập, công nợ, outbox và cách ly ID đạt trên mydtbmav_credit_test có sẵn. Smoke đọc biên lai, Dashboard và log slot trên mydtbmav đạt. Suite biên lai chuyên biệt chưa chạy được do schema test cũ thiếu credit_paid_amount và migration nền vướng lỗi personal_assets is not a view. Chưa chạy script nhập V1, OTP live hoặc triển khai production.
+## Gỡ importer V1, chuẩn hóa trạng thái thanh toán NCC và gom webhook SePay
+
+- Gỡ script nhập V1 và các lệnh chạy trong hồ sơ lưu trữ. Đưa bốn đường dẫn backend SePay về một handler xác thực, giữ alias vì VPS vẫn ghi nhận POST thành công từ đường /bot/payment_sepay/ và chưa xác nhận chuyển cấu hình tại SePay.
+- Áp dụng migration 20261129000002 trên VPS bằng bản triển khai chỉ gồm thay đổi NCC, webhook và importer. Kết quả 471 PAID, 8 UNPAID, một dòng lỗi dấu ID 522 giữ nguyên và hiển thị Chưa xác định. Đối chiếu đủ 480 dòng, tổng giá vốn 89.111.681 đồng và công nợ các dòng UNPAID 1.321.096 đồng ở cả hai phía của migration. Bản sao ID và trạng thái trước migration lưu cùng gói triển khai VPS.
+- Unit backend 204/204, frontend build, integration đơn nhập/công nợ và kiểm thử bốn đường dẫn SePay với handler giả lập đạt. Trên VPS, backend healthy, frontend HTTP 200, nginx -t đạt và cả URL chuẩn lẫn alias đang dùng trả HTTP 401 khi thiếu xác thực. Bản triển khai này chưa đưa migration purchase_orders lên VPS và chưa đẩy Git.

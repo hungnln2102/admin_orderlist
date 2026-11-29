@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("module-alias/register");
+const { TABLES } = require("@/db");
 
 const {
   isMavrykSupplier,
@@ -30,8 +31,11 @@ test("isMavrykSupplier async function checks objects and ids with mock db", asyn
         return chain;
       },
       select: () => chain,
+      modify: () => chain,
       first: async () => {
         const crit = chain._criteria || {};
+        if (tableName === TABLES.PURCHASE_ORDERS && crit.id === 500) return { supply_id: 22 };
+        if (tableName === TABLES.ORDER_LIST && crit.id === 500) return { supply_id: 13 };
         if (crit.id === 22 || crit.id === "22") return { supplier_name: "Mavryk" };
         if (crit.id === 99) return { supplier_name: "Mavryk" };
         if (crit.id === 13) return { supplier_name: "Member Ji" };
@@ -53,5 +57,7 @@ test("isMavrykSupplier async function checks objects and ids with mock db", asyn
   assert.equal(await isMavrykSupplier(mockDb, { supplier_name: "Mavryk" }), true);
   assert.equal(await isMavrykSupplier(mockDb, { id_order: "ORD_MAV" }), true);
   assert.equal(await isMavrykSupplier(mockDb, { id_order: "ORD_EXT" }), false);
+  assert.equal(await isMavrykSupplier(mockDb, { id: 500, orderKind: "purchase" }), true);
+  assert.equal(await isMavrykSupplier(mockDb, { id: 500, orderKind: "sales" }), false);
 });
 

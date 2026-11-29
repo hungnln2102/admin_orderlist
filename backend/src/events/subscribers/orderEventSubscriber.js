@@ -3,7 +3,6 @@ const EVENTS = require("../eventTypes");
 const { recordEvent } = require("../eventStoreService");
 const { db, TABLES, COLS } = require("@/db");
 
-const O = COLS.ORDER_LIST;
 const A = COLS.ACCOUNTS;
 const S = COLS.ACCOUNT_SLOTS;
 const N = COLS.PRODUCT_NAMES;
@@ -12,21 +11,22 @@ const V = COLS.VARIANT;
 
 async function syncWarehouseExpiryOnRenewal(data, trx) {
   const orderCode = data.id_order || data.orderCode;
-  if (!orderCode || !String(orderCode).toUpperCase().startsWith("MAVN")) return;
+  if (!orderCode) return;
 
   const newExpiredAt = data.newExpiredAt || data.expired_at;
   if (!newExpiredAt) return;
 
-  const order = await trx(TABLES.ORDER_LIST).where(O.ID_ORDER, orderCode).first();
+  const purchase = COLS.PURCHASE_ORDERS;
+  const order = await trx(TABLES.PURCHASE_ORDERS).where(purchase.ORDER_CODE, orderCode).first();
   if (!order) return;
 
-  const username = order[O.INFORMATION_ORDER] ||
-    order[O.SLOT]?.split("|")[0] || order[O.CUSTOMER];
+  const username = order[purchase.ORDER_INFO] ||
+    order[purchase.SLOT]?.split("|")[0] || order[purchase.CUSTOMER];
   const accountUsername = String(username || "").trim().toLowerCase();
   if (!accountUsername) return;
 
-  let productName = order[O.INFORMATION_ORDER] || "Dịch vụ";
-  const variantId = Number(order[O.ID_PRODUCT]);
+  let productName = order[purchase.ORDER_INFO] || "Dịch vụ";
+  const variantId = Number(order[purchase.PRODUCT_ID]);
   if (Number.isSafeInteger(variantId) && variantId > 0) {
     const variant = await trx(TABLES.VARIANT)
       .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${P.ID}`, `${TABLES.VARIANT}.${V.PRODUCT_ID}`)
@@ -99,12 +99,12 @@ async function syncWarehouseExpiryOnRenewal(data, trx) {
 
   await trx(TABLES.STOCK_SERVICES).insert({
     ...serviceKey,
-    [S.PASSWORD]: order[O.SLOT] || null,
+    [S.PASSWORD]: order[purchase.SLOT] || null,
     [S.BACKUP_EMAIL]: "",
     [S.TWO_FA]: null,
     [S.EXPIRED_AT]: expiry,
     [S.STATUS]: "AVAILABLE",
-    [S.SERVICE_NOTE]: order[O.NOTE] || null,
+    [S.SERVICE_NOTE]: order[purchase.NOTE] || null,
     [S.CREATED_AT]: now,
     [S.UPDATED_AT]: now,
   });

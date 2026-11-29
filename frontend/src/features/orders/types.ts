@@ -5,6 +5,8 @@ import { parsePackageDuration, parseDateToMidnight } from "./utils/durationUtils
 export interface Order {
   id: number;
   id_order: string;
+  order_kind?: "sales" | "purchase";
+  order_prefix?: string;
   id_product?: number | string;
   variant_name?: string;
   display_name?: string;
@@ -38,6 +40,10 @@ export interface Order {
     type?: string;
   };
   is_variant_inactive?: boolean;
+}
+
+export function isPurchaseOrder(order: Pick<Order, "order_kind">): boolean {
+  return order.order_kind === "purchase";
 }
 
 export type OrderDatasetKey = "active" | "import" | "expired" | "canceled";

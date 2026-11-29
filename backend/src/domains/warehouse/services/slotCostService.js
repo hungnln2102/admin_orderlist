@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 /**
  * slotCostService.js
  * Quản lý tính toán và ghi nhận chi phí phân bổ slot trống hàng ngày cho Kho Gói Sản Phẩm.
@@ -11,7 +12,7 @@
  *    vacant_cost = vacant_slots * cost_per_slot_day
  * 4. Ghi nhận vào warehouse.package_slot_daily_logs và trừ lợi nhuận ngày qua daily_revenue_summary.
  */
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 const { getVietnamDateString } = require("@/utils/time");
 const { syncSlotCostFinanceDelta } = require("./slotCostFinanceSyncService");
 const { persistDailySlotCostLogs } = require("./slotCostPersistenceService");
@@ -30,23 +31,25 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
 
   // 1. Lấy tất cả các gói trong Kho Gói Sản Phẩm có đơn nhập MAVN đang còn hiệu lực tại ngày dateStr
   // Chỉ xét đơn nhập hàng có cost > 0 và trạng thái không bị hủy
+  const purchase = COLS.PURCHASE_ORDERS;
+  const order = COLS.ORDER_LIST;
   const rawPackages = await db(TABLES.PACKAGE_PRODUCT + " as pp")
     .join(TABLES.PRODUCT_KEYS + " as acc", "pp.account_id", "acc.id")
     .leftJoin(TABLES.PRODUCT_NAMES + " as pn", "pp.product_name_id", "pn.id")
-    .join(TABLES.ORDER_LIST + " as o", function () {
-      this.on(db.raw("LOWER(TRIM(o.information_order)) = LOWER(TRIM(acc.account_username))"))
-        .andOn("o.id_order", "ilike", db.raw("'MAVN%'"))
-        .andOn(db.raw("o.cost > 0"))
-        .andOn(db.raw("o.order_date::date <= ?::date", [dateStr]))
+    .join({ o: TABLES.PURCHASE_ORDERS }, function () {
+      this.on(db.raw("LOWER(BTRIM(??)) = LOWER(BTRIM(??))", [`o.${purchase.ORDER_INFO}`, `acc.${COLS.ACCOUNTS.ACCOUNT_USERNAME}`]))
+        .andOn(db.raw("?? > ?", [`o.${purchase.PURCHASE_COST}`, 0]))
+        .andOn(db.raw("??::date <= ?::date", [`o.${purchase.ORDER_DATE}`, dateStr]))
         .andOn(
           db.raw(
-            "(o.expired_at IS NULL OR o.expired_at::date >= ?::date)",
-            [dateStr]
+            "(?? IS NULL OR ??::date >= ?::date)",
+            [`o.${purchase.EXPIRED_AT}`, `o.${purchase.EXPIRED_AT}`, dateStr]
           )
         )
         .andOn(
           db.raw(
-            "LOWER(COALESCE(o.status, '')) NOT IN ('cancel', 'canceled', 'đã hủy')"
+            "LOWER(COALESCE(??, '')) NOT IN ('cancel', 'canceled', 'đã hủy')",
+            [`o.${purchase.STATUS}`]
           )
         );
     })
@@ -60,16 +63,15 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
       "pn.product_id as category_product_id",
       "acc.id as account_id",
       "acc.account_username",
-      "o.id as import_order_id",
-      "o.id_order as import_order_code",
-      "o.cost as import_cost",
-      "o.days as import_days",
-      "o.order_date as import_order_date",
-      "o.expired_at as import_expired_at",
-      "o.status as import_status"
+      {
+        purchase_order_id: `o.${purchase.ID}`,
+        import_order_code: `o.${purchase.ORDER_CODE}`,
+        import_cost: `o.${purchase.PURCHASE_COST}`,
+        import_days: `o.${purchase.DAYS}`,
+      }
     )
     .orderBy("pp.id", "asc")
-    .orderBy("o.id", "desc");
+    .orderBy(`o.${purchase.ID}`, "desc");
 
   // Loại bỏ trùng lặp nếu 1 gói có nhiều đơn MAVN chồng chéo ngày (chỉ lấy đơn nhập mới nhất)
   const packageMap = new Map();
@@ -98,7 +100,7 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
   // Lấy các đơn khách hàng (non-MAVN) đang active tại ngày dateStr khớp với các tài khoản trên
   const customerOrders = await db(TABLES.ORDER_LIST + " as cust")
     .leftJoin(TABLES.VARIANT + " as v", "v.id", db.raw("CAST(cust.id_product AS BIGINT)"))
-    .whereNot("cust.id_order", "ilike", "MAVN%")
+    .modify(excludeLegacyPurchases, `cust.${order.ID_ORDER}`)
     .whereRaw("LOWER(COALESCE(cust.customer, '')) != 'mavryk'")
     .whereIn("cust.status", [
       "PAID",
@@ -174,7 +176,8 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
     calculatedLogs.push({
       log_date: dateStr,
       package_product_id: pkg.package_id,
-      import_order_id: pkg.import_order_id,
+      purchase_order_id: pkg.purchase_order_id,
+      import_order_id: pkg.purchase_order_id,
       import_order_code: pkg.import_order_code,
       account_username: pkg.account_username,
       total_slots: totalSlots,

@@ -181,56 +181,7 @@ async function getDashboardSummary(params = {}) {
   const chartData = [];
   let chartSubtitle = "Xu hướng biến động";
 
-  if (bucketMode === "hour") {
-    // Với mốc xem trong ngày (24 giờ), phân rã chi tiết theo khung giờ từ order_list để đảm bảo realtime
-    chartSubtitle = "Xu hướng biến động theo 24 giờ";
-    const hourRows = await db(TABLES.ORDER_LIST)
-      .whereBetween("created_at", [start.toISOString(), end.toISOString()])
-      .select(
-        db.raw("EXTRACT(HOUR FROM (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'))::integer as bucket"),
-        db.raw("COUNT(*)::integer as orders"),
-        db.raw("COUNT(*) FILTER (WHERE status = 'CANCELED')::integer as canceled"),
-        db.raw("COALESCE(SUM(CASE WHEN status != 'CANCELED' THEN price ELSE 0 END), 0)::numeric as revenue"),
-        db.raw("COALESCE(SUM(CASE WHEN status != 'CANCELED' THEN cost ELSE 0 END), 0)::numeric as cost"),
-        db.raw("COALESCE(SUM(refund), 0)::numeric as refund")
-      )
-      .groupBy("bucket")
-      .orderBy("bucket", "asc");
-
-    const hourMap = new Map();
-    hourRows.forEach((r) => {
-      const rev = parseFloat(r.revenue || 0);
-      const cst = parseFloat(r.cost || 0);
-      const ref = parseFloat(r.refund || 0);
-      hourMap.set(r.bucket, {
-        orders: parseInt(r.orders || 0, 10),
-        canceled: parseInt(r.canceled || 0, 10),
-        revenue: rev,
-        cost: cst,
-        profit: rev - cst - ref,
-      });
-    });
-
-    const targetDayStr = start.toISOString().slice(0, 10);
-    const [tY, tM, tD] = targetDayStr.split("-");
-    const formattedDay = `${tD}/${tM}/${tY}`;
-
-    // 12 mốc giờ (mỗi mốc gộp 2 giờ: 0h-1h, 2h-3h, ..., 22h-23h) -> Đúng 12 điểm
-    for (let h = 0; h < 24; h += 2) {
-      const d1 = hourMap.get(h) || { orders: 0, canceled: 0, revenue: 0, cost: 0, profit: 0 };
-      const d2 = hourMap.get(h + 1) || { orders: 0, canceled: 0, revenue: 0, cost: 0, profit: 0 };
-      chartData.push({
-        label: `${h}h`,
-        fullDate: `${String(h).padStart(2, "0")}h00 - ${String(h + 1).padStart(2, "0")}h59 (${formattedDay})`,
-        dateKey: `${targetDayStr}T${String(h).padStart(2, "0")}:00:00`,
-        orders: d1.orders + d2.orders,
-        canceled: d1.canceled + d2.canceled,
-        revenue: d1.revenue + d2.revenue,
-        cost: d1.cost + d2.cost,
-        profit: d1.profit + d2.profit,
-      });
-    }
-  } else if (bucketMode === "day") {
+  if (bucketMode === "day") {
     chartSubtitle = period === "month" ? "Xu hướng biến động từng ngày trong tháng" : "Xu hướng biến động theo ngày";
     const startDateStr = start.toISOString().slice(0, 10);
     const endDateStr = end.toISOString().slice(0, 10);

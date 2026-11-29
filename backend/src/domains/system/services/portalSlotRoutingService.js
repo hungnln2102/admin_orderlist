@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { getProviderConfig } = require("../providers/registry");
@@ -281,6 +282,7 @@ async function findRoutingProviderForInput({ slotKey, input }) {
     .limit(2));
 
   const orderSelect = () => db(TABLES.ORDER_LIST)
+    .modify(excludeLegacyPurchases)
     .select(ORD.ID_ORDER, ORD.ID_PRODUCT, ORD.SUPPLY_ID, ORD.INFORMATION_ORDER, ORD.STATUS);
   const boundOrderCode = activationKey?.[AK.ID_ORDER];
   const orderCodeInput = boundOrderCode ? String(boundOrderCode).trim().toLowerCase() : cleanInput;

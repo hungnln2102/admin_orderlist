@@ -48,7 +48,7 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
             // Invalidate cache tương ứng theo domain event
             if (data.type.startsWith("ORDER_")) {
-              invalidateApiCache(["/api/orders"]);
+              invalidateApiCache(["/api/orders", "/api/purchase-orders"]);
             } else if (data.type.startsWith("SUPPLIER_")) {
               invalidateApiCache(["/api/suppliers"]);
             } else if (data.type.startsWith("PRODUCT_")) {

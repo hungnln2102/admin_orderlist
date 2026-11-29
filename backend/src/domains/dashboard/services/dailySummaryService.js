@@ -70,6 +70,7 @@ function registerDailySummaryListeners() {
       let isMavryk = Boolean(data.isSupplierMavryk);
       if (!isMavryk && (data.id_order || data.supply_id || data.orderId)) {
         isMavryk = await isMavrykSupplier(db, {
+          orderKind: data.orderKind,
           id: data.orderId,
           id_order: data.id_order,
           supply_id: data.supply_id,
@@ -197,8 +198,9 @@ function registerDailySummaryListeners() {
   eventBus.on(EVENTS.ORDER_IMPORT_CREATED, async (data) => {
     try {
       let isMavryk = Boolean(data.isSupplierMavryk);
-      if (!isMavryk && (data.id_order || data.supply_id || data.orderId)) {
+      if (typeof data.isSupplierMavryk !== "boolean" && (data.id_order || data.supply_id || data.orderId)) {
         isMavryk = await isMavrykSupplier(db, {
+          orderKind: data.orderKind,
           id: data.orderId,
           id_order: data.id_order,
           supply_id: data.supply_id,
@@ -235,8 +237,9 @@ function registerDailySummaryListeners() {
   eventBus.on(EVENTS.ORDER_IMPORT_CANCELED, async (data) => {
     try {
       let isMavryk = Boolean(data.isSupplierMavryk);
-      if (!isMavryk && (data.id_order || data.supply_id || data.orderId)) {
+      if (typeof data.isSupplierMavryk !== "boolean" && (data.id_order || data.supply_id || data.orderId)) {
         isMavryk = await isMavrykSupplier(db, {
+          orderKind: data.orderKind,
           id: data.orderId,
           id_order: data.id_order,
           supply_id: data.supply_id,

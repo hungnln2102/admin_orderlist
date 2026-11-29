@@ -3,10 +3,11 @@ const router = express.Router();
 const { handleSePayWebhook } = require("./controllers/webhookController");
 const { requireSepayApiKey } = require("./services/sepayAuth");
 
-// Endpoint tiếp nhận webhook từ SePay (POST /api/webhooks/sepay)
-router.post("/sepay", requireSepayApiKey, handleSePayWebhook);
-
-// Catch-all webhook endpoint (POST /api/webhooks)
-router.post("/", requireSepayApiKey, handleSePayWebhook);
+// Keep legacy paths during the SePay provider URL cutover.
+router.post(
+  ["/api/webhooks/sepay", "/api/webhooks", "/api/payment/notify", "/webhook"],
+  requireSepayApiKey,
+  handleSePayWebhook
+);
 
 module.exports = router;

@@ -1,6 +1,14 @@
 import { apiClient } from "@/shared/api/apiClient";
 import { apiEndpoints } from "@/shared/api/apiEndpoints";
-import type { Order, OrdersQuery } from "../types";
+import { isPurchaseOrder, type Order, type OrdersQuery } from "../types";
+
+type OrderReference = Pick<Order, "id" | "order_kind" | "order_prefix">;
+
+function getOrderDetailEndpoint(order: OrderReference): string {
+  return isPurchaseOrder(order)
+    ? apiEndpoints.purchaseOrderDetail(order.id)
+    : apiEndpoints.orderDetail(order.id);
+}
 
 export interface OrdersListResponse {
   data: Order[];
@@ -30,7 +38,8 @@ export const ordersApiClient = {
     if (query.includeStats !== undefined) params.set("includeStats", String(query.includeStats));
 
     const queryString = params.toString();
-    const url = queryString ? `${apiEndpoints.orders}?${queryString}` : apiEndpoints.orders;
+    const endpoint = query.tab === "import" ? apiEndpoints.purchaseOrders : apiEndpoints.orders;
+    const url = queryString ? `${endpoint}?${queryString}` : endpoint;
     const res = await apiClient(url);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -39,8 +48,8 @@ export const ordersApiClient = {
     return res.json();
   },
 
-  async getOrderById(id: number | string): Promise<Order> {
-    const res = await apiClient(apiEndpoints.orderDetail(id));
+  async getOrderById(order: OrderReference): Promise<Order> {
+    const res = await apiClient(getOrderDetailEndpoint(order));
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || `Lỗi lấy chi tiết đơn (${res.status})`);
@@ -49,7 +58,8 @@ export const ordersApiClient = {
   },
 
   async createOrder(payload: Partial<Order> | Record<string, any>): Promise<Order> {
-    const res = await apiClient(apiEndpoints.orders, {
+    const endpoint = isPurchaseOrder(payload) ? apiEndpoints.purchaseOrders : apiEndpoints.orders;
+    const res = await apiClient(endpoint, {
       method: "POST",
       body: payload,
     });
@@ -60,8 +70,8 @@ export const ordersApiClient = {
     return data;
   },
 
-  async updateOrder(id: number | string, payload: Partial<Order> | Record<string, any>): Promise<Order> {
-    const res = await apiClient(apiEndpoints.orderDetail(id), {
+  async updateOrder(order: OrderReference, payload: Partial<Order> | Record<string, any>): Promise<Order> {
+    const res = await apiClient(getOrderDetailEndpoint(order), {
       method: "PUT",
       body: payload,
     });
@@ -72,8 +82,8 @@ export const ordersApiClient = {
     return data;
   },
 
-  async deleteOrder(id: number | string): Promise<{ success: boolean; id: string | number }> {
-    const res = await apiClient(apiEndpoints.orderDetail(id), {
+  async deleteOrder(order: OrderReference): Promise<{ success: boolean; id: string | number }> {
+    const res = await apiClient(getOrderDetailEndpoint(order), {
       method: "DELETE",
     });
     const data = await res.json();
@@ -105,8 +115,11 @@ export const ordersApiClient = {
     return data;
   },
 
-  async renewOrder(id: number | string, payload?: Partial<Order> | Record<string, any>): Promise<Order> {
-    const res = await apiClient(apiEndpoints.orderRenew(id), {
+  async renewOrder(order: OrderReference, payload?: Partial<Order> | Record<string, any>): Promise<Order> {
+    const endpoint = isPurchaseOrder(order)
+      ? apiEndpoints.purchaseOrderRenew(order.id)
+      : apiEndpoints.orderRenew(order.id);
+    const res = await apiClient(endpoint, {
       method: "POST",
       body: payload || {},
     });

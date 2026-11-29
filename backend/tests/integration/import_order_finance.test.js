@@ -1,116 +1,82 @@
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
 require("module-alias/register");
-const assert = require("assert");
-const { db, TABLES } = require("@/db");
-const { eventBus, EVENTS } = require("@/events");
-const { registerDailySummaryListeners } = require("@/domains/dashboard/services/dailySummaryService");
-const orderService = require("@/domains/orders/services/orderService");
+
+const { db, TABLES, COLS } = require("@/db");
+const { EVENTS } = require("@/events");
+const { createOrder, updateOrder, deleteOrder } = require("@/domains/orders/services/orderService");
+const { getOrderById } = require("@/domains/orders/services/orderQueryService");
 
 async function runTest() {
-  console.log("🧪 [QA Agent] Bắt đầu Integration Test — Tài Chính Đơn Nhập Hàng (Import Order Finance)...");
-  await require("@/domains/system/services/systemConfigService").initCache();
-
-  const testDate = new Date().toISOString().slice(0, 10);
-  const monthKey = testDate.slice(0, 7);
-
-  // Dọn dẹp bản ghi test cũ
-  await db(TABLES.DAILY_REVENUE_SUMMARY).whereRaw("summary_date::text LIKE ?", [`${monthKey}%`]).del();
-  await db(TABLES.ORDER_LIST).whereRaw("id_order LIKE 'MAVNTEST%'").del();
-
-  let capturedMessages = [];
-  const telegramClient = require("@/domains/notifications/telegram/core/telegramClient");
-  const originalEnqueue = telegramClient.enqueueMessage;
-  telegramClient.enqueueMessage = ({ text }) => {
-    capturedMessages.push(text);
-    console.log("📩 [Mock Telegram Message Captured]:\n" + text);
-  };
-
-  registerDailySummaryListeners();
+  const code = `MAVN${randomBytes(6).toString("hex").toUpperCase()}`;
+  const saleCode = code.replace("MAVN", "MAVL");
+  const purchaseColumns = COLS.PURCHASE_ORDERS;
+  const log = COLS.SUPPLIER_ORDER_COST_LOG;
+  const event = COLS.DOMAIN_EVENT_STORE;
+  let purchaseId, supplierId, saleInserted = false;
 
   try {
-    // ----------------------------------------------------
-    // TEST CASE 1: Tạo đơn nhập hàng MAVN thành công (giá vốn nhập: 125.000 ₫)
-    // ----------------------------------------------------
-    console.log("⏳ [TC-01] Tạo đơn nhập hàng MAVNTEST01 (cost = 125.000 ₫)...");
-    const createdOrder = await orderService.createOrder({
-      id_order: "MAVNTEST01",
-      customer: "Mavryk",
-      cost: 125000,
-      price: 125000, // Thậm chí nếu frontend vô tình gửi price, backend vẫn chuẩn hóa price = 0 và cost = 125000
-      information_order: "import_test@mavryk.com",
-      slot: "pass123",
-      days: 365,
-      order_date: testDate,
-      save_to_warehouse: false,
-      save_to_package: false,
-    });
+    const [supplier] = await db(TABLES.SUPPLIER)
+      .insert({ supplier_name: `QA Purchase ${code}`, active_supply: true }).returning("id");
+    supplierId = supplier.id;
+    const purchase = await createOrder({
+      id_order: code, customer: "QA purchase", supply_id: supplierId,
+      price: 125_000, cost: 125_000, days: 30,
+      order_date: new Date().toISOString().slice(0, 10),
+      save_to_warehouse: false, save_to_package: false,
+    }, true);
+    purchaseId = purchase.id;
+    assert.equal(purchase.status, "PAID");
+    assert.equal(Number(purchase.price), 0);
+    assert.equal(Number(purchase.cost), 125_000);
 
-    assert.strictEqual(Number(createdOrder.cost), 125000, "Cost phải là 125.000 ₫");
-    assert.strictEqual(Number(createdOrder.price), 0, "Price (giá bán khách) của đơn nhập hàng phải là 0 ₫");
-    assert.strictEqual(createdOrder.status, "PAID", "Trạng thái đơn nhập hàng phải là PAID");
+    const [sale] = await db(TABLES.ORDER_LIST).insert({
+      id: purchaseId, id_order: saleCode, customer: "QA sales", status: "UNPAID",
+    }).onConflict(COLS.ORDER_LIST.ID).ignore().returning("id");
+    saleInserted = Boolean(sale);
+    const salesBefore = await getOrderById(purchaseId);
+    assert(salesBefore, "Expected a sales row with the same numeric ID");
+    const updated = await updateOrder(purchaseId, { note: "QA purchase edit" }, true);
+    assert.equal(updated.id_order, code);
+    assert.equal(updated.note, "QA purchase edit");
+    assert.equal((await getOrderById(purchaseId)).id_order, salesBefore.id_order);
+    assert.equal((await getOrderById(purchaseId)).note, salesBefore.note);
 
-    await new Promise((r) => setTimeout(r, 600));
+    const debt = await db(TABLES.SUPPLIER_ORDER_COST_LOG)
+      .where(log.PURCHASE_ORDER_ID, purchaseId).first();
+    assert(debt);
+    assert.equal(debt[log.ORDER_LIST_ID], null);
+    assert.equal(Number(debt[log.IMPORT_COST]), 125_000);
+    const created = await db(TABLES.DOMAIN_EVENT_STORE)
+      .where(event.EVENT_NAME, EVENTS.ORDER_IMPORT_CREATED)
+      .whereRaw("??->>'id_order' = ?", [event.PAYLOAD, code]).first();
+    assert(created);
+    assert.equal(Number(created[event.PAYLOAD].cost), 125_000);
 
-    const summaryAfterCreate = await db(TABLES.DAILY_REVENUE_SUMMARY).where("summary_date", testDate).first();
-    assert.strictEqual(Number(summaryAfterCreate?.total_shop_cost || 0), 125000, "total_shop_cost trong daily_revenue_summary phải tăng đúng +125.000 ₫");
-    assert.strictEqual(Number(summaryAfterCreate?.earned_revenue || 0), 0, "Doanh thu khách không được tăng");
-    assert.strictEqual(Number(summaryAfterCreate?.revenue_reversed || 0), 0, "Hoàn tiền khách phải là 0");
-
-    // Kiểm tra tự động tạo log Nhà Cung Cấp
-    const supplierLog = await db(TABLES.SUPPLIER_ORDER_COST_LOG).where({ order_list_id: createdOrder.id }).first();
-    assert(supplierLog != null, "Phải tự động tạo log chi phí NCC trong supplier_order_cost_log khi tạo đơn nhập hàng MAVN");
-    assert.strictEqual(Number(supplierLog.import_cost), 125000, "Giá vốn nhập trong log NCC phải là 125.000 ₫");
-    assert.strictEqual(supplierLog.ncc_payment_status, "Chưa Thanh Toán", "Trạng thái thanh toán NCC phải là Chưa Thanh Toán");
-
-    const msg1 = capturedMessages[capturedMessages.length - 1];
-    assert(msg1 != null, "Phải bắt được tin nhắn Telegram khi tạo đơn nhập");
-    assert(msg1.includes("📦 Nhập hàng tháng: 0 --> 125.000 (+125.000)"), `Nhập hàng phải tăng +125.000. Tin nhắn: ${msg1}`);
-    assert(msg1.includes("💰 Lợi nhuận tháng: 0 --> -125.000 (-125.000)"), `Lợi nhuận phải trừ đúng -125.000. Tin nhắn: ${msg1}`);
-    assert(msg1.includes("Nguồn: order.importCreated:MAVNTEST01"), `Nguồn phải là order.importCreated:MAVNTEST01. Tin nhắn: ${msg1}`);
-
-    console.log("✅ [TC-01] PASS: Tạo đơn nhập hàng thành công, Tự động ghi Log NCC 125k Chưa Thanh Toán, Nhập hàng +125k, Lợi nhuận trừ -125k!");
-
-    // ----------------------------------------------------
-    // TEST CASE 2: Xóa đơn nhập hàng thành công (hoàn lại 100% số tiền còn lại trong ngày)
-    // ----------------------------------------------------
-    console.log("⏳ [TC-02] Xóa đơn nhập hàng MAVNTEST01...");
-    const deleteRes = await orderService.deleteOrder(createdOrder.id);
-    assert.strictEqual(deleteRes.success, true, "Xóa đơn phải thành công");
-
-    await new Promise((r) => setTimeout(r, 600));
-
-    // Kiểm tra order_list: Đơn phải bị hard delete khỏi order_list
-    const orderInDb = await db(TABLES.ORDER_LIST).where("id", createdOrder.id).first();
-    assert.strictEqual(orderInDb, undefined, "Đơn nhập hàng phải bị xóa hoàn toàn khỏi DB");
-
-    // Kiểm tra supplier_order_cost_log: Log NCC cũng phải được dọn dẹp sạch sẽ
-    const supplierLogAfterDel = await db(TABLES.SUPPLIER_ORDER_COST_LOG).where({ order_list_id: createdOrder.id }).first();
-    assert.strictEqual(supplierLogAfterDel, undefined, "Log NCC phải được dọn sạch khi đơn nhập hàng bị xóa");
-
-    // Kiểm tra daily_revenue_summary: total_shop_cost phải được trừ lại về 0
-    const summaryAfterDelete = await db(TABLES.DAILY_REVENUE_SUMMARY).where("summary_date", testDate).first();
-    assert.strictEqual(Number(summaryAfterDelete?.total_shop_cost || 0), 0, "total_shop_cost phải về lại 0 ₫");
-    assert.strictEqual(Number(summaryAfterDelete?.revenue_reversed || 0), 0, "Tuyệt đối không được tăng hoàn tiền khách");
-
-    const msg2 = capturedMessages[capturedMessages.length - 1];
-    assert(msg2 != null, "Phải bắt được tin nhắn Telegram khi xóa đơn nhập");
-    assert(msg2.includes("📦 Nhập hàng tháng: 125.000 --> 0 (-125.000)"), `Nhập hàng phải giảm -125.000 về 0. Tin nhắn: ${msg2}`);
-    assert(msg2.includes("💰 Lợi nhuận tháng: -125.000 --> 0 (+125.000)"), `Lợi nhuận phải được cộng lại đúng +125.000 về 0. Tin nhắn: ${msg2}`);
-    assert(msg2.includes("Nguồn: order.importCanceled:MAVNTEST01"), `Nguồn phải là order.importCanceled:MAVNTEST01. Tin nhắn: ${msg2}`);
-
-    console.log("✅ [TC-02] PASS: Xóa đơn nhập hàng thành công, Nhập hàng giảm về 0, Lợi nhuận được cộng lại đúng +125.000 ₫ (về 0)!");
-
-    console.log("\n────────────────────────────────────");
-    console.log("📊 KẾT QUẢ: 2 PASS / 0 FAIL");
-    console.log("🎉 TẤT CẢ TEST CASES TÀI CHÍNH ĐƠN NHẬP HÀNG ĐÃ PASS HOÀN TOÀN!");
+    const canceled = await deleteOrder(purchaseId, true);
+    assert.equal(canceled.action, "canceled");
+    assert.equal((await getOrderById(purchaseId, true)).status, "CANCELED");
+    assert.equal((await getOrderById(purchaseId)).status, salesBefore.status);
+    assert.equal(await db(TABLES.ORDER_LIST).where(COLS.ORDER_LIST.ID_ORDER, code).first(), undefined);
+    console.log("Purchase storage, supplier debt, import outbox and ID isolation passed.");
   } finally {
-    telegramClient.enqueueMessage = originalEnqueue;
-    await db(TABLES.DAILY_REVENUE_SUMMARY).whereRaw("summary_date::text LIKE ?", [`${monthKey}%`]).del();
-    await db(TABLES.ORDER_LIST).whereRaw("id_order LIKE 'MAVNTEST%'").del();
-    process.exit(0);
+    try {
+      await db.transaction(async (trx) => {
+        await trx(TABLES.DOMAIN_EVENT_STORE).whereRaw("??->>'id_order' = ?", [event.PAYLOAD, code]).del();
+        if (purchaseId != null) {
+          await trx(TABLES.SUPPLIER_ORDER_COST_LOG).where(log.PURCHASE_ORDER_ID, purchaseId).del();
+          await trx(TABLES.PURCHASE_ORDERS).where(purchaseColumns.ID, purchaseId).del();
+        }
+        if (saleInserted) await trx(TABLES.ORDER_LIST).where(COLS.ORDER_LIST.ID_ORDER, saleCode).del();
+        if (supplierId != null) await trx(TABLES.SUPPLIER).where(COLS.SUPPLIER.ID, supplierId).del();
+      });
+    } finally {
+      await db.destroy();
+    }
   }
 }
 
-runTest().catch((err) => {
-  console.error("❌ TEST FAILED:", err);
-  process.exit(1);
+runTest().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
 });

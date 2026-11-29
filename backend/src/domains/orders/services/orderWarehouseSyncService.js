@@ -58,7 +58,7 @@ function hasWarehouseSyncFields(payload) {
 }
 
 async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, updatedOrder, payload }) {
-  if (!String(existingOrder.id_order || "").toUpperCase().startsWith("MAVN")) return null;
+  if (existingOrder.order_kind !== "purchase") return null;
   if (!hasWarehouseSyncFields(payload)) return null;
 
   const oldAccountUsername = normalizeWarehouseAccountUsername(existingOrder);

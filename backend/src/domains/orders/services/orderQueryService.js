@@ -4,9 +4,10 @@ const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { buildVietQrImageUrl } = require("@/utils/qrUrl");
 const { resolveOrderCatalogPricing, getOrderPrefix, selectCatalogPrice } = require("@/domains/products/services/catalogPricingService");
 const { getVietnamDateString } = require("@/utils/time");
+const { orderTable, orderRecord, projectOrders, supplierLogOrderColumn } = require("./orderStorage");
 
 const O_COLS = COLS.ORDER_LIST;
-const getOrderTable = (trx) => (trx || db)(TABLES.ORDER_LIST);
+const LOG = COLS.SUPPLIER_ORDER_COST_LOG;
 
 // In-memory cache for default shop bank account (1 minute TTL)
 let cachedDefaultBank = null;
@@ -48,18 +49,9 @@ function applyExpiredFilter(builder) {
     .where("status", ORDER_STATUS.EXPIRED);
 }
 
-function applyImportFilter(builder) {
-  builder.whereNot(applyCanceledFilter)
-    .whereNot(applyExpiredFilter)
-    .whereILike("id_order", "MAVN%");
-}
-
 function applyActiveFilter(builder) {
   builder.whereNot(applyCanceledFilter)
-    .whereNot(applyExpiredFilter)
-    .whereNot((b) => {
-      b.whereILike("id_order", "MAVN%");
-    });
+    .whereNot(applyExpiredFilter);
 }
 
 /**
@@ -71,23 +63,28 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
   const queryDb = trx || db;
 
   // 1. Gom các đơn chưa có supply_id để truy vấn bảng log chi phí NCC trong 1 query duy nhất
-  const ordersWithoutSupplyId = orders.filter((o) => !o.supply_id).map((o) => o.id);
   const logSupplyMap = new Map();
-  if (ordersWithoutSupplyId.length > 0) {
+  const logOrderKey = (order) => `${order.order_kind === "purchase" ? "purchase" : "sales"}:${order.id}`;
+  await Promise.all([false, true].map(async (purchase) => {
+    const orderIds = orders
+      .filter((o) => !o.supply_id && (o.order_kind === "purchase") === purchase)
+      .map((o) => o.id);
+    if (orderIds.length === 0) return;
+    const fk = supplierLogOrderColumn(purchase);
     const logs = await queryDb(TABLES.SUPPLIER_ORDER_COST_LOG)
-      .whereIn("order_list_id", ordersWithoutSupplyId)
-      .select("order_list_id", "supply_id");
+      .whereIn(fk, orderIds)
+      .select(fk, LOG.SUPPLY_ID);
     for (const l of logs) {
-      if (l.order_list_id && l.supply_id) {
-        logSupplyMap.set(Number(l.order_list_id), Number(l.supply_id));
+      if (l[fk] && l[LOG.SUPPLY_ID]) {
+        logSupplyMap.set(`${purchase ? "purchase" : "sales"}:${l[fk]}`, Number(l[LOG.SUPPLY_ID]));
       }
     }
-  }
+  }));
 
   // 2. Gom danh sách tất cả unique supply_ids cần nạp
   const neededSupplyIds = new Set();
   for (const o of orders) {
-    const sId = o.supply_id || logSupplyMap.get(Number(o.id));
+    const sId = o.supply_id || logSupplyMap.get(logOrderKey(o));
     if (sId) {
       const num = Number(sId);
       if (!isNaN(num) && num > 0) neededSupplyIds.add(num);
@@ -208,7 +205,7 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
 
   // 5. Gắn thông tin hoàn toàn in-memory (0 extra queries)
   return orders.map((order) => {
-    const resolvedSupplyId = order.supply_id || logSupplyMap.get(Number(order.id)) || null;
+    const resolvedSupplyId = order.supply_id || logSupplyMap.get(logOrderKey(order)) || null;
     const numSupplyId = Number(resolvedSupplyId);
     const supplier = !isNaN(numSupplyId) ? supplierMap.get(numSupplyId) : null;
     const supplierName = supplier ? (supplier[COLS.SUPPLIER.SUPPLIER_NAME] || supplier.ncc_name || "") : "";
@@ -255,8 +252,7 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
       batch_payment: isPaid ? batchPaymentMap.get(order.id_order) : undefined,
     };
 
-    const isImport = String(order.id_order || "").toUpperCase().startsWith("MAVN") ||
-      (Number(order.cost || 0) > 0 && String(order.status || "").toLowerCase().includes("nhập hàng"));
+    const isImport = order.order_kind === "purchase";
 
     if (isRenewRequired && !isVariantActive) {
       enriched.vietqr_url = null;
@@ -296,7 +292,7 @@ async function attachSupplierInfo(order, trx) {
     let supplyId = order.supply_id;
     if (!supplyId) {
       const log = await queryDb(TABLES.SUPPLIER_ORDER_COST_LOG)
-        .where({ order_list_id: order.id })
+        .where({ [supplierLogOrderColumn(order.order_kind === "purchase")]: order.id })
         .first();
       if (log && log.supply_id) {
         supplyId = log.supply_id;
@@ -347,7 +343,7 @@ async function attachSupplierInfo(order, trx) {
 async function attachVietQrToOrder(order, trx) {
   if (!order) return order;
   try {
-    const isImport = String(order.id_order || "").toUpperCase().startsWith("MAVN") || (Number(order.cost || 0) > 0 && String(order.status || "").toLowerCase().includes("nhập hàng"));
+    const isImport = order.order_kind === "purchase";
 
     let numSupplyId = Number(order.supply_id);
     if (isImport && !isNaN(numSupplyId) && numSupplyId > 0) {
@@ -404,7 +400,7 @@ async function attachVietQrToOrder(order, trx) {
 /**
  * Lấy danh sách đơn hàng có phân trang, lọc theo tab & tìm kiếm (Tối ưu SQL Aggregation)
  */
-async function getOrders({ page = 1, limit = 20, search = "", status = "", tab = "", includeStats = true } = {}) {
+async function getOrders({ page = 1, limit = 20, search = "", status = "", tab = "", includeStats = true } = {}, purchase = false) {
   page = Math.max(1, parseInt(page, 10) || 1);
   limit = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
   const offset = (page - 1) * limit;
@@ -412,31 +408,37 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
 
   let tabCounts;
   if (shouldIncludeStats) {
-    const [[canceledRes], [expiredRes], [importRes], [activeRes]] = await Promise.all([
-      getOrderTable().where(applyCanceledFilter).count("id as count"),
-      getOrderTable().where(applyExpiredFilter).count("id as count"),
-      getOrderTable().where(applyImportFilter).count("id as count"),
-      getOrderTable().where(applyActiveFilter).count("id as count"),
+    const [[salesCanceled], [purchaseCanceled], [salesExpired], [purchaseExpired], [importRes], [activeRes]] = await Promise.all([
+      orderTable().where(applyCanceledFilter).count("id as count"),
+      orderTable(null, true).where(applyCanceledFilter).count("id as count"),
+      orderTable().where(applyExpiredFilter).count("id as count"),
+      orderTable(null, true).where(applyExpiredFilter).count("id as count"),
+      orderTable(null, true).where(applyActiveFilter).count("id as count"),
+      orderTable().where(applyActiveFilter).count("id as count"),
     ]);
 
     tabCounts = {
       active: Number(activeRes?.count || 0),
       import: Number(importRes?.count || 0),
-      expired: Number(expiredRes?.count || 0),
-      canceled: Number(canceledRes?.count || 0),
+      expired: Number(salesExpired?.count || 0) + Number(purchaseExpired?.count || 0),
+      canceled: Number(salesCanceled?.count || 0) + Number(purchaseCanceled?.count || 0),
     };
   }
 
-  let query = getOrderTable();
+  const inactive = tab === "canceled" || tab === "expired";
+  const source = !purchase && inactive
+    ? db.unionAll([projectOrders(false), projectOrders(true)], true)
+    : projectOrders(purchase);
+  let query = db.from(source.as("orders"));
 
   if (tab === "canceled") {
     query = query.where(applyCanceledFilter);
   } else if (tab === "expired") {
     query = query.where(applyExpiredFilter);
-  } else if (tab === "import") {
-    query = query.where(applyImportFilter);
-  } else if (tab === "active") {
+  } else if (purchase || tab === "active") {
     query = query.where(applyActiveFilter);
+  } else if (tab === "import") {
+    query = query.whereRaw("FALSE");
   }
 
   if (status && status !== "ALL") {
@@ -467,10 +469,14 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
             .from(TABLES.SUPPLIER)
             .whereILike(COLS.SUPPLIER.SUPPLIER_NAME, `%${trimmedSearch}%`);
         })
-        .orWhereIn(O_COLS.ID, function () {
-          this.select(COLS.SUPPLIER_ORDER_COST_LOG.ORDER_LIST_ID)
-            .from(TABLES.SUPPLIER_ORDER_COST_LOG)
-            .whereIn(COLS.SUPPLIER_ORDER_COST_LOG.SUPPLY_ID, function () {
+        .orWhereExists(function () {
+          this.select(db.raw("1"))
+            .from(TABLES.SUPPLIER_ORDER_COST_LOG + " as log")
+            .whereRaw(
+              "CASE WHEN ?? = ? THEN ?? ELSE ?? END = ??",
+              ["orders.order_kind", "purchase", "log." + LOG.PURCHASE_ORDER_ID, "log." + LOG.ORDER_LIST_ID, "orders." + O_COLS.ID]
+            )
+            .whereIn("log." + LOG.SUPPLY_ID, function () {
               this.select(COLS.SUPPLIER.ID)
                 .from(TABLES.SUPPLIER)
                 .whereILike(COLS.SUPPLIER.SUPPLIER_NAME, `%${trimmedSearch}%`);
@@ -565,7 +571,7 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
 
   const ordersQuery = query.select("*");
   if (tab === "expired") {
-    ordersQuery.orderByRaw("expired_at DESC NULLS LAST, id DESC");
+    ordersQuery.orderByRaw("expired_at DESC NULLS LAST, id DESC, order_kind ASC");
   } else {
     ordersQuery.orderByRaw(`
       CASE
@@ -576,7 +582,8 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
         ELSE 5
       END ASC,
       expired_at ASC NULLS LAST,
-      id DESC
+      id DESC,
+      order_kind ASC
     `);
   }
   const orders = await ordersQuery.limit(limit).offset(offset);
@@ -598,8 +605,9 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
 /**
  * Lấy chi tiết đơn hàng theo ID (Tự động nạp batch info & đối chiếu Catalog)
  */
-async function getOrderById(id) {
-  const order = await getOrderTable().where({ id: Number(id) }).first();
+async function getOrderById(id, purchase = false) {
+  const row = await orderTable(null, purchase).where({ id: Number(id) }).first();
+  const order = orderRecord(row, purchase);
   if (!order) return null;
   const [enriched] = await attachBatchSupplierAndQrInfo([order]);
   return enriched || null;
@@ -614,7 +622,6 @@ module.exports = {
   attachVietQrToOrder,
   applyCanceledFilter,
   applyExpiredFilter,
-  applyImportFilter,
   applyActiveFilter,
 };
 

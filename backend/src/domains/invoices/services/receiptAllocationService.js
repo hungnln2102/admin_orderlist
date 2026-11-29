@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { syncReceiptProfit, coverReceiptObligation } = require("@/domains/finance/services/receiptProfitService");
 const { EVENTS, publishEventInTrx } = require("@/events");
@@ -133,6 +134,7 @@ async function allocateReceipt(receiptId, payload) {
 
       order = await trx(TABLES.ORDER_LIST)
         .where({ id_order: code })
+        .modify(excludeLegacyPurchases)
         .forUpdate()
         .first();
       if (!order) throw new Error(`Không tìm thấy đơn hàng ${code}.`);

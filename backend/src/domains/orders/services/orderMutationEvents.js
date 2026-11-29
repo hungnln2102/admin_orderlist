@@ -1,7 +1,8 @@
 const { publishEventInTrx, EVENTS } = require("@/events");
-
 async function emitOrderEvent(trx, eventName, payload) {
-  const aggregateId = payload.orderId || payload.order_id || payload.id || payload.id_order || "";
+  const orderCode = payload.id_order || payload.orderCode;
+  const purchase = payload.orderKind === "purchase" || payload.order_kind === "purchase";
+  const aggregateId = purchase ? orderCode : payload.orderId || payload.order_id || payload.id || payload.id_order || "";
   const aggregateType = eventName.startsWith("WAREHOUSE_")
     ? "WAREHOUSE"
     : eventName.startsWith("SUPPLIER_")
@@ -17,7 +18,7 @@ async function emitOrderEvent(trx, eventName, payload) {
     afterState: payload.new_values || payload.afterState || (eventName === EVENTS.ORDER_CREATED ? payload : null),
     changedFields: payload.changes || payload.changed_fields || {},
     source: "ORDER_SERVICE",
-    payload,
+    payload: purchase ? { ...payload, orderKind: "purchase" } : payload,
   });
 }
 

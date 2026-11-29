@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
@@ -105,6 +106,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
             `${TABLES.ORDER_LIST}.${COLS.ORDER_LIST.ID_ORDER}`,
             `${TABLES.ACTIVATION_KEYS}.${key.ID_ORDER}`,
           ])
+          .modify(excludeLegacyPurchases)
           .whereNotIn(COLS.ORDER_LIST.STATUS, [ORDER_STATUS.CANCELED, ORDER_STATUS.REFUNDED ?? "REFUNDED", "Đã Hủy", "Đã Hoàn Tiền", "Đã Hoàn"])
           .whereRaw("(?? IS NULL OR ??::date >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)", [
             COLS.ORDER_LIST.EXPIRED_AT, COLS.ORDER_LIST.EXPIRED_AT,
@@ -142,7 +144,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
         "Cần Gia Hạn",
       ])
       .whereRaw("(expired_at IS NULL OR expired_at::date >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)")
-      .whereNot("id_order", "ilike", "MAVN%")
+      .modify(excludeLegacyPurchases)
       .whereRaw("LOWER(COALESCE(customer, '')) != 'mavryk'")
       .whereRaw("LOWER(COALESCE(status, '')) NOT LIKE '%nhập hàng%'")
       .where((builder) => {
@@ -207,12 +209,20 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   let latestMavnByAccount = new Map();
   if (!usageOnly && targetAccounts.length > 0) {
     try {
-      const allMavnOrders = await db(TABLES.ORDER_LIST)
-        .where("id_order", "ilike", "MAVN%")
-        .andWhere("cost", ">", 0)
-        .andWhereRaw("LOWER(COALESCE(status, '')) NOT IN ('cancel', 'canceled', 'đã hủy')")
-        .select("id", "id_order", "cost", "days", "information_order", "order_date", "expired_at")
-        .orderBy("id", "desc");
+      const purchase = COLS.PURCHASE_ORDERS;
+      const allMavnOrders = await connection(TABLES.PURCHASE_ORDERS)
+        .whereIn(connection.raw("LOWER(BTRIM(??))", [purchase.ORDER_INFO]), targetAccounts)
+        .andWhere(purchase.PURCHASE_COST, ">", 0)
+        .andWhereRaw("LOWER(COALESCE(??, '')) NOT IN ('cancel', 'canceled', '\u0111\u00e3 h\u1ee7y')", [purchase.STATUS])
+        .select({
+          id_order: purchase.ORDER_CODE,
+          cost: purchase.PURCHASE_COST,
+          days: purchase.DAYS,
+          information_order: purchase.ORDER_INFO,
+          order_date: purchase.ORDER_DATE,
+          expired_at: purchase.EXPIRED_AT,
+        })
+        .orderBy(purchase.ID, "desc");
 
       for (const ord of allMavnOrders) {
         const accKey = String(ord.information_order || "").trim().toLowerCase();
@@ -253,8 +263,6 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       if (!validStatuses.includes(statusUpper)) return false;
 
       // 2. Tuyệt đối không khớp đơn nhập hàng MAVN, khách Mavryk hoặc đơn có trạng thái nhập hàng
-      const idOrder = String(o.id_order || "").toUpperCase();
-      if (idOrder.startsWith("MAVN")) return false;
       if (String(o.customer || "").trim().toLowerCase() === "mavryk") return false;
       if (String(o.status || "").toLowerCase().includes("nhập hàng")) return false;
 

@@ -2,6 +2,7 @@ const { db, TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { extractSlotSuffix, getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
 
+const { orderTable } = require("@/domains/orders/services/orderStorage");
 const O_COLS = COLS.ORDER_LIST;
 const V_COLS = COLS.VARIANT;
 const VP_COLS = COLS.VARIANT_PRICE;
@@ -202,7 +203,7 @@ async function resolveOrdersWithCatalogPrices(queryDb, orders = []) {
 
 async function syncRenewRequiredOrdersPricing(queryDb = null, variantId = null) {
   const dbClient = queryDb || db;
-  let ordersQuery = dbClient(TABLES.ORDER_LIST)
+  let ordersQuery = orderTable(dbClient)
     .whereIn(O_COLS.STATUS, [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"]);
 
   if (variantId) {
@@ -247,7 +248,7 @@ async function syncRenewRequiredOrdersPricing(queryDb = null, variantId = null) 
       updateData[O_COLS.COST] = catalogCostPrice;
     }
 
-    updatedCount += await dbClient(TABLES.ORDER_LIST)
+    updatedCount += await orderTable(dbClient)
       .whereIn(O_COLS.STATUS, [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"])
       .where({ [O_COLS.ID]: order[O_COLS.ID] })
       .update(updateData);

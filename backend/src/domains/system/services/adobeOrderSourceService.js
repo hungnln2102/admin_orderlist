@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
@@ -44,6 +45,7 @@ async function resolveAdobeRecoveryOrder({ code, contact }) {
   if (internalKey) return null;
 
   const orders = await db(TABLES.ORDER_LIST)
+    .modify(excludeLegacyPurchases)
     .whereIn(O.STATUS, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED])
     .where(O.EXPIRED_AT, ">", db.fn.now())
     .where((query) => query

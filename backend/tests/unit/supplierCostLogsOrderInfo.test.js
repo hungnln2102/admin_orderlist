@@ -21,7 +21,7 @@ test("getSupplierCostLogs joins order_list and maps information_order and slot s
           import_cost: "190000",
           remaining_debt: "190000",
           receipt_allocations: null,
-          ncc_payment_status: "Chưa Thanh Toán",
+          ncc_payment_status: "UNPAID",
           logged_at: "2026-11-25T10:00:00.000Z",
           supplier_name: "@rocky_VIVA",
           information_order: "  Isabelle67.Bernard@outlook.com  ",
@@ -35,7 +35,7 @@ test("getSupplierCostLogs joins order_list and maps information_order and slot s
           import_cost: "150000",
           remaining_debt: "0",
           receipt_allocations: [{ receipt_id: 12, amount: 150000 }],
-          ncc_payment_status: "Đã Thanh Toán",
+          ncc_payment_status: "PAID",
           logged_at: "2026-11-20T10:00:00.000Z",
           supplier_name: "@rocky_VIVA",
           information_order: "   ",
@@ -60,10 +60,12 @@ test("getSupplierCostLogs joins order_list and maps information_order and slot s
   const result = await getSupplierCostLogs({ supplierId: 7, page: 1, limit: 10 });
   assert.equal(calls.length, 2);
   assert.match(calls[1].sql, /LEFT JOIN\s+\S*order_list\s+o\s+ON\s+o\.id\s*=\s*l\.order_list_id/i);
-  assert.match(calls[1].sql, /o\.information_order\s+AS\s+information_order/i);
-  assert.match(calls[1].sql, /o\.slot\s+AS\s+slot/i);
+  assert.match(calls[1].sql, /THEN p\.order_info ELSE o\.information_order END\s+AS\s+information_order/i);
+  assert.match(calls[1].sql, /THEN p\.slot ELSE o\.slot END\s+AS\s+slot/i);
 
   assert.equal(result.data.length, 2);
+  assert.equal(result.data[0].ncc_payment_status, "UNPAID");
+  assert.equal(result.data[1].ncc_payment_status, "PAID");
   assert.equal(result.data[0].information_order, "Isabelle67.Bernard@outlook.com");
   assert.equal(result.data[0].slot, "Slot 2");
   assert.equal(result.data[1].information_order, null);

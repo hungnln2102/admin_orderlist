@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { ShoppingBag, Plus } from "lucide-react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { useRealtimeEvent } from "@/shared/context/RealtimeContext";
@@ -13,6 +13,7 @@ import {
   OrderFilterBar,
   OrderTable,
   ordersApiClient,
+  isPurchaseOrder,
 } from "../features/orders";
 
 const OrderCreateEditModal = lazy(() =>
@@ -112,6 +113,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   const [isViewModalOpen, setIsViewModalOpen] = useState<boolean>(false);
   const [isPayWithCreditModalOpen, setIsPayWithCreditModalOpen] = useState<boolean>(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const orderModalRequest = useRef(0);
 
   // Form states
   const [formData, setFormData] = useState<OrderFormData>(DEFAULT_FORM_DATA);
@@ -146,13 +148,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
 
   const handleRenewOrder = async (order: Order) => {
     try {
-      await ordersApiClient.renewOrder(order.id);
-      const isImport = Boolean(
-        (order.id_order && String(order.id_order).toUpperCase().startsWith("MAVN")) ||
-        (order.customer && String(order.customer).trim().toLowerCase() === "mavryk") ||
-        activeTab === "import"
-      );
-      if (isImport) {
+      await ordersApiClient.renewOrder(order);
+      if (isPurchaseOrder(order)) {
         notify.success(`Đã gia hạn đơn nhập hàng #${order.id_order} thành công (Đã Thanh Toán)!`);
       } else {
         notify.success(`Yêu cầu gia hạn đơn #${order.id_order} thành công!`);
@@ -310,6 +307,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   }, [isCreateModalOpen, isEditModalOpen, isDeleteModalOpen, isViewModalOpen, isPayWithCreditModalOpen]);
 
   const handleOpenCreate = async () => {
+    ++orderModalRequest.current;
     try {
       await ensureOrderCatalog({ refresh: true });
     } catch (error) {
@@ -348,18 +346,35 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
     setIsCreateModalOpen(true);
   };
 
-  const handleOpenView = (order: Order) => {
-    setSelectedOrder(order);
-    setIsViewModalOpen(true);
+  const handleOpenView = async (order: Order) => {
+    const request = ++orderModalRequest.current;
+    try {
+      const detail = isPurchaseOrder(order) ? await ordersApiClient.getOrderById(order) : order;
+      if (request !== orderModalRequest.current) return;
+      setSelectedOrder(detail);
+      setIsViewModalOpen(true);
+    } catch (error) {
+      if (request === orderModalRequest.current) {
+        notify.error(error instanceof Error ? error.message : "Không thể tải chi tiết đơn nhập hàng.");
+      }
+    }
   };
 
-  const handleOpenEdit = async (order: Order) => {
+  const handleOpenEdit = async (row: Order) => {
+    const request = ++orderModalRequest.current;
+    let order: Order;
     try {
-      await ensureOrderCatalog({ refresh: true });
+      [order] = await Promise.all([
+        isPurchaseOrder(row) ? ordersApiClient.getOrderById(row) : row,
+        ensureOrderCatalog({ refresh: true }),
+      ]);
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : "Không thể tải catalog đơn hàng.");
+      if (request === orderModalRequest.current) {
+        notify.error(error instanceof Error ? error.message : "Không thể tải dữ liệu chỉnh sửa đơn hàng.");
+      }
       return;
     }
+    if (request !== orderModalRequest.current) return;
 
     setSelectedOrder(order);
     setIsCustomPriceMode(false);
@@ -374,7 +389,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
     );
 
     const prefixConfig = getOrderPrefixConfig(order.id_order);
-    const prefix = prefixConfig.prefix;
+    const prefix = isPurchaseOrder(row) ? ORDER_PREFIX.MAVN : prefixConfig.prefix;
 
     if (matchedProd) {
       setSelectedProductId(Number(matchedProd.id));
@@ -386,6 +401,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
       setSelectedProductId(null);
       setProductSuppliersCatalog([]);
     }
+    if (request !== orderModalRequest.current) return;
 
     const suppliersPool = allSuppliersCatalog.length > 0 ? allSuppliersCatalog : [];
     const matchedSupplier = suppliersPool.find(
@@ -425,6 +441,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   };
 
   const handleOpenDelete = (order: Order) => {
+    ++orderModalRequest.current;
     setSelectedOrder(order);
     setIsDeleteModalOpen(true);
   };
@@ -505,7 +522,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
     }
     if (!selectedOrder) return;
     try {
-      await ordersApiClient.updateOrder(selectedOrder.id, formData);
+      await ordersApiClient.updateOrder(selectedOrder, formData);
       setIsEditModalOpen(false);
       notify.success("Cập nhật đơn hàng thành công!", "Cập Nhật Đơn Hàng");
       refreshOrders();
@@ -517,7 +534,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   const handleDeleteSubmit = async () => {
     if (!selectedOrder) return;
     try {
-      await ordersApiClient.deleteOrder(selectedOrder.id);
+      await ordersApiClient.deleteOrder(selectedOrder);
       setIsDeleteModalOpen(false);
       notify.success("Đã xử lý xóa đơn hàng!", "Xóa Đơn Hàng");
       refreshOrders();
@@ -553,6 +570,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
       <OrderFilterBar
         activeTab={activeTab}
         onTabChange={(tab) => {
+          ++orderModalRequest.current;
           setActiveTab(tab);
           setPage(1);
         }}
@@ -663,7 +681,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
           <OrderCreateEditModal
             isOpen={isEditModalOpen}
             isEdit={true}
-            isImportTab={activeTab === "import"}
+            isImportTab={selectedOrder ? isPurchaseOrder(selectedOrder) : false}
             onClose={() => setIsEditModalOpen(false)}
             onSubmit={handleEditSubmit}
             formData={formData}

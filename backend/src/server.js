@@ -135,13 +135,7 @@ app.get("/api/health", async (req, res) => {
 });
 
 app.use("/api/auth", require("@/domains/auth/routes"));
-app.use("/api/webhooks", require("@/domains/webhooks/routes"));
-// Backward-compatibility cho các endpoint webhook SePay cấu hình cũ từ V1
-app.post(
-  ["/api/payment/notify", "/webhook"],
-  require("@/domains/webhooks/services/sepayAuth").requireSepayApiKey,
-  require("@/domains/webhooks/controllers/webhookController").handleSePayWebhook
-);
+app.use(require("@/domains/webhooks/routes"));
 // Public API cho OTP Portal đọc cấu hình theme hiện hành & toàn bộ danh mục Themes SSOT
 const { ALL_THEMES_CATALOG } = require("@/domains/system/constants/themeCatalog");
 app.get(["/api/public/theme", "/api/public/themes"], async (req, res) => {
@@ -168,6 +162,7 @@ app.use("/api", requireTrustedMutationOrigin);
 // Domain Routers
 app.use("/api/realtime", require("@/domains/realtime/routes"));
 app.use("/api/orders", require("@/domains/orders/routes"));
+app.use("/api/purchase-orders", require("@/domains/orders/routes").purchaseRouter);
 app.use("/api/products", require("@/domains/products/routes"));
 app.use("/api/suppliers", require("@/domains/suppliers/routes"));
 app.use("/api/invoices", require("@/domains/invoices/routes"));

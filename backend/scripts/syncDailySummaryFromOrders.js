@@ -7,12 +7,13 @@
  */
 
 require("module-alias/register");
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 
 async function syncDailySummaryFromOrders() {
   console.log("🚀 [SyncDailySummary] Bắt đầu đồng bộ số liệu từ đơn hàng vào daily_revenue_summary...");
   const startTime = Date.now();
 
+  const purchase = COLS.PURCHASE_ORDERS;
   const trx = await db.transaction();
   try {
     const upsertSql = `
@@ -41,17 +42,17 @@ async function syncDailySummaryFromOrders() {
           COALESCE(SUM(COALESCE(cost, 0)) FILTER (WHERE status IN ('PAID', 'EXPIRED', 'RENEW_REQUIRED')), 0)::numeric AS sales_cost,
           COALESCE(SUM(COALESCE(refund, price, 0)) FILTER (WHERE status = 'CANCELED'), 0)::numeric AS revenue_reversed
         FROM order_dates
-        WHERE id_order NOT LIKE 'MAVN%'
+        WHERE NOT EXISTS (SELECT 1 FROM ${TABLES.PURCHASE_ORDERS} p WHERE p.${purchase.ORDER_CODE} = order_dates.id_order)
         GROUP BY v_date
       ),
       import_daily AS (
         SELECT
-          v_date,
+          COALESCE(${purchase.ORDER_DATE}, (${purchase.CREATED_AT} AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) AS v_date,
           COUNT(*)::integer AS import_count,
-          COALESCE(SUM(COALESCE(cost, price, 0)), 0)::numeric AS import_cost
-        FROM order_dates
-        WHERE id_order LIKE 'MAVN%'
-        GROUP BY v_date
+          COALESCE(SUM(COALESCE(${purchase.PURCHASE_COST}, ${purchase.PRICE}, 0)), 0)::numeric AS import_cost
+        FROM ${TABLES.PURCHASE_ORDERS}
+        WHERE ${purchase.ORDER_DATE} IS NOT NULL OR ${purchase.CREATED_AT} IS NOT NULL
+        GROUP BY 1
       ),
       all_dates AS (
         SELECT v_date FROM sales_daily

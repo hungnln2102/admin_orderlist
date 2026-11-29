@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
@@ -80,6 +81,7 @@ if (matchedBatch) {
   const allocMap = new Map(savedAllocations.map((a) => [a.orderCode, Number(a.basePrice)]));
   const lockedOrders = await getOrderTable(trx)
     .whereIn(COLS.ORDER_LIST.ID_ORDER, orderCodes)
+    .modify(excludeLegacyPurchases)
     .orderBy(COLS.ORDER_LIST.ID)
     .forUpdate();
   const ordersByCode = new Map(lockedOrders.map((order) => [order.id_order, order]));
@@ -206,6 +208,7 @@ const { CREDIT_PAID_AMOUNT: creditPaid, PRICE: price, GROSS_SELLING_PRICE: gross
 const renewalStatuses = [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"];
 const candidates = await getOrderTable(trx)
   .whereIn(orderColumns.STATUS, PAYABLE_STATUSES)
+  .modify(excludeLegacyPurchases)
   .where((query) => {
     query.whereRaw("?? - COALESCE(??, 0) = ?", [price, creditPaid, transferAmount])
       .orWhereIn(orderColumns.STATUS, renewalStatuses);

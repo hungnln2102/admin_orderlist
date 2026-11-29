@@ -9,6 +9,7 @@ const VP_COLS = COLS.VARIANT_PRICE;
 const SC_COLS = COLS.SUPPLIER_COST;
 const S_COLS = COLS.SUPPLIER;
 const P_COLS = COLS.PRODUCT;
+const { orderTable, orderRecord } = require("@/domains/orders/services/orderStorage");
 const O_COLS = COLS.ORDER_LIST;
 
 const normalizeDescription = (description) =>
@@ -640,12 +641,14 @@ const deleteProduct = async (id) => withTransaction(async (trx) => {
 
   // 1. Kiểm tra toàn bộ đơn hàng liên quan tới sản phẩm (id_product trỏ tới variantId)
   const variantIdStr = String(variantId);
-  const linkedOrders = await trx(TABLES.ORDER_LIST)
-    .where({ [O_COLS.ID_PRODUCT]: variantIdStr })
-    .orWhereRaw("CAST(?? AS TEXT) = ?", [O_COLS.ID_PRODUCT, variantIdStr]);
+  const purchase = COLS.PURCHASE_ORDERS;
+  const [linkedOrders, linkedPurchases] = await Promise.all([
+    orderTable(trx).whereRaw("CAST(?? AS TEXT) = ?", [O_COLS.ID_PRODUCT, variantIdStr]),
+    orderTable(trx, true).where(purchase.PRODUCT_ID, variantIdStr),
+  ]);
 
   // 2. Phân loại đơn hàng Đã Thanh Toán (Active / Paid)
-  const activeOrders = linkedOrders.filter((o) => {
+  const activeOrders = [...linkedOrders, ...linkedPurchases.map((order) => orderRecord(order, true))].filter((o) => {
     const st = String(o[O_COLS.STATUS] || "").trim().toUpperCase();
     const isPaid = st === ORDER_STATUS.PAID || st === "ĐÃ THANH TOÁN";
     const isRenew = st === ORDER_STATUS.RENEW_REQUIRED || st === "CẦN GIA HẠN";
@@ -684,7 +687,7 @@ const deleteProduct = async (id) => withTransaction(async (trx) => {
     await trx(TABLES.SUPPLIER_ORDER_COST_LOG).whereIn("order_list_id", orderIds).del();
 
     // Xóa toàn bộ các đơn hàng liên quan
-    deletedOrdersCount = await trx(TABLES.ORDER_LIST).whereIn(O_COLS.ID, orderIds).del();
+    deletedOrdersCount = await orderTable(trx).whereIn(O_COLS.ID, orderIds).del();
   }
 
   // 4. Xóa các bảng liên quan đến variant

@@ -1,9 +1,11 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const crypto = require("crypto");
 const { db, withTransaction } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
 const { getPackageProducts, deletePackageProduct } = require("./packageProductService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
+const { orderTable } = require("@/domains/orders/services/orderStorage");
 const { findAdobeStatusProvider, findDirectAdobeSource } = require("@/domains/system/services/adobeOrderSourceService");
 
 function matchesPackageTag(pack, targetTag) {
@@ -30,7 +32,9 @@ const listActivationKeys = async ({
   const K = COLS.ACTIVATION_KEYS;
   const O = COLS.ORDER_LIST;
   const keyScope = () => db({ ak: TABLES.ACTIVATION_KEYS })
-    .leftJoin({ o: TABLES.ORDER_LIST }, `o.${O.ID_ORDER}`, `ak.${K.ID_ORDER}`);
+    .leftJoin({ o: TABLES.ORDER_LIST }, `o.${O.ID_ORDER}`, `ak.${K.ID_ORDER}`)
+    .where((scope) => scope.whereNull(`ak.${K.ID_ORDER}`)
+      .orWhere((orders) => orders.modify(excludeLegacyPurchases, `ak.${K.ID_ORDER}`)));
   const effectiveStatus = db.raw("CASE WHEN ?? = ? AND ?? <> ? THEN ? ELSE ?? END", [
     `o.${O.STATUS}`, ORDER_STATUS.EXPIRED, `ak.${K.STATUS}`, "REVOKED", "EXPIRED", `ak.${K.STATUS}`,
   ]);
@@ -151,7 +155,7 @@ const eligibleOrderQuery = (connection) => {
   const K = COLS.ACTIVATION_KEYS;
   return connection({ o: TABLES.ORDER_LIST })
     .whereNotIn(`o.${O.STATUS}`, [ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED])
-    .whereRaw("UPPER(BTRIM(??)) NOT LIKE ?", [`o.${O.ID_ORDER}`, "MAVN%"])
+    .modify(excludeLegacyPurchases, `o.${O.ID_ORDER}`)
     .whereRaw("COALESCE(BTRIM(??), '') = ''", [`o.${O.INFORMATION_ORDER}`])
     .whereNotExists(connection({ ak: TABLES.ACTIVATION_KEYS })
       .select(`ak.${K.ID}`)
@@ -225,7 +229,7 @@ const createActivationKeys = async (payload, user = null) => {
     }
     if (!key) throw new Error("Không thể tạo mã kích hoạt.");
 
-    await trx(TABLES.ORDER_LIST).where(O.ID, order[O.ID]).update({
+    await orderTable(trx).where(O.ID, order[O.ID]).update({
       [O.INFORMATION_ORDER]: key[K.KEY_CODE],
       [O.UPDATED_AT]: trx.fn.now(),
     });
@@ -325,7 +329,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       "activation_key_package_allocation", String(candidate[keyCols.PRODUCT_NAME_ID]),
     ]);
     const order = orderCode
-      ? await trx(TABLES.ORDER_LIST).where(O.ID_ORDER, orderCode).forUpdate().first()
+      ? await orderTable(trx).where(O.ID_ORDER, orderCode).forUpdate().first()
       : null;
     const key = await trx(TABLES.ACTIVATION_KEYS)
       .where(keyCols.ID, candidate[keyCols.ID]).forUpdate().first();
@@ -378,7 +382,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
 
     const updateOrderAccount = async (assignedAccount) => {
       if (!order || order[O.SLOT] === assignedAccount) return;
-      await trx(TABLES.ORDER_LIST).where(O.ID, order[O.ID]).update({
+      await orderTable(trx).where(O.ID, order[O.ID]).update({
         [O.SLOT]: assignedAccount,
         [O.UPDATED_AT]: trx.fn.now(),
       });

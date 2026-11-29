@@ -687,15 +687,15 @@ const syncOrderDateByEmail = async (email) => {
   }
   const cleanEmail = String(email).trim().toLowerCase();
 
-  const order = await db(TABLES.ORDER_LIST)
-    .where("id_order", "like", "MAVN%")
+  const purchase = COLS.PURCHASE_ORDERS;
+  const order = await db(TABLES.PURCHASE_ORDERS)
     .where((builder) => {
       builder
-        .whereRaw("LOWER(information_order) LIKE ?", [`%${cleanEmail}%`])
-        .orWhereRaw("LOWER(customer) LIKE ?", [`%${cleanEmail}%`]);
+        .whereRaw("LOWER(??) LIKE ?", [purchase.ORDER_INFO, `%${cleanEmail}%`])
+        .orWhereRaw("LOWER(??) LIKE ?", [purchase.CUSTOMER, `%${cleanEmail}%`]);
     })
-    .orderBy("order_date", "desc")
-    .orderBy("expired_at", "desc")
+    .orderBy(purchase.ORDER_DATE, "desc")
+    .orderBy(purchase.EXPIRED_AT, "desc")
     .first();
 
   if (!order) {
@@ -705,24 +705,17 @@ const syncOrderDateByEmail = async (email) => {
     };
   }
 
-  let expiredAtStr = "";
-  if (order.expired_at) {
-    if (typeof order.expired_at === "string") {
-      expiredAtStr = order.expired_at.slice(0, 10);
-    } else if (order.expired_at instanceof Date) {
-      const vn = new Date(order.expired_at.getTime() + 7 * 3600 * 1000);
-      expiredAtStr = vn.toISOString().slice(0, 10);
-    }
-  }
+  const expiredAt = order[purchase.EXPIRED_AT];
+  const expiredAtStr = expiredAt ? getVietnamDateString(expiredAt) : "";
 
   return {
     found: true,
     expiredAt: expiredAtStr,
-    orderCode: order.id_order,
-    orderDate: order.order_date,
-    days: order.days,
-    cost: Number(order.cost || 0),
-    message: `Đã tìm thấy đơn nhập #${order.id_order} (Hạn: ${expiredAtStr})`,
+    orderCode: order[purchase.ORDER_CODE],
+    orderDate: order[purchase.ORDER_DATE],
+    days: order[purchase.DAYS],
+    cost: Number(order[purchase.PURCHASE_COST] || 0),
+    message: `Đã tìm thấy đơn nhập #${order[purchase.ORDER_CODE]} (Hạn: ${expiredAtStr})`,
   };
 };
 

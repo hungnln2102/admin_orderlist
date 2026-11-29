@@ -1,24 +1,25 @@
-const { TABLES, withTransaction } = require("@/db");
+const { TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS } = require("@/events");
 const { getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
 const { ORDER_STATUS, getOrderStatusLabel } = require("@/constants/orderStatus");
+const { SUPPLIER_PAYMENT_STATUS } = require("@/constants/supplierStatus");
 const { calculateNewExpiry } = require("./orderPaymentService");
 const { isMavrykSupplier } = require("@/domains/suppliers/utils/supplierCheck");
 const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
-const { emitOrderEvent, isCustomerMavryk } = require("./orderMutationEvents");
+const { emitOrderEvent } = require("./orderMutationEvents");
 const { syncExistingImportOrderToWarehouseInTrx } = require("./orderWarehouseSyncService");
+const { orderTable, orderRecord, orderWriteFields, supplierLogOrderColumn } = require("./orderStorage");
 
-async function renewOrder(id, payload = {}) {
+async function renewOrder(id, payload = {}, purchase = false) {
   return await withTransaction(async (trx) => {
-    const existingOrder = await trx(TABLES.ORDER_LIST).where({ id: Number(id) }).forUpdate().first();
+    const existingOrder = orderRecord(
+      await orderTable(trx, purchase).where({ id: Number(id) }).forUpdate().first(), purchase
+    );
     if (!existingOrder) {
       throw new Error("Không tìm thấy đơn hàng cần gia hạn.");
     }
 
-    const isMavn = Boolean(
-      (existingOrder.id_order && String(existingOrder.id_order).toUpperCase().startsWith("MAVN")) ||
-      (existingOrder.customer && isCustomerMavryk(existingOrder.customer))
-    );
+    const isMavn = purchase;
 
     const formatMoney = (v) => new Intl.NumberFormat("vi-VN").format(v) + " ₫";
 
@@ -39,30 +40,33 @@ async function renewOrder(id, payload = {}) {
 
       if (payload.cost !== undefined) updateFields.cost = renewCost;
       if (payload.note !== undefined) updateFields.note = payload.note;
+      if (purchase) updateFields.updated_at = trx.fn.now();
       if (payload.supply_id !== undefined) {
         updateFields.supply_id = payload.supply_id ? Number(payload.supply_id) : existingOrder.supply_id;
       }
 
-      const [updatedOrder] = await trx(TABLES.ORDER_LIST)
+      const [row] = await orderTable(trx, purchase)
         .where({ id: Number(id) })
-        .update(updateFields)
+        .update(orderWriteFields(updateFields, purchase))
         .returning("*");
+      const updatedOrder = orderRecord(row, purchase);
 
       // B. Quản lý công nợ NCC: Đối với Mavryk (chủ shop) thì KHÔNG TẠO LOG trong NCC
       const supplyId = updatedOrder.supply_id ? Number(updatedOrder.supply_id) : null;
-      const isSupplierMavryk = await isMavrykSupplier(trx, updatedOrder);
+      const isSupplierMavryk = await isMavrykSupplier(trx, purchase ? supplyId : updatedOrder);
 
       if (!isSupplierMavryk && supplyId && renewCost > 0) {
         await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
-          order_list_id: updatedOrder.id,
+          [supplierLogOrderColumn(purchase)]: updatedOrder.id,
           supply_id: supplyId,
           id_order: updatedOrder.id_order,
           import_cost: renewCost,
-          ncc_payment_status: "Chưa Thanh Toán",
+          [COLS.SUPPLIER_ORDER_COST_LOG.NCC_PAYMENT_STATUS]: SUPPLIER_PAYMENT_STATUS.UNPAID,
           logged_at: trx.fn.now(),
         });
 
         await emitOrderEvent(trx, EVENTS.SUPPLIER_COST_ADDED, {
+          orderKind: updatedOrder.order_kind,
           cost: renewCost,
           supplier_id: supplyId,
           order_id: updatedOrder.id,
@@ -73,6 +77,7 @@ async function renewOrder(id, payload = {}) {
 
       // C. Phát event cập nhật và gia hạn
       await emitOrderEvent(trx, EVENTS.ORDER_PAID, {
+        orderKind: updatedOrder.order_kind,
         orderId: updatedOrder.id,
         id_order: updatedOrder.id_order,
         customer: updatedOrder.customer,
@@ -86,6 +91,7 @@ async function renewOrder(id, payload = {}) {
       });
 
       await emitOrderEvent(trx, EVENTS.ORDER_RENEWED, {
+        orderKind: updatedOrder.order_kind,
         orderId: updatedOrder.id,
         id_order: updatedOrder.id_order,
         customer: updatedOrder.customer,
@@ -97,6 +103,7 @@ async function renewOrder(id, payload = {}) {
       });
 
       await emitOrderEvent(trx, EVENTS.ORDER_UPDATED, {
+        orderKind: updatedOrder.order_kind,
         orderId: updatedOrder.id,
         id_order: updatedOrder.id_order,
         customer: updatedOrder.customer,
@@ -117,6 +124,7 @@ async function renewOrder(id, payload = {}) {
       });
       if (warehouseSync) {
         await emitOrderEvent(trx, EVENTS.WAREHOUSE_STOCK_UPDATED, {
+          orderKind: updatedOrder.order_kind,
           id: warehouseSync.slotId,
           orderId: updatedOrder.id,
           orderCode: updatedOrder.id_order,
@@ -179,7 +187,7 @@ async function renewOrder(id, payload = {}) {
     if (payload.note !== undefined) updateFields.note = payload.note;
     if (payload.supply_id !== undefined) updateFields.supply_id = payload.supply_id ? Number(payload.supply_id) : null;
 
-    const [updatedOrder] = await trx(TABLES.ORDER_LIST)
+    const [updatedOrder] = await orderTable(trx)
       .where({ id: Number(id) })
       .update(updateFields)
       .returning("*");

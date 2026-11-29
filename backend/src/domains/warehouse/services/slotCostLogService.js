@@ -1,7 +1,7 @@
 /**
  * Read-only queries for daily vacant-slot cost ledger.
  */
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 
 const toNumber = (val) => {
   const n = Number(val);
@@ -20,6 +20,8 @@ async function listSlotDailyLogs({
   const limitNum = Math.max(1, Math.min(200, Number(limit) || 50));
   const offset = (pageNum - 1) * limitNum;
 
+  const column = COLS.PACKAGE_SLOT_DAILY_LOGS;
+  const purchaseOrderId = `log.${column.PURCHASE_ORDER_ID}`;
   const query = db(TABLES.PACKAGE_SLOT_DAILY_LOGS + " as log")
     .join(TABLES.PACKAGE_PRODUCT + " as pp", "log.package_product_id", "pp.id")
     .select(
@@ -27,7 +29,8 @@ async function listSlotDailyLogs({
       "log.log_date",
       "log.package_product_id",
       "pp.package_name",
-      "log.import_order_id",
+      { [column.IMPORT_ORDER_ID]: purchaseOrderId },
+      purchaseOrderId,
       "log.import_order_code",
       "log.account_username",
       "log.total_slots",
@@ -42,7 +45,7 @@ async function listSlotDailyLogs({
     );
 
   if (packageId) query.where("log.package_product_id", Number(packageId));
-  if (importOrderId) query.where("log.import_order_id", Number(importOrderId));
+  if (importOrderId) query.where(purchaseOrderId, importOrderId);
   if (date) query.where("log.log_date", date);
   if (fromDate) query.where("log.log_date", ">=", fromDate);
   if (toDate) query.where("log.log_date", "<=", toDate);

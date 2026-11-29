@@ -15,6 +15,7 @@ const { getDefaultShopBank } = require("@/domains/orders/services/orderService")
 const S_COLS = COLS.SUPPLIER;
 const LOG_COLS = COLS.SUPPLIER_ORDER_COST_LOG;
 const O_COLS = COLS.ORDER_LIST;
+const P_COLS = COLS.PURCHASE_ORDERS;
 const remainingDebtSql = supplierOrderRemainingSql("l");
 const paidCostSql = `CASE
   WHEN l.${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.PAID}' THEN l.${LOG_COLS.IMPORT_COST}
@@ -196,6 +197,7 @@ const getSupplierCostLogs = async ({
     SELECT
       l.${LOG_COLS.ID},
       l.${LOG_COLS.ORDER_LIST_ID},
+      l.${LOG_COLS.PURCHASE_ORDER_ID},
       l.${LOG_COLS.SUPPLY_ID},
       l.${LOG_COLS.ID_ORDER},
       COALESCE(l.${LOG_COLS.IMPORT_COST}, 0) AS import_cost,
@@ -207,11 +209,13 @@ const getSupplierCostLogs = async ({
       COALESCE(l.${LOG_COLS.NCC_PAYMENT_STATUS}, '${SUPPLIER_PAYMENT_STATUS.UNPAID}') AS ncc_payment_status,
       l.${LOG_COLS.LOGGED_AT},
       s.${S_COLS.SUPPLIER_NAME},
-      o.${O_COLS.INFORMATION_ORDER} AS information_order,
-      o.${O_COLS.SLOT} AS slot
+      CASE WHEN l.${LOG_COLS.PURCHASE_ORDER_ID} IS NOT NULL THEN p.${P_COLS.ORDER_INFO} ELSE o.${O_COLS.INFORMATION_ORDER} END AS information_order,
+      CASE WHEN l.${LOG_COLS.PURCHASE_ORDER_ID} IS NOT NULL THEN p.${P_COLS.SLOT} ELSE o.${O_COLS.SLOT} END AS slot
     FROM ${TABLES.SUPPLIER_ORDER_COST_LOG} l
     JOIN ${TABLES.SUPPLIER} s ON s.${S_COLS.ID} = l.${LOG_COLS.SUPPLY_ID}
     LEFT JOIN ${TABLES.ORDER_LIST} o ON o.${O_COLS.ID} = l.${LOG_COLS.ORDER_LIST_ID}
+      AND l.${LOG_COLS.PURCHASE_ORDER_ID} IS NULL
+    LEFT JOIN ${TABLES.PURCHASE_ORDERS} p ON p.${P_COLS.ID} = l.${LOG_COLS.PURCHASE_ORDER_ID}
     ${whereClause}
     ORDER BY l.${LOG_COLS.LOGGED_AT} DESC, l.${LOG_COLS.ID} DESC
     LIMIT ? OFFSET ?
@@ -222,6 +226,7 @@ const getSupplierCostLogs = async ({
   const logs = (dataRes.rows || []).map((r) => ({
     id: r[LOG_COLS.ID],
     order_list_id: r[LOG_COLS.ORDER_LIST_ID],
+    purchase_order_id: r[LOG_COLS.PURCHASE_ORDER_ID],
     supply_id: r[LOG_COLS.SUPPLY_ID],
     id_order: r[LOG_COLS.ID_ORDER],
     supplier_name: r[S_COLS.SUPPLIER_NAME] || "N/A",
@@ -271,7 +276,7 @@ const getSupplierDetailById = async (id) => {
       COUNT(${LOG_COLS.ID}) AS total_orders,
       COUNT(CASE WHEN ${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.PAID}' THEN 1 END) AS paid_orders,
       COUNT(CASE WHEN ${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.UNPAID}' THEN 1 END) AS unpaid_orders,
-      COUNT(CASE WHEN ${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.CANCELED}' OR ${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.CANCEL}' THEN 1 END) AS canceled_orders,
+      COUNT(CASE WHEN ${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.CANCELED}' THEN 1 END) AS canceled_orders,
       COALESCE(SUM(${paidCostSql}), 0) AS total_paid,
       COALESCE(SUM(CASE WHEN ${LOG_COLS.NCC_PAYMENT_STATUS} = '${SUPPLIER_PAYMENT_STATUS.UNPAID}' THEN ${remainingDebtSql} ELSE 0 END), 0) AS remaining_debt
     FROM ${TABLES.SUPPLIER_ORDER_COST_LOG} l

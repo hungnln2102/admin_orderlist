@@ -52,6 +52,8 @@ describe("Slot Suffix Immutability & Unrounded Pricing Tests", () => {
     const mockDb = (table) => {
       const builder = {
         _excluded: null,
+        modify: (scope) => scope(builder),
+        whereNotExists: () => builder,
         select: () => builder,
         where: () => builder,
         whereIn: () => builder,

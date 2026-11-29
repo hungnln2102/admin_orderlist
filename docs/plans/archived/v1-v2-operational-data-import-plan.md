@@ -1,5 +1,7 @@
 V1 to V2 operational import
 
+> Hồ sơ lịch sử. Đợt chuyển dữ liệu đã kết thúc và công cụ nhập đã được gỡ khỏi dự án. Xem [hướng dẫn database](../../../database/README.md) để khởi tạo hoặc khôi phục hệ thống hiện tại.
+
 Keep V2 schema. Import only orders, suppliers, products, variants, warehouse data, package data, and direct relations.
 
 Excluded: billing, finance, dashboard, credit, refund, wallet, and user data.
@@ -16,10 +18,6 @@ When merging into a non-empty V2 target, match existing warehouse accounts by
 trimmed, lowercase account username before inserting a new account. During the
 isolated sandbox import, V1 IDs are retained to preserve the original V1
 relations consistently.
-
-Run dry-run: node scripts/importV1OperationalDataToV2Sandbox.js
-
-Run sandbox reset and import: node scripts/importV1OperationalDataToV2Sandbox.js --reset-target --apply
 
 ## Kết luận import dữ liệu V1 vào V2
 
@@ -106,17 +104,9 @@ $env:V2_IMPORT_DATABASE_URL = '<URL database mydtbmav_v2_import>'
 
 Tuyệt đối không restore dump V1 đè lên database V2, vì như vậy schema V1 sẽ thay thế schema V2.
 
-### 3. Chạy importer theo hai chế độ
+### 3. Chế độ chạy của importer trước đây
 
-Importer có sẵn tại `v2/backend/scripts/importV1OperationalDataToV2Sandbox.js` và có hai chế độ:
-
-```powershell
-# Dry-run: chỉ đọc V1, kiểm tra mapping và tạo báo cáo; không ghi V2.
-node scripts/importV1OperationalDataToV2Sandbox.js
-
-# Apply: reset riêng sandbox rồi import trong transaction.
-node scripts/importV1OperationalDataToV2Sandbox.js --reset-target --apply
-```
+Importer cũ hỗ trợ xem trước mapping và áp dụng chuyển đổi trong transaction vào sandbox.
 
 Nếu không đặt `V1_DATABASE_URL` và `V2_IMPORT_DATABASE_URL`, script chỉ tự suy ra URL khi `DATABASE_URL` là host local; mặc định nguồn là `mydtbmav_v1_restore` và đích là `mydtbmav_v2_import`.
 

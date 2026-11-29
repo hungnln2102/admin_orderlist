@@ -1,4 +1,5 @@
-const { TABLES } = require("@/db");
+const { TABLES, COLS } = require("@/db");
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 
 /**
  * Kiểm tra xem một NCC hoặc đơn hàng có Nhà Cung Cấp (NCC) là Mavryk (Chủ shop) hay không.
@@ -30,10 +31,17 @@ async function isMavrykSupplier(trxOrDb, orderOrSupplyId) {
     const idOrder = orderOrSupplyId.id_order;
     if (orderId || idOrder) {
       try {
-        const query = trxOrDb(TABLES.ORDER_LIST);
-        if (orderId) query.where({ id: orderId });
-        else query.where({ id_order: idOrder });
-        const found = await query.select("supply_id").first();
+        const purchase = COLS.PURCHASE_ORDERS;
+        const sales = COLS.ORDER_LIST;
+        const orderKind = orderOrSupplyId.orderKind || orderOrSupplyId.order_kind;
+        const purchaseOrder = orderKind === "purchase" || (!orderKind && idOrder)
+          ? await trxOrDb(TABLES.PURCHASE_ORDERS)
+          .where(idOrder ? { [purchase.ORDER_CODE]: idOrder } : { [purchase.ID]: orderId })
+          .select({ supply_id: purchase.SUPPLIER_ID }).first() : null;
+        const found = orderKind === "purchase" || purchaseOrder ? purchaseOrder : await trxOrDb(TABLES.ORDER_LIST)
+          .modify(excludeLegacyPurchases)
+          .where(idOrder ? { [sales.ID_ORDER]: idOrder } : { [sales.ID]: orderId })
+          .select(sales.SUPPLY_ID).first();
         if (found && found.supply_id != null) {
           return await isMavrykSupplier(trxOrDb, Number(found.supply_id));
         }

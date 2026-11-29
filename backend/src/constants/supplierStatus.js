@@ -4,10 +4,9 @@
  */
 
 const SUPPLIER_PAYMENT_STATUS = {
-  UNPAID: 'Chưa Thanh Toán',
-  PAID: 'Đã Thanh Toán',
-  CANCELED: 'Đã Hủy',
-  CANCEL: 'Hủy' // Một số bản ghi cũ có thể dùng chữ 'Hủy' thay vì 'Đã Hủy'
+  UNPAID: 'UNPAID',
+  PAID: 'PAID',
+  CANCELED: 'CANCELED',
 };
 
 module.exports = {

@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 /**
  * batchPaymentService.js
  * Quản lý các phiên gộp đơn thanh toán (Batch Payment Requests) kèm Slot Suffix.
@@ -70,6 +71,7 @@ async function createBatchPaymentRequest({
     // 1. Kiểm tra danh sách đơn hàng
     const orders = await trx(TABLES.ORDER_LIST)
       .whereIn("id_order", codes)
+      .modify(excludeLegacyPurchases)
       .forUpdate();
 
     if (orders.length !== codes.length) {
@@ -390,6 +392,7 @@ async function getBatchPaymentDetail(batchIdOrCode) {
 
   const rawOrders = await db(TABLES.ORDER_LIST)
     .whereIn("id_order", orderCodes)
+      .modify(excludeLegacyPurchases)
     .orderBy("id", "asc");
 
   const enrichedOrders = await resolveOrdersWithCatalogPrices(db, rawOrders);
@@ -510,6 +513,7 @@ async function fulfillRemainingBatchOrders(batchIdOrCode) {
 
     const subOrders = await trx(TABLES.ORDER_LIST)
       .whereIn("id_order", orderCodes)
+      .modify(excludeLegacyPurchases)
       .forUpdate();
 
     // Lọc ra các đơn CHƯA hoàn tất (status !== PAID)

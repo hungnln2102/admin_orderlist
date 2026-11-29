@@ -1,10 +1,11 @@
-const { TABLES } = require("@/db");
+const { COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const systemConfigService = require("@/domains/system/services/systemConfigService");
 const { syncRenewRequiredOrdersPricing } = require("@/domains/products/services/catalogPricingService");
 const { withAdvisoryLock } = require("../withAdvisoryLock");
 
-const TARGET_TABLE = TABLES.ORDER_LIST;
+const { orderTable } = require("@/domains/orders/services/orderStorage");
+const { todaySql } = require("../orderExpiry");
 
 /**
  * Task cập nhật trạng thái đơn hàng dựa theo ngày hết hạn (expired_at)
@@ -19,30 +20,21 @@ async function updateOrderStatusTask(trigger = "cron") {
     console.log(`[CRON 0H] Bắt đầu cập nhật trạng thái đơn hàng (Trigger: ${trigger}, warnDays: ${warnDays})...`);
 
     try {
-      const todaySql = "(NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date";
+      let expiredCount = 0;
+      let renewalCount = 0;
+      for (const purchase of [false, true]) {
+        const column = purchase ? COLS.PURCHASE_ORDERS : COLS.ORDER_LIST;
+        expiredCount += await orderTable(trx, purchase)
+          .whereRaw(`(??::date - ${todaySql}) < 0`, [column.EXPIRED_AT])
+          .whereIn(column.STATUS, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED, "Đã Thanh Toán", "Cần Gia Hạn"])
+          .update({ [column.STATUS]: ORDER_STATUS.EXPIRED });
 
-      // 1. Chuyển đơn đã hết hạn (< 0 ngày) sang EXPIRED (BẮT BUỘC GIỮ NGUYÊN GIÁ)
-      const expiredResult = await trx.raw(`
-        UPDATE ${TARGET_TABLE}
-        SET status = ?
-        WHERE (expired_at::date - ${todaySql}) < 0
-          AND status IN (?, ?, ?, ?)
-        RETURNING id, id_order, customer, expired_at;
-      `, [ORDER_STATUS.EXPIRED, ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED, 'Đã Thanh Toán', 'Cần Gia Hạn']);
-
-      const expiredCount = expiredResult.rowCount || expiredResult.rows?.length || 0;
-      console.log(`[CRON 0H] Đã cập nhật ${expiredCount} đơn hết hạn (< 0 ngày) sang '${ORDER_STATUS.EXPIRED}' (Giữ nguyên giá lịch sử).`);
-
-      // 2. Chuyển đơn sắp hết hạn (0 đến warnDays ngày) sang RENEW_REQUIRED
-      const renewalResult = await trx.raw(`
-        UPDATE ${TARGET_TABLE}
-        SET status = ?
-        WHERE (expired_at::date - ${todaySql}) BETWEEN 0 AND ?
-          AND status IN (?, ?)
-        RETURNING id, id_order, id_product, information_order, customer, expired_at, price, gross_selling_price;
-      `, [ORDER_STATUS.RENEW_REQUIRED, warnDays, ORDER_STATUS.PAID, 'Đã Thanh Toán']);
-
-      const renewalCount = renewalResult.rowCount || renewalResult.rows?.length || 0;
+        renewalCount += await orderTable(trx, purchase)
+          .whereRaw(`(??::date - ${todaySql}) BETWEEN 0 AND ?`, [column.EXPIRED_AT, warnDays])
+          .whereIn(column.STATUS, [ORDER_STATUS.PAID, "Đã Thanh Toán"])
+          .update({ [column.STATUS]: ORDER_STATUS.RENEW_REQUIRED });
+      }
+      console.log(`[CRON 0H] Expiration transition completed for ${expiredCount} orders.`);
       console.log(`[CRON 0H] Renewal transition completed for ${renewalCount} orders.`);
 
       const pricingSync = await syncRenewRequiredOrdersPricing(trx);

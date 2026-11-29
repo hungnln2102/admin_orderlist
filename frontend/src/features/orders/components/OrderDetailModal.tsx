@@ -4,13 +4,14 @@ import {
   Order,
   CatalogProduct,
   calculateRemainingDays,
-  calculateRemainingValue,
+  calculateImportRemainingValue,
   formatDateDisplay,
   getDisplayProductName,
+  isPurchaseOrder,
 } from "../types";
 import { renderStatusBadge } from "./StatusBadge";
 import { ORDER_STATUS } from "../constants/orderStatus";
-import { getOrderPrefixConfig } from "../constants/orderPrefix";
+import { getOrderPrefixConfig, ORDER_PREFIX } from "../constants/orderPrefix";
 
 interface OrderDetailModalProps {
   isOpen: boolean;
@@ -29,10 +30,10 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
   if (!isOpen || !order) return null;
 
-  const prefixConfig = getOrderPrefixConfig(order.id_order);
+  const isPurchase = isPurchaseOrder(order);
+  const prefixConfig = getOrderPrefixConfig(isPurchase ? ORDER_PREFIX.MAVN : order.id_order);
   const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name);
   const remainingDays = calculateRemainingDays(order);
-  const remainingValue = calculateRemainingValue(order);
 
   const isPaid = order.status === ORDER_STATUS.PAID;
   const isCanceled = order.status === ORDER_STATUS.CANCELED;
@@ -207,7 +208,18 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
             {/* ─ Right Column: VietQR Payment Code & Status Panel ─ */}
             <div className="md:col-span-5 h-full flex flex-col">
-              {isPaid ? (
+              {isPurchase ? (
+                <div className="rounded-xl border border-slate-800/60 bg-slate-900/40 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
+                    <span>Giá nhập</span>
+                    <span className="font-bold font-mono text-purple-300">{fmt(Number(order.cost || 0))} ₫</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
+                    <span>Giá trị còn lại</span>
+                    <span className="font-bold font-mono text-cyan-300">{fmt(calculateImportRemainingValue(order))} ₫</span>
+                  </div>
+                </div>
+              ) : isPaid ? (
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4 text-center space-y-2 h-full flex flex-col items-center justify-center">
                   <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
                     <Check className="w-6 h-6" />

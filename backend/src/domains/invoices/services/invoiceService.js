@@ -1,3 +1,4 @@
+const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 /**
  * invoiceService.js (V2)
  * Quản lý Biên lai thanh toán (Admin UI):
@@ -19,6 +20,9 @@ const receiptAllocationService = require("./receiptAllocationService");
 const getReceiptTable = () => db(TABLES.PAYMENT_RECEIPT);
 const allocations = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
 const costLog = COLS.SUPPLIER_ORDER_COST_LOG;
+const sales = COLS.ORDER_LIST;
+const purchases = COLS.PURCHASE_ORDERS;
+const allocationTable = TABLES.PAYMENT_RECEIPT_ALLOCATIONS;
 
 function joinSupplierOrder(query, allocationTable) {
   return query.leftJoin(`${TABLES.SUPPLIER_ORDER_COST_LOG} as supplier_order`, function () {
@@ -101,7 +105,23 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
   let query = joinSupplierOrder(getReceiptTable()
     .leftJoin(TABLES.PAYMENT_RECEIPT_ALLOCATIONS, `${TABLES.PAYMENT_RECEIPT}.id`, `${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.receipt_id`),
     TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
-    .leftJoin(TABLES.ORDER_LIST, `${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.target_code`, `${TABLES.ORDER_LIST}.id_order`)
+    .leftJoin({ purchase: TABLES.PURCHASE_ORDERS }, function () {
+      this.on(function () {
+        this.on(`purchase.${purchases.ORDER_CODE}`, `${allocationTable}.${allocations.TARGET_CODE}`)
+          .andOnVal(`${allocationTable}.${allocations.ALLOCATION_TYPE}`, ALLOCATION_TYPE.ORDER);
+      }).orOn(`purchase.${purchases.ID}`, `supplier_order.${costLog.PURCHASE_ORDER_ID}`);
+    })
+    .leftJoin({ sale: TABLES.ORDER_LIST }, function () {
+      this.onNull(`purchase.${purchases.ID}`).andOn(function () {
+        this.on(function () {
+          this.on(`sale.${sales.ID_ORDER}`, `${allocationTable}.${allocations.TARGET_CODE}`)
+            .andOnVal(`${allocationTable}.${allocations.ALLOCATION_TYPE}`, ALLOCATION_TYPE.ORDER);
+        }).orOn(function () {
+          this.on(`sale.${sales.ID}`, `supplier_order.${costLog.ORDER_LIST_ID}`)
+            .andOnNull(`supplier_order.${costLog.PURCHASE_ORDER_ID}`);
+        });
+      });
+    })
     .select(
       `${TABLES.PAYMENT_RECEIPT}.id`,
       `${TABLES.PAYMENT_RECEIPT}.payment_date`,
@@ -120,8 +140,8 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
       ]),
       db.raw(`MAX(${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.allocation_type) as allocation_type`),
       db.raw(`MAX(${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.note) as alloc_note`),
-      db.raw(`MAX(${TABLES.ORDER_LIST}.customer) as order_customer`),
-      db.raw(`MAX(${TABLES.ORDER_LIST}.status) as order_status`)
+      db.raw("MAX(COALESCE(??, ??)) as order_customer", [`purchase.${purchases.CUSTOMER}`, `sale.${sales.CUSTOMER}`]),
+      db.raw("MAX(COALESCE(??, ??)) as order_status", [`purchase.${purchases.STATUS}`, `sale.${sales.STATUS}`])
     )
     .groupBy(`${TABLES.PAYMENT_RECEIPT}.id`);
 
@@ -158,7 +178,8 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.reference_code`, s)
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.sepay_transaction_id`, s)
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.note`, s)
-       .orWhereILike(`${TABLES.ORDER_LIST}.customer`, s);
+       .orWhereILike(`purchase.${purchases.CUSTOMER}`, s)
+       .orWhereILike(`sale.${sales.CUSTOMER}`, s);
     });
   }
 
@@ -255,6 +276,7 @@ async function getMatchableOrders({ q = "", limit = 50 } = {}) {
     )
     .whereIn("status", [ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED, ORDER_STATUS.PROCESSING])
     .whereNotNull("id_order")
+    .modify(excludeLegacyPurchases)
     .whereRaw("TRIM(id_order) != ''");
 
   if (q && q.trim()) {
@@ -335,6 +357,7 @@ async function createInvoice(payload) {
     if (cleanOrderCode) {
       order = await trx(TABLES.ORDER_LIST)
         .where({ id_order: cleanOrderCode })
+        .modify(excludeLegacyPurchases)
         .forUpdate()
         .first();
 
@@ -471,6 +494,7 @@ async function completeBatchPayment({ orderCodes = [], financialAccountId, gatew
   return withTransaction(async (trx) => {
     const orders = await trx(TABLES.ORDER_LIST)
       .whereIn("id_order", codes)
+      .modify(excludeLegacyPurchases)
       .forUpdate();
 
     if (orders.length !== codes.length) {

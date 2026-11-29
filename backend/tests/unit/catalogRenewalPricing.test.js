@@ -113,18 +113,32 @@ describe("Catalog Renewal Pricing & Inactive Notification Suite", () => {
         { id: 2, id_order: "MAVL02", id_product: 10, price: 200004, gross_selling_price: 200000, status: ORDER_STATUS.PAID },
         // Đơn EXPIRED: Giá lịch sử 200k -> BẮT BUỘC KHÔNG THAY ĐỔI
         { id: 3, id_order: "MAVL03", id_product: 10, price: 200004, gross_selling_price: 200000, status: ORDER_STATUS.EXPIRED },
+        { id: 4, id_order: " mavn04 ", id_product: 10, price: 200004, gross_selling_price: 200000, status: ORDER_STATUS.RENEW_REQUIRED },
       ];
 
       const mockDb = (table) => {
         const builder = {
           _statusFilter: [],
+          whereNotExists: (build) => {
+            const subquery = {
+              select: () => subquery,
+              from: (tableName) => { assert.match(tableName, /purchase_orders$/); return subquery; },
+              whereColumn: (purchaseCode, legacyCode) => {
+                assert.equal(purchaseCode, "order_code");
+                assert.match(legacyCode, /order_list\.id_order$/);
+                return subquery;
+              },
+            };
+            build.call(subquery);
+            return builder;
+          },
           whereIn: (col, val) => {
             builder._statusFilter = val;
             return builder;
           },
           andWhere: (fn) => builder,
           select: async () => {
-            return ordersInDb.filter((o) => builder._statusFilter.includes(o.status));
+            return ordersInDb.filter((o) => builder._statusFilter.includes(o.status) && !o.id_order.trim().toUpperCase().startsWith("MAVN"));
           },
           where: (crit) => ({
             first: async () => ({ id: 10, display_name: "Catalog Prod", base_price: 150000, is_active: true }),

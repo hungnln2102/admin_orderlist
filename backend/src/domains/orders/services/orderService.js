@@ -13,7 +13,10 @@ const { assertSupplierCostLogsUnallocated } = require("@/domains/suppliers/servi
 const { normalizeDateOnly, calculateRemainingDaysVietnam } = require("@/utils/time");
 
 const O_COLS = COLS.ORDER_LIST;
-const getOrderTable = (trx) => (trx || db)(TABLES.ORDER_LIST);
+const {
+  isPurchaseCode, orderTable: getOrderTable, orderRecord, orderWriteFields,
+  purchaseColumn, supplierLogOrderColumn,
+} = require("./orderStorage");
 const { emitOrderEvent, isCustomerMavryk } = require("./orderMutationEvents");
 const { syncExistingImportOrderToWarehouseInTrx } = require("./orderWarehouseSyncService");
 const { renewOrder } = require("./orderRenewalService");
@@ -23,13 +26,7 @@ const {
   getOrders,
   getOrderById,
   getDefaultShopBank,
-  attachBatchSupplierAndQrInfo,
-  attachSupplierInfo,
   attachVietQrToOrder,
-  applyCanceledFilter,
-  applyExpiredFilter,
-  applyImportFilter,
-  applyActiveFilter,
 } = require("./orderQueryService");
 
 const {
@@ -39,10 +36,42 @@ const {
 
 const AS = COLS.ACCOUNT_SLOTS;
 const PP = COLS.PACKAGE_PRODUCT;
+const LOG = COLS.SUPPLIER_ORDER_COST_LOG;
+
+async function cancelImportCostLogs(trx, order, purchase) {
+  const where = { [supplierLogOrderColumn(purchase)]: order.id };
+  const logs = trx(TABLES.SUPPLIER_ORDER_COST_LOG).where(where);
+  let supplyId = order.supply_id || null;
+  if (purchase) {
+    await assertSupplierCostLogsUnallocated(trx, where);
+    if (!supplyId) {
+      const latestLog = await logs.clone().whereNotNull(LOG.SUPPLY_ID).orderBy(LOG.ID, "desc").first(LOG.SUPPLY_ID);
+      supplyId = latestLog?.[LOG.SUPPLY_ID] || null;
+    }
+    logs.where(LOG.NCC_PAYMENT_STATUS, SUPPLIER_PAYMENT_STATUS.UNPAID);
+  }
+  await logs.update({ [LOG.NCC_PAYMENT_STATUS]: SUPPLIER_PAYMENT_STATUS.CANCELED });
+
+  const remainingAmount = calculateOrderRemainingValue(order);
+  if (remainingAmount <= 0) return;
+  await emitOrderEvent(trx, EVENTS.ORDER_IMPORT_CANCELED, {
+    orderKind: order.order_kind,
+    orderId: order.id,
+    id_order: order.id_order,
+    orderCode: order.id_order,
+    remainingAmount,
+    cost: Number(order.cost || order.price || 0),
+    customer: order.customer,
+    ...(purchase ? {
+      supply_id: supplyId,
+      isSupplierMavryk: await isMavrykSupplier(trx, supplyId),
+    } : {}),
+  });
+}
 
 async function createRefundCreditNoteForCanceledOrder(trx, order, refundAmount, canceledAt) {
   if (!refundAmount || refundAmount <= 0) return;
-  if (String(order.id_order || "").toUpperCase().startsWith("MAVN") || isCustomerMavryk(order.customer)) return;
+  if (order.order_kind === "purchase" || isCustomerMavryk(order.customer)) return;
 
   const creditCode = `RFC-${order.id_order || "ORDER"}-${order.id}`;
   await trx(TABLES.REFUND_CREDIT_NOTES)
@@ -99,16 +128,22 @@ async function resolveSupplyId(trx, supplyInput) {
  * Tạo đơn hàng mới + phát event ORDER_CREATED (Bọc Transaction)
  */
 
-async function createOrder(payload) {
+async function createOrder(payload, purchase = false) {
   return await withTransaction(async (trx) => {
     const rawPrefix = String(payload.order_prefix || "").trim().toUpperCase();
     const requestedOrderCode = String(payload.id_order || "").trim().toUpperCase();
-    const isMavn = rawPrefix === "MAVN" || requestedOrderCode.startsWith("MAVN");
+    if (!purchase && (rawPrefix === "MAVN" || isPurchaseCode(requestedOrderCode))) {
+      throw new Error("Đơn nhập MAVN phải được tạo tại luồng đơn nhập hàng.");
+    }
+    if (purchase && requestedOrderCode && !isPurchaseCode(requestedOrderCode)) {
+      throw new Error("Mã đơn nhập hàng phải bắt đầu bằng MAVN.");
+    }
+    const isMavn = purchase;
     const effectivePrefix = isMavn ? "MAVN" : (VALID_ORDER_PREFIXES.includes(rawPrefix) ? rawPrefix : "MAVC");
     const id_order = requestedOrderCode || generateOrderCode(effectivePrefix);
 
-    const existingOrder = await getOrderTable(trx)
-      .whereRaw("UPPER(BTRIM(??)) = ?", [O_COLS.ID_ORDER, id_order])
+    const existingOrder = await getOrderTable(trx, purchase)
+      .whereRaw("UPPER(BTRIM(??)) = ?", [purchase ? purchaseColumn(O_COLS.ID_ORDER) : O_COLS.ID_ORDER, id_order])
       .first(O_COLS.ID);
     if (existingOrder) {
       throw new Error("M\u00e3 \u0111\u01a1n h\u00e0ng " + id_order + " \u0111\u00e3 t\u1ed3n t\u1ea1i.");
@@ -137,7 +172,7 @@ async function createOrder(payload) {
       finalCost = isMavryk ? 0 : rawCost;
     }
 
-    const isPaid = status === ORDER_STATUS.PAID || isMavn || String(id_order).toUpperCase().startsWith("MAVN");
+    const isPaid = status === ORDER_STATUS.PAID || isMavn;
     const newOrderData = {
       id_order,
       customer: customerVal,
@@ -183,11 +218,12 @@ async function createOrder(payload) {
 
     let createdOrder;
     try {
-      [createdOrder] = await getOrderTable(trx)
-        .insert(newOrderData)
+      const [row] = await getOrderTable(trx, purchase)
+        .insert(orderWriteFields(newOrderData, purchase))
         .returning("*");
+      createdOrder = orderRecord(row, purchase);
     } catch (error) {
-      if (error?.code === "23505" && error?.constraint === "uq_order_list_id_order_upper_trim") {
+      if (error?.code === "23505" && (purchase || error?.constraint === "uq_order_list_id_order_upper_trim")) {
         throw new Error("Mã đơn hàng " + id_order + " đã tồn tại.");
       }
       throw error;
@@ -232,8 +268,7 @@ async function createOrder(payload) {
       }
     }
 
-    const isMavnOrder = isMavn || String(id_order).toUpperCase().startsWith("MAVN");
-    const shouldSyncWarehouseOrPackage = isMavnOrder && (payload.save_to_package === true || payload.save_to_warehouse === true);
+    const shouldSyncWarehouseOrPackage = isMavn && (payload.save_to_package === true || payload.save_to_warehouse === true);
     if (shouldSyncWarehouseOrPackage) {
       const isSaveToWarehouse = payload.save_to_warehouse === true || payload.save_to_package === true;
       const isSaveToPackage = payload.save_to_package === true;
@@ -358,6 +393,7 @@ async function createOrder(payload) {
 
       if (stockId) {
         await emitOrderEvent(trx, EVENTS.WAREHOUSE_STOCK_CREATED, {
+          orderKind: createdOrder.order_kind,
           id: stockId,
           account: accountUsername,
           source: "order_sync",
@@ -428,38 +464,25 @@ async function createOrder(payload) {
 
     // 5. Tự động ghi nhận log chi phí NCC cho đơn nhập hàng (MAVN)
     const importCost = Number(createdOrder.cost || 0);
-    const isSupplierMavryk = await isMavrykSupplier(trx, createdOrder);
-    if (isMavn && !isSupplierMavryk && importCost > 0) {
-      let supplyId = createdOrder.supply_id ? Number(createdOrder.supply_id) : null;
-      if (!supplyId) {
-        const defaultSupplier = await trx(TABLES.SUPPLIER).orderBy("id", "asc").first();
-        supplyId = defaultSupplier ? defaultSupplier.id : 1;
-      }
+    const isSupplierMavryk = isMavn ? await isMavrykSupplier(trx, createdOrder.supply_id) : false;
+    if (isMavn && !isSupplierMavryk && createdOrder.supply_id && importCost > 0) {
+      await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
+        [LOG.PURCHASE_ORDER_ID]: createdOrder.id,
+        [LOG.SUPPLY_ID]: createdOrder.supply_id,
+        [LOG.ID_ORDER]: createdOrder.id_order,
+        [LOG.IMPORT_COST]: importCost,
+        [LOG.NCC_PAYMENT_STATUS]: SUPPLIER_PAYMENT_STATUS.UNPAID,
+        [LOG.LOGGED_AT]: trx.fn.now(),
+      });
 
-      if (!isSupplierMavryk) {
-        const existingLog = await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
-          .where({ order_list_id: createdOrder.id })
-          .first();
-
-        if (!existingLog) {
-          await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
-            order_list_id: createdOrder.id,
-            supply_id: supplyId,
-            id_order: createdOrder.id_order,
-            import_cost: importCost,
-            ncc_payment_status: 'Chưa Thanh Toán',
-            logged_at: db.fn.now(),
-          });
-
-          await emitOrderEvent(trx, EVENTS.SUPPLIER_COST_ADDED, {
-            cost: importCost,
-            supplier_id: supplyId,
-            order_id: createdOrder.id,
-            id_order: createdOrder.id_order,
-            summary: `Thêm chi phí nhập hàng cho đơn #${createdOrder.id_order}: ${importCost} ₫`,
-          });
-        }
-      }
+      await emitOrderEvent(trx, EVENTS.SUPPLIER_COST_ADDED, {
+        orderKind: createdOrder.order_kind,
+        cost: importCost,
+        supplier_id: createdOrder.supply_id,
+        order_id: createdOrder.id,
+        id_order: createdOrder.id_order,
+        summary: `Thêm chi phí nhập hàng cho đơn #${createdOrder.id_order}: ${importCost} ₫`,
+      });
     }
 
     const formatMoney = (v) => new Intl.NumberFormat("vi-VN").format(v) + " ₫";
@@ -475,6 +498,7 @@ async function createOrder(payload) {
     // Phát event Domain: ORDER_CREATED
     await emitOrderEvent(trx, EVENTS.ORDER_CREATED, {
       ...normalizedCreatedOrder,
+      orderKind: createdOrder.order_kind,
       orderId: createdOrder.id,
       summary,
       action: "CREATE",
@@ -482,6 +506,7 @@ async function createOrder(payload) {
 
     if (!isSupplierMavryk && isMavn && Number(createdOrder.cost) > 0) {
       await emitOrderEvent(trx, EVENTS.ORDER_IMPORT_CREATED, {
+        orderKind: createdOrder.order_kind,
         orderId: createdOrder.id,
         id_order: createdOrder.id_order,
         orderCode: createdOrder.id_order,
@@ -489,6 +514,7 @@ async function createOrder(payload) {
         order_date: normalizedCreatedOrder.order_date,
         created_at: createdOrder.created_at,
         customer: createdOrder.customer,
+        supply_id: createdOrder.supply_id,
         isSupplierMavryk,
       });
     }
@@ -500,9 +526,11 @@ async function createOrder(payload) {
 /**
  * Cập nhật đơn hàng + phát event ORDER_UPDATED với chi tiết diff (Bọc Transaction)
  */
-async function updateOrder(id, payload) {
+async function updateOrder(id, payload, purchase = false) {
   return await withTransaction(async (trx) => {
-    const existingOrder = await getOrderTable(trx).where({ id: Number(id) }).first();
+    const existingOrder = orderRecord(
+      await getOrderTable(trx, purchase).where(O_COLS.ID, Number(id)).forUpdate().first(), purchase
+    );
     if (!existingOrder) {
       throw new Error("Không tìm thấy đơn hàng cần sửa.");
     }
@@ -529,10 +557,8 @@ async function updateOrder(id, payload) {
         updateFields.id_product = null;
       }
     }
-    const isMavn = Boolean(
-      (existingOrder.id_order && String(existingOrder.id_order).startsWith("MAVN")) ||
-      (targetCustomer && isCustomerMavryk(targetCustomer))
-    );
+    const isMavn = purchase;
+    const logOrderColumn = supplierLogOrderColumn(purchase);
 
     const nextStatus = payload.status !== undefined ? payload.status : existingOrder.status;
     const isPendingPayment = nextStatus === ORDER_STATUS.UNPAID || nextStatus === ORDER_STATUS.RENEW_REQUIRED;
@@ -590,6 +616,8 @@ async function updateOrder(id, payload) {
       updateFields.status = payload.status;
       if (payload.status === ORDER_STATUS.PAID) {
         updateFields.was_paid = true;
+      } else if (purchase && payload.status === ORDER_STATUS.CANCELED && existingOrder.status !== ORDER_STATUS.CANCELED) {
+        updateFields.canceled_at = new Date();
       }
     }
 
@@ -621,7 +649,7 @@ async function updateOrder(id, payload) {
       let refundOldAmount = 0;
       if (!isOldMavryk) {
         const oldPositiveLog = await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
-          .where({ order_list_id: existingOrder.id, supply_id: oldSupplyId })
+          .where({ [logOrderColumn]: existingOrder.id, supply_id: oldSupplyId })
           .where("import_cost", ">", 0)
           .orderBy("id", "desc")
           .first();
@@ -630,7 +658,7 @@ async function updateOrder(id, payload) {
 
         if (refundOldAmount > 0) {
           await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
-            order_list_id: existingOrder.id,
+            [logOrderColumn]: existingOrder.id,
             supply_id: oldSupplyId,
             id_order: existingOrder.id_order,
             import_cost: -refundOldAmount,
@@ -665,7 +693,7 @@ async function updateOrder(id, payload) {
         newProratedCost = remainingDays > 0 ? Math.round((newPackagePrice / totalDays) * remainingDays) : 0;
         if (newProratedCost > 0) {
           await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
-            order_list_id: existingOrder.id,
+            [logOrderColumn]: existingOrder.id,
             supply_id: resolvedNewSupplyId,
             id_order: existingOrder.id_order,
             import_cost: newProratedCost,
@@ -678,20 +706,20 @@ async function updateOrder(id, payload) {
         updateFields.cost = 0;
       }
     } else if (!isOrderPaid && isSupplierChanged && resolvedNewSupplyId) {
-      const supplierLogColumns = COLS.SUPPLIER_ORDER_COST_LOG;
-      await assertSupplierCostLogsUnallocated(trx, { [supplierLogColumns.ORDER_LIST_ID]: existingOrder.id });
+      await assertSupplierCostLogsUnallocated(trx, { [logOrderColumn]: existingOrder.id });
       await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
-        .where({ order_list_id: existingOrder.id, ncc_payment_status: SUPPLIER_PAYMENT_STATUS.UNPAID })
+        .where({ [logOrderColumn]: existingOrder.id, ncc_payment_status: SUPPLIER_PAYMENT_STATUS.UNPAID })
         .update({
           supply_id: resolvedNewSupplyId,
           ...(updateFields.cost !== undefined ? { import_cost: updateFields.cost } : {}),
         });
     }
 
-    const [updatedOrder] = await getOrderTable(trx)
-      .where({ id: Number(id) })
-      .update(updateFields)
+    const [row] = await getOrderTable(trx, purchase)
+      .where(O_COLS.ID, Number(id))
+      .update(orderWriteFields(purchase ? { ...updateFields, [O_COLS.UPDATED_AT]: trx.fn.now() } : updateFields, purchase))
       .returning("*");
+    const updatedOrder = orderRecord(row, purchase);
 
     const warehouseSync = await syncExistingImportOrderToWarehouseInTrx(trx, {
       existingOrder,
@@ -701,6 +729,7 @@ async function updateOrder(id, payload) {
     if (warehouseSync) {
       await emitOrderEvent(trx, EVENTS.WAREHOUSE_STOCK_UPDATED, {
         id: warehouseSync.slotId,
+        orderKind: updatedOrder.order_kind,
         orderId: updatedOrder.id,
         orderCode: updatedOrder.id_order,
         accountId: warehouseSync.accountId,
@@ -760,6 +789,7 @@ async function updateOrder(id, payload) {
     }
 
     const updatePayload = {
+      orderKind: updatedOrder.order_kind,
       orderId: updatedOrder.id,
       id_order: updatedOrder.id_order,
       customer: updatedOrder.customer,
@@ -777,21 +807,7 @@ async function updateOrder(id, payload) {
     await emitOrderEvent(trx, EVENTS.ORDER_UPDATED, updatePayload);
 
     if (isMavn && updateFields.status === ORDER_STATUS.CANCELED && existingOrder.status !== ORDER_STATUS.CANCELED) {
-      await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
-        .where({ order_list_id: existingOrder.id })
-        .update({ ncc_payment_status: 'Đã Hủy' });
-
-      const remainingAmount = calculateOrderRemainingValue(existingOrder);
-      if (remainingAmount > 0) {
-        await emitOrderEvent(trx, EVENTS.ORDER_IMPORT_CANCELED, {
-          orderId: existingOrder.id,
-          id_order: existingOrder.id_order,
-          orderCode: existingOrder.id_order,
-          remainingAmount,
-          cost: Number(existingOrder.cost || existingOrder.price || 0),
-          customer: existingOrder.customer,
-        });
-      }
+      await cancelImportCostLogs(trx, existingOrder, purchase);
     }
 
     return await attachVietQrToOrder(updatedOrder, trx);
@@ -804,9 +820,11 @@ async function updateOrder(id, payload) {
 /**
  * Xóa đơn hàng (Hard Delete) hoặc Hủy & Chuyển Trạng Thái (Soft Delete) + phát event
  */
-async function deleteOrder(id) {
+async function deleteOrder(id, purchase = false) {
   return await withTransaction(async (trx) => {
-    const existingOrder = await trx(TABLES.ORDER_LIST).where({ id: Number(id) }).forUpdate().first();
+    const existingOrder = orderRecord(
+      await getOrderTable(trx, purchase).where(O_COLS.ID, Number(id)).forUpdate().first(), purchase
+    );
     if (!existingOrder) {
       throw new Error("Không tìm thấy đơn hàng cần xóa.");
     }
@@ -818,10 +836,32 @@ async function deleteOrder(id) {
     const formatMoney = (v) => new Intl.NumberFormat("vi-VN").format(v) + " ₫";
     const todayYMD = new Date(new Date().getTime() + 7 * 60 * 60 * 1000).toISOString().split("T")[0];
 
-    const isMavn = Boolean(
-      (existingOrder.id_order && String(existingOrder.id_order).startsWith("MAVN")) ||
-      (existingOrder.customer && isCustomerMavryk(existingOrder.customer))
-    );
+    const logOrderColumn = supplierLogOrderColumn(purchase);
+
+    if (purchase) {
+      await cancelImportCostLogs(trx, existingOrder, true);
+      const cancellation = {
+        [O_COLS.STATUS]: ORDER_STATUS.CANCELED,
+        [O_COLS.CANCELED_AT]: trx.fn.now(),
+        [O_COLS.UPDATED_AT]: trx.fn.now(),
+      };
+      const [row] = await getOrderTable(trx, true).where(O_COLS.ID, Number(id)).update(cancellation).returning("*");
+      const updatedOrder = orderRecord(row, true);
+      const summary = `Đã hủy đơn nhập hàng #${existingOrder.id_order}`;
+      await emitOrderEvent(trx, EVENTS.ORDER_UPDATED, {
+        orderKind: updatedOrder.order_kind,
+        orderId: updatedOrder.id,
+        id_order: updatedOrder.id_order,
+        customer: updatedOrder.customer,
+        previousStatus: existingOrder.status,
+        newStatus: updatedOrder.status,
+        old_values: existingOrder,
+        new_values: updatedOrder,
+        summary,
+        action: "CANCEL_IMPORT",
+      });
+      return { success: true, action: "canceled", message: summary };
+    }
 
     const { excludeOrderFromPendingBatches } = require("@/domains/invoices/services/batchPaymentService");
     const ensureOrderCanBeDeleted = async () => {
@@ -833,43 +873,9 @@ async function deleteOrder(id) {
         throw new Error("Đơn hàng đã được cấp mã kích hoạt nên không thể xóa vĩnh viễn.");
       }
       await assertSupplierCostLogsUnallocated(trx, {
-        [COLS.SUPPLIER_ORDER_COST_LOG.ORDER_LIST_ID]: existingOrder[O_COLS.ID],
+        [logOrderColumn]: existingOrder[O_COLS.ID],
       });
     };
-
-    // Xử lý riêng cho Đơn Nhập Hàng (MAVN... / Mavryk)
-    if (isMavn) {
-      await ensureOrderCanBeDeleted();
-      const remainingAmount = calculateOrderRemainingValue(existingOrder);
-      await trx(TABLES.SUPPLIER_ORDER_COST_LOG).where({ order_list_id: Number(id) }).del();
-      await trx(TABLES.ORDER_LIST).where({ id: Number(id) }).del();
-
-      const summary = `Đã xóa đơn nhập hàng #${existingOrder.id_order} (${formatMoney(existingOrder.cost || existingOrder.price || 0)}), hoàn trả lợi nhuận: ${formatMoney(remainingAmount)}`;
-
-      await emitOrderEvent(trx, EVENTS.ORDER_DELETED, {
-        orderId: existingOrder.id,
-        id_order: existingOrder.id_order,
-        customer: existingOrder.customer,
-        price: 0,
-        cost: existingOrder.cost,
-        deletedOrder: existingOrder,
-        summary,
-        action: "HARD_DELETE_IMPORT",
-      });
-
-      if (remainingAmount > 0) {
-        await emitOrderEvent(trx, EVENTS.ORDER_IMPORT_CANCELED, {
-          orderId: existingOrder.id,
-          id_order: existingOrder.id_order,
-          orderCode: existingOrder.id_order,
-          remainingAmount,
-          cost: Number(existingOrder.cost || existingOrder.price || 0),
-          customer: existingOrder.customer,
-        });
-      }
-
-      return { success: true, action: "deleted", message: summary };
-    }
 
     // 1. Đơn Cần Gia Hạn (RENEW_REQUIRED) -> Chuyển sang Tab "Hết Hạn" (EXPIRED)
     // Bảo lưu an toàn 100% dữ liệu tài khoản, mật khẩu, email của khách hàng
@@ -1013,7 +1019,7 @@ async function processOrderToProcessing(id) {
         supply_id: supplyId,
         id_order: updatedOrder.id_order,
         import_cost: importCost,
-        ncc_payment_status: 'Chưa Thanh Toán',
+        [LOG.NCC_PAYMENT_STATUS]: SUPPLIER_PAYMENT_STATUS.UNPAID,
         logged_at: db.fn.now(),
       });
 

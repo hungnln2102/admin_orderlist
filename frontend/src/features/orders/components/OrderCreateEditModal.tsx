@@ -1,4 +1,5 @@
 import { apiClient } from "@/shared/api/apiClient";
+import { apiEndpoints } from "@/shared/api/apiEndpoints";
 import React, { useState, useEffect, useMemo } from "react";
 import { X, Plus, Edit2, DollarSign, Calendar, Clock, User, AlertCircle, Archive, Package, KeyRound, Mail, ShieldCheck, Eye, EyeOff, Sparkles, ChevronDown, Copy, Check } from "lucide-react";
 import { SearchableProductDropdown } from "./SearchableProductDropdown";
@@ -63,7 +64,7 @@ export const OrderCreateEditModal: React.FC<OrderCreateEditModalProps> = ({
     setWarehouseTags(null);
     if (!warehouseTagVariantId) return;
     let active = true;
-    apiClient(`/api/orders/warehouse-tags/${warehouseTagVariantId}`)
+    apiClient(apiEndpoints.purchaseOrderWarehouseTags(warehouseTagVariantId))
       .then(async (response) => {
         if (!response.ok) throw new Error("Không thể tải tag sản phẩm.");
         const tags: string[] = await response.json();
