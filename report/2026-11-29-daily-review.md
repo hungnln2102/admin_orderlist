@@ -133,3 +133,22 @@
 - Bổ sung tuyến `/price-seller` trên `otp_portal` dùng chung hoàn toàn hệ thống giao diện bảng giá với `/price` (`PublicPricePage`, `PricingCategorySidebar`, `PricingTable`, `usePublicPriceList`) qua tham số chế độ `public` / `seller` để mọi thay đổi UI tự đồng bộ hai nơi. Khi truy cập `/price-seller`, cổng xác minh (`SellerKeyGate`) luôn hiển thị trước khi tải dữ liệu, ẩn hoàn toàn cột `Khuyến mãi` sau khi mở khóa và đổi nhãn cột giá thành `Giá CTV`.
 - Backend (`publicPricingService.js` + `publicOtpRoutes.js`) dùng chung hàm truy vấn theo bậc giá, mở endpoint `POST /api/public/price-list/seller` (`Cache-Control: no-store`, giới hạn 10 lần nhập sai/phút/IP trả HTTP 429) xác minh hằng thời gian key mặc định `MAVRYKSELLER` (hỗ trợ ghi đè qua `SELLER_PRICE_KEY`) và trả giá CTV (`tier_id = 1`, `promo_price: null`) mà không rò rỉ dữ liệu nội bộ hay làm ảnh hưởng `GET /api/public/price-list`.
 - Kiểm thử đạt: Backend unit test **206/206 PASS** (24 suites, gồm test `verifySellerPriceKey` và `getSellerPriceList`), `otp_portal` build production (`tsc && vite build`) **PASS**, kiểm tra Playwright & HTTP thực tế trên `localhost:3005` xác nhận sai key trả HTTP 401 + cảnh báo lỗi, key `MAVRYKSELLER` mở khóa 94 gói giá CTV (ẩn cột `Khuyến mãi`), còn `/price` vẫn trả giá bán lẻ bình thường. Kiểm tra UTF-8 / không BOM đạt 12/12 file đã sửa. Chưa triển khai production (lưu ý cấu hình Nginx host ngoài cùng trên VPS proxy thêm `location ^~ /price-seller` về `127.0.0.1:3005` khi deploy).
+
+## Giao diện tab Lấy Mật Khẩu và ô nhập mã đơn cho Netflix (`otp_portal`)
+
+- Thực hiện phần giao diện UI (không thay đổi backend theo yêu cầu): bổ sung sub-tab `Lấy Mật Khẩu` đặt bên trái `Hộ Gia Đình` trong [NetflixSection.tsx](../../otp_portal/src/features/netflix/components/NetflixSection.tsx) và hỗ trợ định tuyến `/system/netflix-password` tại [portalRoutes.ts](../../otp_portal/src/config/portalRoutes.ts), [App.tsx](../../otp_portal/src/App.tsx), [otp.ts](../../otp_portal/src/types/otp.ts).
+- Bổ sung đồng bộ 2 ô input (**Tài khoản/Email Netflix** và **Mã đơn hàng**) cho cả 4 sub-tab (`Lấy Mật Khẩu`, `Hộ Gia Đình`, `Mã TV 6 Số`, `OTP Đăng Nhập`), dùng chung trạng thái nhập để chuyển tab không bị mất dữ liệu, và truyền kèm `order_code` tùy chọn trong [otpService.ts](../../otp_portal/src/services/otpService.ts).
+- Kiểm thử đạt: `otp_portal` build production (`tsc && vite build`) **PASS**, kiểm tra Playwright cả 4 đường dẫn `/system/netflix-password`, `/system/netflix-household`, `/system/netflix-tv`, `/system/netflix-otp` hiển thị đúng 2 ô input và nút thao tác. Kiểm tra UTF-8 / không BOM đạt 5/5 file. Chưa triển khai backend API cho `Lấy Mật Khẩu` và chưa kiểm tra nút gửi OTP thật sau 30s.
+
+## Khắc phục production /price-seller — 29/11/2026
+
+- Vhost ngoài cùng thiếu tuyến /price-seller, khiến yêu cầu chuyển đến cổng 4001 đang không lắng nghe và trả 502.
+- Bổ sung hai tuyến chính xác /price-seller và /price-seller/ trong /etc/nginx/sites-available/mavrykpremium, proxy về 127.0.0.1:3005. Kiểm tra nginx -t đạt và đã reload.
+- Cả hai tuyến, /price và /system/ trả HTTP 200 tại origin và qua Cloudflare. JS/CSS trả 200 đúng loại nội dung. API bảng giá CTV trả 401 và Cache-Control: no-store khi thiếu mã. Playwright mở được trang Bảng Giá CTV — Mavryk Premium.
+- Bản sao vhost trên VPS: /etc/nginx/mavrykpremium.pre-price-seller.20261129-233742.
+
+## Chuyển hướng /otp về trang chủ production
+
+- Cập nhật vhost /etc/nginx/sites-available/mavrykpremium để /otp, /otp/ và đường dẫn con trả 301 về https://www.mavrykpremium.com/, giữ query string. nginx -t đạt và đã reload.
+- Kiểm tra origin và Cloudflare đạt. URL không-www qua bước chuẩn hóa www rồi về trang chủ HTTP 200. /system/ và /price-seller trả HTTP 200.
+- Bản sao phục hồi trên VPS: /etc/nginx/mavrykpremium.pre-otp-home.20261129-234422.

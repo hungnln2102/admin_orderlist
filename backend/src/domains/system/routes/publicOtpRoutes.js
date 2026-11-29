@@ -8,6 +8,7 @@ const { providerConfig } = require("../providers/providerConfig");
 const { fetchYunaAccountOrder, parseYunaReportReason, reportYunaAccountOrder } = require("../providers/yuna2faProvider");
 const { classifyFixAdesStatus, fetchFixAdesStatus } = require("../providers/fixAdesStatusProvider");
 const { getPortalUrlConfig } = require("../services/portalUrlConfigService");
+const { sensitiveOperationRateLimiter } = require("../middleware/sensitiveOperationRateLimiter");
 const {
   getPublicPriceList,
   getSellerPriceList,
@@ -116,12 +117,13 @@ router.get("/otp-portal-slots", async (req, res) => {
   }
 });
 
-async function dispatchSlot(res, slotKey, input) {
+async function dispatchSlot(res, slotKey, input, orderCode) {
+  const isNetflix = typeof slotKey === "string" && slotKey.startsWith("netflix_");
   if (slotKey === "adobe_account") {
     return res.status(400).json({ success: false, error: supportMessage, message: supportMessage });
   }
   try {
-    const result = await otpPortalDispatcher.dispatchSlotRequest({ slotKey, input });
+    const result = await otpPortalDispatcher.dispatchSlotRequest({ slotKey, input, orderCode });
     if (result.success === false || result.found === false) {
       console.warn("[Public OTP] Provider không trả kết quả.", {
         slot: slotKey,
@@ -131,13 +133,28 @@ async function dispatchSlot(res, slotKey, input) {
     }
     return res.json(result);
   } catch (err) {
+    if (isNetflix) {
+      console.warn("[Public OTP] Netflix request failed.", { slot: slotKey });
+      return res.status(400).json({ success: false, error: supportMessage, message: supportMessage });
+    }
     console.warn("[Public OTP] Yêu cầu thất bại.", { slot: slotKey, reason: err.message });
     return res.status(400).json({ success: false, error: supportMessage, message: supportMessage });
   }
 }
 
+function dispatchNetflixSlot(req, res, slotKey) {
+  res.set("Cache-Control", "no-store");
+  const { account, email, input, orderCode, order_code: legacyOrderCode } = req.body || {};
+  return sensitiveOperationRateLimiter(req, res, () =>
+    dispatchSlot(res, slotKey, account ?? email ?? input, orderCode ?? legacyOrderCode)
+  );
+}
+
 router.post("/otp/probe-slot", (req, res) => {
   const slotKey = req.body?.slot_key || req.body?.slotKey;
+  if (typeof slotKey === "string" && slotKey.startsWith("netflix_")) {
+    return dispatchNetflixSlot(req, res, slotKey);
+  }
   const input = req.body?.input || req.body?.email || req.body?.secret || req.body?.order_code;
   return dispatchSlot(res, slotKey, input);
 });
@@ -363,9 +380,10 @@ router.post("/otp/activate-key", activationKeyController.publicActivateKey);
 
 router.post("/otp/gpt/account", (req, res) => dispatchSlot(res, "gpt_account", req.body?.email || req.body?.order_code || req.body?.search || req.body?.input));
 
-router.post("/otp/netflix/household", (req, res) => dispatchSlot(res, "netflix_household", req.body?.email || req.body?.input));
-router.post("/otp/netflix/six-digit", (req, res) => dispatchSlot(res, "netflix_six_digit", req.body?.email || req.body?.input));
-router.post("/otp/netflix/login-otp", (req, res) => dispatchSlot(res, "netflix_login_otp", req.body?.email || req.body?.input));
+router.post("/otp/netflix/account", (req, res) => dispatchNetflixSlot(req, res, "netflix_account"));
+router.post("/otp/netflix/household", (req, res) => dispatchNetflixSlot(req, res, "netflix_household"));
+router.post("/otp/netflix/six-digit", (req, res) => dispatchNetflixSlot(req, res, "netflix_six_digit"));
+router.post("/otp/netflix/login-otp", (req, res) => dispatchNetflixSlot(req, res, "netflix_login_otp"));
 router.post("/otp/gpt/code", (req, res) => dispatchSlot(res, "gpt_otp", req.body?.email || req.body?.input));
 router.post("/otp/2fa/generate", (req, res) => dispatchSlot(res, "two_factor_totp", req.body?.secret || req.body?.email || req.body?.input));
 

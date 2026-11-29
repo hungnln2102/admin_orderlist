@@ -443,6 +443,7 @@ const COLS = {
   },
   PACKAGE_PRODUCT: {
     ID: "id",
+    MATCH_RULE: "match_rule",
     PROVIDER_BY_SLOT: "provider_by_slot",
     ACCOUNT_SLOT_ID: "account_slot_id",
     ACCOUNT_ID: "account_id",

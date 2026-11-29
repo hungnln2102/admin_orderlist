@@ -5,6 +5,8 @@
 
 const systemConfigService = require("./systemConfigService");
 const otpProviderService = require("./otpProviderService");
+const { resolveNetflixPortalAccess } = require("./netflixPortalAccessService");
+const { getProviderConfig } = require("../providers/registry");
 const { classifyFixAdesStatus } = require("../providers/fixAdesStatusProvider");
 
 const DEFAULT_SLOTS = [
@@ -126,13 +128,25 @@ function getActiveSlots({ allowMissing = false } = {}) {
 /**
  * Xử lý request từ 1 ô input bất kỳ theo slot_key
  */
-async function dispatchSlotRequest({ slotKey, input }) {
-  if (!slotKey) {
+async function dispatchSlotRequest({ slotKey, input, orderCode }) {
+  if (typeof slotKey !== "string" || !slotKey) {
     throw new Error("Thiếu slot_key chức năng.");
   }
   const cleanInput = String(input || "").trim();
   if (!cleanInput) {
     throw new Error("Vui lòng nhập thông tin vào ô kiểm tra.");
+  }
+
+  const isNetflix = slotKey.startsWith("netflix_");
+  const isNetflixAccount = slotKey === "netflix_account";
+  const netflixAccess = isNetflix
+    ? await resolveNetflixPortalAccess({ orderCode, account: input, includePassword: isNetflixAccount })
+    : null;
+  if (isNetflix && !netflixAccess) throw new Error("NETFLIX_ORDER_ACCESS_DENIED");
+  if (isNetflixAccount) {
+    const { username, password, slot } = netflixAccess;
+    if (!password) throw new Error("NETFLIX_PASSWORD_UNAVAILABLE");
+    return { success: true, account: { username, password, slot } };
   }
 
   const slots = getActiveSlots();
@@ -165,7 +179,13 @@ async function dispatchSlotRequest({ slotKey, input }) {
 
   const isTotp = slotKey === "two_factor_totp";
   let matchedRoutingRule = null;
-  if (!isTotp) {
+  if (isNetflix) {
+    const configuredProvider = netflixAccess.providerBySlot?.[slotKey];
+    if (slot.category !== "netflix" || !assignedServices.includes(configuredProvider) || configuredProvider === "package_warehouse") {
+      throw new Error("NETFLIX_FORM_PROVIDER_UNAVAILABLE");
+    }
+    matchedRoutingRule = { provider_key: configuredProvider, resolved_email: netflixAccess.username };
+  } else if (!isTotp) {
     try {
       const productApiService = require("./productApiService");
       matchedRoutingRule = await productApiService.findRoutingProviderForInput({
@@ -186,6 +206,9 @@ async function dispatchSlotRequest({ slotKey, input }) {
   if (!serviceUsed) {
     throw new Error(`Không xác định được provider khớp cấu hình cho ô '${slotKey}'.`);
   }
+  if (!isNetflix && getProviderConfig(serviceUsed)?.category === "NETFLIX") {
+    throw new Error("NETFLIX_ORDER_ACCESS_DENIED");
+  }
   if (serviceUsed === "yuna_check" && slotKey !== "adobe_check" && !slotKey.endsWith("_account")) {
     throw new Error("OTP_PROVIDER_EXECUTION_MODE_MISMATCH");
   }
@@ -194,7 +217,7 @@ async function dispatchSlotRequest({ slotKey, input }) {
   }
 
   // Xác định email thực tế để probe: nếu input là mã đơn hàng, ưu tiên lấy resolved_email từ đơn hàng
-  const targetEmail = serviceUsed === "package_warehouse"
+  const targetEmail = !isNetflix && serviceUsed === "package_warehouse"
     ? cleanInput : matchedRoutingRule?.resolved_email || cleanInput;
 
   const probeResult = await otpProviderService.probeOtpForEmail({
@@ -203,9 +226,21 @@ async function dispatchSlotRequest({ slotKey, input }) {
     ...(isTotp ? { requiredExecutionMode: "INTERNAL_TOTP" } : {}),
   }).catch((error) => {
     if (isTotp) throw new Error("Không thể sinh mã TOTP bằng cấu hình hiện tại.");
+    if (isNetflix) throw new Error("NETFLIX_PROVIDER_REQUEST_FAILED");
     console.warn(`[OTP Dispatcher] Lỗi cổng [${serviceUsed}]:`, error.message);
     return null;
   });
+
+  if (isNetflix) {
+    const fields = probeResult?.extra_fields || [];
+    if (slotKey === "netflix_household") {
+      const link = probeResult?.netflix_link || fields.find((field) => field.key === "netflix_link")?.value || null;
+      const sentTime = probeResult?.sent_time || fields.find((field) => field.key === "sent_time")?.value || null;
+      return { success: Boolean(link), found: Boolean(link), link, sent_time: sentTime };
+    }
+    const code = probeResult?.otp || null;
+    return { success: Boolean(code), found: Boolean(code), code, otp: code };
+  }
 
   let accountData = null;
   if (slotKey.includes("account") || slotKey.includes("check")) {
