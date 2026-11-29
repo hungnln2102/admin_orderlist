@@ -87,6 +87,7 @@ services:
     volumes:
       - ./warehouse_profiles:/root/.admin_orderlist/warehouse_browser_profiles
       - warehouse_browser_work:/var/lib/warehouse-browser
+      - /var/log/mavryk-traffic:/var/log/mavryk-traffic:ro
     stop_grace_period: 5m
     shm_size: "512mb"
     networks:
