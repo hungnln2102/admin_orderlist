@@ -482,6 +482,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
           slot: "",
           require_activation_key_rule: true,
         }),
+        order_kind: isImportTab ? "purchase" : "sales",
         order_prefix: prefix,
         id_order: generatedCode,
         status: isImportTab ? ORDER_STATUS.PAID : ORDER_STATUS.UNPAID,

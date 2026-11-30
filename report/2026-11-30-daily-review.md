@@ -25,3 +25,16 @@
 - Tách helper dùng chung `matchesPackageOrderRule` tại [packageMatchRule.js](file:///d:/Desktop/admin/admin_orderlist/backend/src/domains/products/utils/packageMatchRule.js) và tái sử dụng cho [packageProductService.js](file:///d:/Desktop/admin/admin_orderlist/backend/src/domains/products/services/packageProductService.js), [slotCostService.js](file:///d:/Desktop/admin/admin_orderlist/backend/src/domains/warehouse/services/slotCostService.js) và [netflixPortalAccessService.js](file:///d:/Desktop/admin/admin_orderlist/backend/src/domains/system/services/netflixPortalAccessService.js), bảo đảm `"information_order"` khớp đồng nhất theo `information_order`.
 - Bổ sung `reason: err.message` vào log cảnh báo nội bộ nhánh `isNetflix` tại [publicOtpRoutes.js](file:///d:/Desktop/admin/admin_orderlist/backend/src/domains/system/routes/publicOtpRoutes.js#L137) và thêm kiểm thử `match_rule = "information_order"` trong [netflixPublicOtp.test.js](file:///d:/Desktop/admin/admin_orderlist/backend/tests/unit/netflixPublicOtp.test.js).
 - Kiểm thử: `node --test tests/unit/netflixPublicOtp.test.js tests/unit/otpProviderService.test.js tests/unit/package_categories.test.js tests/unit/portalUrlConfigService.test.js` đạt **36/36 PASS**. Toàn bộ `npm --prefix backend test` đạt **201/206 PASS** (5 lỗi còn lại do máy local thiếu package `@aws-sdk/client-s3` và dependency của `trafficIpService.js` trong `node_modules`). Chưa commit/push hay deploy lên VPS.
+
+
+## Hiển thị nhà cung cấp trong chi tiết đơn nhập
+
+- Sửa điều kiện ẩn ô nhà cung cấp trong OrderTable.tsx. Đơn nhập hiển thị Nhà cung cấp và dùng Chưa xác định khi thiếu dữ liệu.
+- Production đã có purchase_orders.supplier_id kiểu bigint. 79/79 đơn nhập có NCC hợp lệ và khớp order_list.supply_id. MAVNTZ65H có supplier_id 11 (Member Ji). Không cần migration hay cập nhật dữ liệu.
+- Frontend build và kiểm tra UTF-8 đạt. GitHub Actions 46455217192 hoàn tất CI/CD cho commit 7d8ac03d. VPS xác nhận đúng commit và backend healthy.
+
+## Sửa định tuyến tạo đơn nhập MAVN
+
+- Form tạo đơn gán `order_kind` từ chế độ nhập hàng để API client chọn đúng endpoint.
+- Kiểm tra kiểu dữ liệu frontend bằng `tsc --noEmit` đạt. Giả lập gửi form đạt 3/3 trường hợp: tab Nhập hàng, mã MAVN ngoài tab Nhập hàng và đơn bán MAVC. Đã xác minh cờ Lưu kho bật, Lưu gói tắt trong yêu cầu đơn nhập.
+- Kiểm thử dùng API giả lập. Chưa xác minh lưu đơn vào cơ sở dữ liệu hay triển khai production.
