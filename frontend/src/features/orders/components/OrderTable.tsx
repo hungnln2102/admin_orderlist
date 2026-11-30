@@ -84,7 +84,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
       if (found) return found.supplier_name || found.ncc_name || String(order.supply_id);
       return String(order.supply_id);
     }
-    return "Mavryk";
+    return isPurchaseOrder(order) ? "Chưa xác định" : "Mavryk";
   };
 
   const isImportTab = activeTab === "import";
@@ -405,14 +405,14 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                             </div>
 
                             <div className={`grid grid-cols-2 gap-3 ${isMavn ? "" : "sm:grid-cols-3 md:grid-cols-6"}`}>
-                              {!isMavn && (
-                                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">NGUỒN</div>
-                                  <div className="font-bold text-white text-xs truncate" title={supplierName}>
-                                    {supplierName}
-                                  </div>
+                              <div className={`bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm ${isMavn ? "col-span-2" : ""}`}>
+                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                  {isMavn ? "NHÀ CUNG CẤP" : "NGUỒN"}
                                 </div>
-                              )}
+                                <div className="font-bold text-white text-xs truncate" title={supplierName}>
+                                  {supplierName}
+                                </div>
+                              </div>
 
                               <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
                                 <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ NHẬP</div>
