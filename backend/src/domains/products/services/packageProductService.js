@@ -3,6 +3,7 @@ const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { getVietnamDateString } = require("@/utils/time");
+const { matchesPackageOrderRule } = require("../utils/packageMatchRule");
 
 function validateProviderBySlot(value, productName) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -248,7 +249,6 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   }
 
   return rows.map((r) => {
-    const matchRule = (r.match_rule || "information").toLowerCase();
     const matchingOrders = ordersList.filter((o) => {
       if (!r.account_info) return false;
 
@@ -309,16 +309,10 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       }
 
       const targetUser = r.account_info.toLowerCase();
-      if (matchRule === "slot") {
-        return Boolean(o.slot && String(o.slot).toLowerCase().includes(targetUser));
-      }
-      if (matchRule === "both") {
-        return Boolean(
-          (o.information_order && o.information_order.toLowerCase().includes(targetUser)) ||
-          (o.slot && String(o.slot).toLowerCase().includes(targetUser))
-        );
-      }
-      return Boolean(o.information_order && o.information_order.toLowerCase().includes(targetUser));
+      return matchesPackageOrderRule(r.match_rule, {
+        matchesInfo: Boolean(o.information_order && o.information_order.toLowerCase().includes(targetUser)),
+        matchesSlot: Boolean(o.slot && String(o.slot).toLowerCase().includes(targetUser)),
+      });
     });
 
     const totalSlots = parseInt(r.total_slots || 2, 10);

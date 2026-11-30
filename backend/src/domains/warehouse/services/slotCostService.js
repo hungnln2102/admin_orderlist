@@ -14,6 +14,7 @@ const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStora
  */
 const { db, TABLES, COLS } = require("@/db");
 const { getVietnamDateString } = require("@/utils/time");
+const { matchesPackageOrderRule } = require("@/domains/products/utils/packageMatchRule");
 const { syncSlotCostFinanceDelta } = require("./slotCostFinanceSyncService");
 const { persistDailySlotCostLogs } = require("./slotCostPersistenceService");
 
@@ -136,7 +137,6 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
 
   for (const pkg of activePackages) {
     const accUser = (pkg.account_username || "").trim().toLowerCase();
-    const matchRule = (pkg.match_rule || "information").toLowerCase();
     const totalSlots = Math.max(1, parseInt(pkg.total_slots || 1, 10));
     const importDays = Math.max(1, parseInt(pkg.import_days || 30, 10));
     const importCost = toNumber(pkg.import_cost);
@@ -156,14 +156,10 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
       const infoLower = String(ord.information_order || "").toLowerCase();
       const slotLower = String(ord.slot || "").toLowerCase();
 
-      if (matchRule === "slot") {
-        return slotLower.includes(accUser);
-      }
-      if (matchRule === "both") {
-        return infoLower.includes(accUser) || slotLower.includes(accUser);
-      }
-      // default: information
-      return infoLower.includes(accUser);
+      return matchesPackageOrderRule(pkg.match_rule, {
+        matchesInfo: infoLower.includes(accUser),
+        matchesSlot: slotLower.includes(accUser),
+      });
     });
 
     const occupiedSlots = Math.min(totalSlots, matchedCustomerOrders.length);

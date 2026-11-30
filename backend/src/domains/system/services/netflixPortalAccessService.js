@@ -1,6 +1,7 @@
 const { db, TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
+const { matchesPackageOrderRule } = require("@/domains/products/utils/packageMatchRule");
 
 const ORD = COLS.ORDER_LIST;
 const PKG = COLS.PACKAGE_PRODUCT;
@@ -75,14 +76,10 @@ async function resolveNetflixPortalAccess({ orderCode, account, includePassword 
 
   const matchingPackages = packages.filter((pkg) => {
     const candidate = normalize(pkg[ACC.ACCOUNT_USERNAME]);
-    const matchesInfo = infoTokens.has(candidate);
-    const matchesSlot = slotTokens.has(candidate);
-    switch (normalize(pkg[PKG.MATCH_RULE]) || "information") {
-      case "slot": return matchesSlot;
-      case "both": return matchesInfo || matchesSlot;
-      case "information": return matchesInfo;
-      default: return false;
-    }
+    return matchesPackageOrderRule(pkg[PKG.MATCH_RULE], {
+      matchesInfo: infoTokens.has(candidate),
+      matchesSlot: slotTokens.has(candidate),
+    });
   });
   if (matchingPackages.length !== 1) return null;
   const [pkg] = matchingPackages;

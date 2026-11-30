@@ -134,7 +134,7 @@ async function dispatchSlot(res, slotKey, input, orderCode) {
     return res.json(result);
   } catch (err) {
     if (isNetflix) {
-      console.warn("[Public OTP] Netflix request failed.", { slot: slotKey });
+      console.warn("[Public OTP] Netflix request failed.", { slot: slotKey, reason: err.message });
       return res.status(400).json({ success: false, error: supportMessage, message: supportMessage });
     }
     console.warn("[Public OTP] Yêu cầu thất bại.", { slot: slotKey, reason: err.message });

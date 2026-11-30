@@ -53,6 +53,8 @@ test("Netflix access queries only PAID, unexpired orders and checks the package 
   await resolve({ includePassword: false });
   assert.doesNotMatch(queries[1].text, /"password"/);
 
+  packages[0].match_rule = "information_order";
+  assert.equal((await resolve()).username, proof.account);
   packages[0].match_rule = "slot";
   assert.equal(await resolve(), null);
   packages[0].match_rule = "both";
