@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AttributionControl,
   Map as MapLibreMap,
+  Marker,
   type GeoJSONSource,
   type MapLayerMouseEvent,
   type StyleSpecification,
@@ -9,9 +10,9 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Compass, Globe, Minus, Plus, RotateCcw } from "lucide-react";
 
-const OPENFREEMAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
+const OPENFREEMAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
-const OSM_DARK_RASTER_FALLBACK: StyleSpecification = {
+const OSM_RASTER_FALLBACK: StyleSpecification = {
   version: 8,
   sources: {
     "osm-raster": {
@@ -22,17 +23,11 @@ const OSM_DARK_RASTER_FALLBACK: StyleSpecification = {
     },
   },
   layers: [
-    { id: "osm-bg", type: "background", paint: { "background-color": "#090f1d" } },
+    { id: "osm-bg", type: "background", paint: { "background-color": "#e2e8f0" } },
     {
-      id: "osm-dark-tiles",
+      id: "osm-tiles",
       type: "raster",
       source: "osm-raster",
-      paint: {
-        "raster-opacity": 0.45,
-        "raster-saturation": -0.85,
-        "raster-brightness-max": 0.45,
-        "raster-contrast": 0.25,
-      },
     },
   ],
 };
@@ -116,15 +111,13 @@ function buildGeoJson(
           precision: f.precision,
           weight,
           selected: isSelected ? 1 : 0,
+          hasPin: f.id === selectedId,
         },
       };
     }),
   };
 }
 
-/**
- * Bản đồ WebGL MapLibre GL JS nền tối với lớp Heatmap + Bubble phát sáng và tương tác flyTo mượt.
- */
 export function TrafficMapCanvas({
   features,
   mode,
@@ -162,11 +155,8 @@ export function TrafficMapCanvas({
     featuresByIdRef.current = new Map(features.map((item) => [item.id, item]));
   }, [features]);
 
-  const activeFeature = useMemo(() => {
-    if (hoveredFeature) return hoveredFeature;
-    if (selectedId) return features.find((item) => item.id === selectedId) ?? null;
-    return null;
-  }, [hoveredFeature, selectedId, features]);
+  const selectedFeature = selectedId ? features.find((item) => item.id === selectedId) : undefined;
+  const activeFeature = hoveredFeature ?? selectedFeature;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -181,7 +171,7 @@ export function TrafficMapCanvas({
 
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: OPENFREEMAP_DARK_STYLE,
+      style: OPENFREEMAP_STYLE,
       center: [106.5, 16.0],
       zoom: 4.6,
       minZoom: 1.2,
@@ -235,6 +225,7 @@ export function TrafficMapCanvas({
           id: HALO_LAYER_ID,
           type: "circle",
           source: SOURCE_ID,
+          filter: ["!", ["get", "hasPin"]],
           paint: {
             "circle-radius": [
               "interpolate",
@@ -266,6 +257,7 @@ export function TrafficMapCanvas({
           id: BUBBLE_LAYER_ID,
           type: "circle",
           source: SOURCE_ID,
+          filter: ["!", ["get", "hasPin"]],
           paint: {
             "circle-radius": [
               "interpolate",
@@ -289,8 +281,8 @@ export function TrafficMapCanvas({
               ],
             ],
             "circle-opacity": 0.92,
-            "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 2.5, 1.4],
-            "circle-stroke-color": ["case", ["==", ["get", "selected"], 1], "#ffffff", "#e0f2fe"],
+            "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
+            "circle-stroke-color": "#0f172a",
           },
         });
       }
@@ -333,12 +325,13 @@ export function TrafficMapCanvas({
       }
     });
 
-    map.on("error", () => {
+    map.on("error", (event) => {
       if (disposed || usedFallbackRef.current) return;
-      // Nếu style vector OpenFreeMap không tải được, tự động chuyển sang raster OpenStreetMap làm tối
-      if (!map.isStyleLoaded()) {
+      const resourceUrl = (event.error as Error & { url?: string }).url;
+      if (!map.isStyleLoaded() || resourceUrl?.startsWith("https://tiles.openfreemap.org/")) {
         usedFallbackRef.current = true;
-        map.setStyle(OSM_DARK_RASTER_FALLBACK);
+        setMapReady(false);
+        map.setStyle(OSM_RASTER_FALLBACK, { diff: false });
       }
     });
 
@@ -388,6 +381,24 @@ export function TrafficMapCanvas({
       essential: true,
     });
   }, [focusTarget, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !selectedFeature) return;
+
+    const marker = new Marker({ color: "#34d399", scale: 0.8 });
+    const pin = marker.getElement();
+    pin.classList.add("pointer-events-none");
+    const label = document.createElement("span");
+    label.className = "absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-300 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-white shadow-lg";
+    label.textContent = selectedFeature.label;
+    pin.append(label);
+    marker.setLngLat([selectedFeature.lng, selectedFeature.lat]).addTo(map);
+
+    return () => {
+      marker.remove();
+    };
+  }, [mapReady, selectedFeature]);
 
   const handleZoomStep = (delta: number) => {
     const map = mapRef.current;
