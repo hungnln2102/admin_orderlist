@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ReactDOM from "react-dom";
+import { CustomSelect } from "@/shared/components";
 import { GlassCard } from "@/shared/components/GlassCard";
 import { formatVND } from "@/shared/utils";
 import { useNotification } from "@/shared/context/NotificationContext";
@@ -97,8 +99,77 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
   const [directionFilter, setDirectionFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Quick Inline Category Switch state (txId -> open menu)
+  // Quick Inline Category Switch state (txId -> open menu + portal position)
   const [openDropdownTxId, setOpenDropdownTxId] = useState<number | null>(null);
+  const [inlineMenuStyle, setInlineMenuStyle] = useState<React.CSSProperties>({});
+  const inlineTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const inlineMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (openDropdownTxId === null) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        inlineTriggerRef.current?.contains(target) ||
+        inlineMenuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpenDropdownTxId(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenDropdownTxId(null);
+      }
+    };
+
+    const handleScrollOrResize = (event: Event) => {
+      if (inlineMenuRef.current && event.target instanceof Node && inlineMenuRef.current.contains(event.target)) {
+        return;
+      }
+      setOpenDropdownTxId(null);
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    window.addEventListener("resize", handleScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("resize", handleScrollOrResize);
+    };
+  }, [openDropdownTxId]);
+
+  const handleToggleInlineCategoryMenu = (
+    txId: number,
+    buttonEl: HTMLButtonElement
+  ) => {
+    if (openDropdownTxId === txId) {
+      setOpenDropdownTxId(null);
+      return;
+    }
+    inlineTriggerRef.current = buttonEl;
+    const rect = buttonEl.getBoundingClientRect();
+    const estimatedHeight = Math.min(categories.length * 32 + 44, 240);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const menuWidth = 220;
+
+    setInlineMenuStyle({
+      position: "fixed",
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)),
+      width: menuWidth,
+      ...(openUpward
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+      zIndex: 9999,
+    });
+    setOpenDropdownTxId(txId);
+  };
 
   const handleQuickChangeCategory = async (txId: number, targetCategory: PersonalSpendingCategory) => {
     try {
@@ -354,32 +425,44 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
       {/* 4. Bộ Lọc Linh Hoạt (Dropdown thẻ, danh mục động, search) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
         {/* Lọc Thẻ / Tài khoản */}
-        <select
+        <CustomSelect
           value={accountFilter}
-          onChange={(e) => setAccountFilter(e.target.value)}
-          className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-300 focus:outline-none focus:border-cyan-500"
-        >
-          <option value="ALL">Tất cả tài khoản/thẻ</option>
-          {accounts.map((account) => (
-            <option key={account.id} value={String(account.id)}>
-              {account.name} ({account.accountNumberMasked || "không có số TK"})
-            </option>
-          ))}
-        </select>
+          onChange={setAccountFilter}
+          size="sm"
+          accent="cyan"
+          ariaLabel="Lọc theo tài khoản hoặc thẻ"
+          leadingIcon={<CreditCard className="w-3.5 h-3.5 text-cyan-400" />}
+          className="bg-slate-950 border-slate-800"
+          options={[
+            { value: "ALL", label: "Tất cả tài khoản/thẻ" },
+            ...accounts.map((account) => ({
+              value: String(account.id),
+              label: `${account.name} (${account.accountNumberMasked || "không có số TK"})`,
+            })),
+          ]}
+        />
 
         {/* Lọc Danh mục Động từ categories */}
-        <select
+        <CustomSelect
           value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-300 focus:outline-none focus:border-cyan-500"
-        >
-          <option value="ALL">Tất cả danh mục ({categories.length})</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.code}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+          onChange={setCategoryFilter}
+          size="sm"
+          accent="cyan"
+          ariaLabel="Lọc theo danh mục"
+          leadingIcon={<Filter className="w-3.5 h-3.5 text-cyan-400" />}
+          className="bg-slate-950 border-slate-800"
+          options={[
+            { value: "ALL", label: `Tất cả danh mục (${categories.length})` },
+            ...categories.map((c) => {
+              const cColor = COLOR_OPTIONS.find((item) => item.name === c.color) || COLOR_OPTIONS[0];
+              return {
+                value: c.code,
+                label: c.name,
+                icon: renderCategoryIcon(c.icon, `w-3.5 h-3.5 ${cColor.text}`),
+              };
+            }),
+          ]}
+        />
 
         {/* Ô Tìm Kiếm Merchant */}
         <div className="relative">
@@ -462,46 +545,58 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
                         <div className="relative inline-block">
                           <button
                             type="button"
-                            onClick={() =>
-                              setOpenDropdownTxId(openDropdownTxId === tx.id ? null : tx.id)
-                            }
+                            onClick={(e) => handleToggleInlineCategoryMenu(tx.id, e.currentTarget)}
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold border transition-all cursor-pointer ${colorObj.bg} ${colorObj.text} ${colorObj.border} hover:opacity-90`}
                             title="Click để đổi danh mục nhanh"
                           >
                             {renderCategoryIcon(tx.categoryIcon, "w-3 h-3")}
                             <span className="truncate max-w-[120px]">{tx.categoryName || "Khác"}</span>
-                            <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
+                            <ChevronDown
+                              className={`w-3 h-3 opacity-60 ml-0.5 transition-transform duration-150 ${
+                                openDropdownTxId === tx.id ? "rotate-180" : ""
+                              }`}
+                            />
                           </button>
 
-                          {/* Quick Inline Category Dropdown */}
-                          {openDropdownTxId === tx.id && (
-                            <div className="absolute left-0 top-full mt-1 z-30 w-52 p-1.5 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl space-y-1 animate-in fade-in zoom-in-95 duration-100">
-                              <span className="text-[10px] uppercase font-bold text-slate-400 px-2 py-1 block">
-                                Chọn danh mục:
-                              </span>
-                              <div className="max-h-48 overflow-y-auto space-y-0.5">
-                                {categories.map((cat) => {
-                                  const cColor =
-                                    COLOR_OPTIONS.find((c) => c.name === cat.color) || COLOR_OPTIONS[0];
-                                  return (
-                                    <button
-                                      key={cat.id}
-                                      type="button"
-                                      onClick={() => handleQuickChangeCategory(tx.id, cat)}
-                                      className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                                        tx.categoryId === cat.id
-                                          ? "bg-cyan-500/20 text-cyan-300"
-                                          : "text-slate-300 hover:bg-slate-800"
-                                      }`}
-                                    >
-                                      {renderCategoryIcon(cat.icon, `w-3.5 h-3.5 ${cColor.text}`)}
-                                      <span className="truncate">{cat.name}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
+                          {/* Quick Inline Category Dropdown (Portal Dark Glassmorphism) */}
+                          {openDropdownTxId === tx.id &&
+                            ReactDOM.createPortal(
+                              <div
+                                ref={inlineMenuRef}
+                                style={inlineMenuStyle}
+                                role="listbox"
+                                className="p-1.5 bg-[#0b1222]/98 backdrop-blur-xl border border-slate-700/90 rounded-2xl shadow-2xl shadow-black/80 space-y-1 dropdown-menu-down"
+                              >
+                                <span className="text-[10px] uppercase font-bold text-slate-400 px-2.5 py-1 block border-b border-slate-800/80">
+                                  Chọn danh mục
+                                </span>
+                                <div className="max-h-52 overflow-y-auto custom-scrollbar space-y-0.5 pt-0.5">
+                                  {categories.map((cat) => {
+                                    const cColor =
+                                      COLOR_OPTIONS.find((c) => c.name === cat.color) || COLOR_OPTIONS[0];
+                                    const isSelected = tx.categoryId === cat.id;
+                                    return (
+                                      <button
+                                        key={cat.id}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={isSelected}
+                                        onClick={() => handleQuickChangeCategory(tx.id, cat)}
+                                        className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                                          isSelected
+                                            ? "bg-cyan-500/15 text-cyan-200"
+                                            : "text-slate-200 hover:bg-slate-800/80 hover:text-white"
+                                        }`}
+                                      >
+                                        {renderCategoryIcon(cat.icon, `w-3.5 h-3.5 shrink-0 ${cColor.text}`)}
+                                        <span className="truncate">{cat.name}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>,
+                              document.body
+                            )}
                         </div>
                       </div>
                     </td>

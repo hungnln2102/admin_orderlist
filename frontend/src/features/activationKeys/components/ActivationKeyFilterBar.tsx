@@ -1,5 +1,6 @@
 import React from "react";
 import { Search, Plus, RefreshCw, KeyRound, Filter } from "lucide-react";
+import { CustomSelect } from "@/shared/components";
 import { CatalogProductOption } from "../types";
 
 interface Props {
@@ -39,20 +40,23 @@ export const ActivationKeyFilterBar: React.FC<Props> = ({
         </div>
 
         {/* Product dropdown filter */}
-        <div className="relative min-w-[180px]">
-          <select
+        <div className="min-w-[200px]">
+          <CustomSelect
             value={selectedProductId}
-            onChange={(e) => onProductChange(e.target.value)}
-            className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-cyan-500 transition-colors appearance-none cursor-pointer"
-          >
-            <option value="">Tất cả Sản phẩm</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <Filter className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+            onChange={onProductChange}
+            size="sm"
+            accent="cyan"
+            ariaLabel="Lọc theo sản phẩm"
+            leadingIcon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
+            className="bg-slate-950/80 border-slate-800"
+            options={[
+              { value: "", label: "Tất cả Sản phẩm" },
+              ...products.map((p) => ({
+                value: String(p.id),
+                label: p.name,
+              })),
+            ]}
+          />
         </div>
       </div>
 

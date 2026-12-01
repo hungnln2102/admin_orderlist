@@ -1,5 +1,6 @@
 import React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CustomSelect } from "./CustomSelect";
 import { getPaginationRange } from "../utils/paginationUtils";
 
 export interface TablePaginationProps {
@@ -35,21 +36,23 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
       <div className="flex items-center gap-2">
         <span className="text-slate-400">Hiển thị</span>
         {onPageSizeChange ? (
-          <select
-            value={pageSize}
-            onChange={(e) => {
-              const newSize = Number(e.target.value);
-              if (onPageSizeChange) onPageSizeChange(newSize);
-            }}
-            disabled={disabled}
-            className="bg-slate-900 border border-slate-800 text-slate-200 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-cyan-500 hover:border-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {pageSizeOptions.map((opt) => (
-              <option key={opt} value={opt} className="bg-slate-900 text-slate-200">
-                {opt}
-              </option>
-            ))}
-          </select>
+          <div className="w-[74px]">
+            <CustomSelect
+              value={String(pageSize)}
+              onChange={(val) => onPageSizeChange(Number(val))}
+              disabled={disabled}
+              size="xs"
+              accent="cyan"
+              searchable={false}
+              menuMinWidth={96}
+              ariaLabel="Số dòng hiển thị mỗi trang"
+              className="border-slate-800 font-semibold"
+              options={pageSizeOptions.map((opt) => ({
+                value: String(opt),
+                label: String(opt),
+              }))}
+            />
+          </div>
         ) : (
           <span className="font-bold text-slate-200 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">
             {pageSize}

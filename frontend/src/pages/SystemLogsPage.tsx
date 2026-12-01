@@ -1,4 +1,4 @@
-import { TablePagination } from "@/shared/components/TablePagination";
+import { CustomSelect, TablePagination } from "@/shared/components";
 import React, { useEffect, useState } from "react";
 import { 
   ShieldCheck, 
@@ -428,30 +428,49 @@ export const SystemLogsPage: React.FC = () => {
                 />
               </div>
 
-              <select
-                value={aggregateType}
-                onChange={(e) => { setAggregateType(e.target.value); setPage(1); }}
-                className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
-              >
-                <option value="">Tất cả phân hệ</option>
-                <option value="ORDER">Quản lý Đơn hàng</option>
-                <option value="PRODUCT">Quản lý Sản phẩm</option>
-                <option value="SUPPLIER">Nhà cung cấp</option>
-                <option value="FINANCE">Tài chính & Dòng tiền</option>
-                <option value="WAREHOUSE">Kho hàng & Tự động hóa</option>
-                <option value="SYSTEM">Cấu hình hệ thống</option>
-                <option value="WEBHOOK">Giao dịch SePay</option>
-              </select>
+              <div className="min-w-[205px]">
+                <CustomSelect
+                  value={aggregateType}
+                  onChange={(val) => {
+                    setAggregateType(val);
+                    setPage(1);
+                  }}
+                  size="sm"
+                  accent="indigo"
+                  ariaLabel="Lọc theo phân hệ"
+                  className="bg-slate-800/60 border-slate-700"
+                  options={[
+                    { value: "", label: "Tất cả phân hệ" },
+                    { value: "ORDER", label: "Quản lý Đơn hàng" },
+                    { value: "PRODUCT", label: "Quản lý Sản phẩm" },
+                    { value: "SUPPLIER", label: "Nhà cung cấp" },
+                    { value: "FINANCE", label: "Tài chính & Dòng tiền" },
+                    { value: "WAREHOUSE", label: "Kho hàng & Tự động hóa" },
+                    { value: "SYSTEM", label: "Cấu hình hệ thống" },
+                    { value: "WEBHOOK", label: "Giao dịch SePay" },
+                  ]}
+                />
+              </div>
 
-              <select
-                value={status}
-                onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-                className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="PROCESSED">Thành công</option>
-                <option value="ERROR">Lỗi hệ thống</option>
-              </select>
+              <div className="min-w-[165px]">
+                <CustomSelect
+                  value={status}
+                  onChange={(val) => {
+                    setStatus(val);
+                    setPage(1);
+                  }}
+                  size="sm"
+                  accent="indigo"
+                  searchable={false}
+                  ariaLabel="Lọc theo trạng thái log"
+                  className="bg-slate-800/60 border-slate-700"
+                  options={[
+                    { value: "", label: "Tất cả trạng thái" },
+                    { value: "PROCESSED", label: "Thành công" },
+                    { value: "ERROR", label: "Lỗi hệ thống" },
+                  ]}
+                />
+              </div>
             </div>
 
             <div className="text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap">
@@ -585,17 +604,18 @@ export const SystemLogsPage: React.FC = () => {
                     <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                       Chọn trường / kiểu hiển thị trong bảng:
                     </label>
-                    <select
+                    <CustomSelect
                       value={currentField}
-                      onChange={(e) => saveFieldMapping(eventName, e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-                    >
-                      {meta.availableFields.map((f: { key: string; label: string }) => (
-                        <option key={f.key} value={f.key}>
-                          {f.label} ({f.key})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => saveFieldMapping(eventName, val)}
+                      size="sm"
+                      accent="indigo"
+                      ariaLabel={`Chọn trường hiển thị cho ${eventName}`}
+                      className="bg-slate-800 border-slate-700 font-medium"
+                      options={meta.availableFields.map((f: { key: string; label: string }) => ({
+                        value: f.key,
+                        label: `${f.label} (${f.key})`,
+                      }))}
+                    />
                   </div>
 
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-700/50 flex items-center justify-between">

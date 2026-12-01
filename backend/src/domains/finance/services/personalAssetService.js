@@ -1,8 +1,11 @@
+const { createHash } = require("node:crypto");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
+const { ALLOCATION_TYPE, TRANSFER_TYPE } = require("@/constants/receiptStatus");
 const { debitFinancialAccount } = require("@/domains/wallets/services/walletService");
 const { allocateReceiptInTrx } = require("@/domains/invoices/services/invoiceService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const creditLedgerService = require("../credit/creditLedgerService");
+const { receiptMonth, snapshotObligation } = require("./profitObligationService");
 
 const toNumber = (val) => {
   const n = Number(val);
@@ -347,85 +350,140 @@ async function deletePersonalAsset(id) {
 }
 
 async function payPersonalAsset(id, payload) {
+  return withTransaction(async (trx) => {
+    const { receiptAllocation, ...result } = await payPersonalAssetInTrx(trx, id, payload);
+    return result;
+  });
+}
+
+async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
   const { financialAccountId, receiptId, amount, note, referenceCode, idempotencyKey } = payload;
   const numAmount = toNumber(amount);
   if (numAmount <= 0) throw new Error("Số tiền trả nợ phải lớn hơn 0");
   if (!financialAccountId && !receiptId) throw new Error("Vui lòng chọn tài khoản thanh khoản hoặc biên lai ngân hàng để trả nợ");
 
-  return await withTransaction(async (trx) => {
-    if (receiptId) await trx(TABLES.PAYMENT_RECEIPT).where(COLS.PAYMENT_RECEIPT.ID, Number(receiptId)).forUpdate().first();
-    const asset = await trx(TABLES.PERSONAL_ASSETS).where("id", id).forUpdate().first();
-    if (!asset) throw new Error("Không tìm thấy mục nợ");
+  const paymentReceipt = allocationOptions.lockedReceipt || (receiptId
+    ? await trx(TABLES.PAYMENT_RECEIPT).where(COLS.PAYMENT_RECEIPT.ID, Number(receiptId)).forUpdate().first()
+    : null);
+  if (receiptId && !paymentReceipt) throw new Error("Không tìm thấy biên lai thanh toán");
+  if (paymentReceipt && paymentReceipt.transfer_type !== TRANSFER_TYPE.OUT) throw new Error("Debt payment requires an outgoing receipt");
+  if (allocationOptions.type && paymentReceipt?.sepay_transaction_id) {
+    const receiptAccount = paymentReceipt.financial_account_id
+      ? await trx(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, paymentReceipt.financial_account_id).first()
+      : null;
+    if (!receiptAccount) throw new Error("Webhook receipt account must be resolved before allocation");
+  }
+  const asset = await trx(TABLES.PERSONAL_ASSETS).where("id", id).forUpdate().first();
+  if (!asset) throw new Error("Không tìm thấy mục nợ");
+  if (asset.type !== "DEBT_PAYABLE") throw new Error("Invalid debt target");
 
-    const creditAccount = await creditLedgerService.getAccountForPersonalAssetInTrx(trx, id, true);
-    if (creditAccount && !idempotencyKey && !referenceCode) throw new Error("Credit account payment cần idempotencyKey hoặc referenceCode");
-    if (creditAccount) {
-      const paymentKey = String(idempotencyKey || referenceCode);
-      const existingLedger = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
-        .where(COLS.CREDIT_ACCOUNT_LEDGER.ACCOUNT_ID, creditAccount.id)
-        .where(COLS.CREDIT_ACCOUNT_LEDGER.IDEMPOTENCY_KEY, paymentKey)
-        .first();
-      if (existingLedger) return { success: true, alreadyProcessed: true, newAmount: toNumber(asset.amount) };
+  const creditAccount = await creditLedgerService.getAccountForPersonalAssetInTrx(trx, id, true);
+  const paymentKey = String(idempotencyKey || referenceCode || "").trim();
+  if (creditAccount && !paymentKey) throw new Error("Credit account payment cần idempotencyKey hoặc referenceCode");
+  const logs = COLS.DEBT_PAYMENT_LOGS;
+  const dedupeReference = paymentKey
+    ? `manual-pay:${createHash("sha256").update(`${id}:${paymentKey}`).digest("hex")}`
+    : null;
+  if (dedupeReference) {
+    const existingLog = await trx(TABLES.DEBT_PAYMENT_LOGS).where(logs.REFERENCE_CODE, dedupeReference).first();
+    if (existingLog) {
+      const allocation = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
+      const existingAllocation = existingLog[logs.RECEIPT_ALLOCATION_ID]
+        ? await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).where(allocation.ID, existingLog[logs.RECEIPT_ALLOCATION_ID]).first()
+        : null;
+      const sameSource = paymentReceipt
+        ? Number(existingAllocation?.[allocation.RECEIPT_ID]) === Number(receiptId)
+        : !existingAllocation && Number(existingLog[logs.FINANCIAL_ACCOUNT_ID]) === Number(financialAccountId);
+      if (!sameSource || Number(existingLog[logs.AMOUNT]) !== numAmount) {
+        throw new Error("Khóa chống ghi trùng đã dùng cho giao dịch trả nợ khác");
+      }
+      return {
+        success: true,
+        alreadyProcessed: true,
+        newAmount: toNumber(asset.amount),
+        logId: Number(existingLog[logs.ID]),
+        receiptAllocation: paymentReceipt ? {
+          allocationId: existingAllocation[allocation.ID],
+          unallocatedAmount: toNumber(paymentReceipt.unallocated_amount),
+          status: paymentReceipt.status,
+        } : null,
+      };
     }
-    const paymentReceipt = receiptId ? await trx(TABLES.PAYMENT_RECEIPT).where(COLS.PAYMENT_RECEIPT.ID, Number(receiptId)).first() : null;
-    const paymentMonth = receiptMonth(paymentReceipt || { payment_date: new Date() });
-    if (asset.type !== "DEBT_PAYABLE") throw new Error("Invalid debt target");
-    await snapshotObligation(trx, "PERSONAL_DEBT", asset, paymentMonth);
-    let receiptAllocation = null;
-    const currentAmount = toNumber(asset.amount);
-    if (numAmount > currentAmount) throw new Error("Debt payment exceeds outstanding balance");
-    let newAmount = Math.max(0, currentAmount - numAmount);
+  }
+  if (creditAccount) {
+    const existingLedger = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
+      .where(COLS.CREDIT_ACCOUNT_LEDGER.ACCOUNT_ID, creditAccount.id)
+      .where(COLS.CREDIT_ACCOUNT_LEDGER.IDEMPOTENCY_KEY, paymentKey)
+      .first();
+    if (existingLedger) {
+      if (allocationOptions.type) throw new Error("Khóa chống ghi trùng đã được sử dụng");
+      return { success: true, alreadyProcessed: true, newAmount: toNumber(asset.amount) };
+    }
+  }
+  let receiptAllocation = null;
+  const currentAmount = toNumber(asset.amount);
+  if (numAmount > currentAmount) throw new Error("Debt payment exceeds outstanding balance");
+  let newAmount = Math.max(0, currentAmount - numAmount);
 
-    if (receiptId) {
-      receiptAllocation = await allocateReceiptInTrx(trx, receiptId, numAmount, "OPERATIONAL_EXPENSE", `PERSONAL_DEBT_PAY_${id}`, note || `Trả bớt nợ "${asset.name}"`, { type: "PERSONAL_DEBT", target: asset });
-    } else {
-      await debitFinancialAccount(trx, {
-        accountId: Number(financialAccountId),
-        amount: numAmount,
-        sourceKind: "personal_debt_repayment",
-        sourceId: `${id}_${Date.now()}`,
-        note: note || `Trả bớt nợ "${asset.name}"`,
-      });
-    }
+  if (receiptId) {
+    receiptAllocation = await allocateReceiptInTrx(
+      trx, receiptId, numAmount,
+      allocationOptions.type || "OPERATIONAL_EXPENSE",
+      allocationOptions.targetCode || `PERSONAL_DEBT_PAY_${id}`,
+      note || `Trả bớt nợ "${asset.name}"`,
+      { type: ALLOCATION_TYPE.PERSONAL_DEBT, target: asset },
+      allocationOptions.createdBy,
+    );
+  } else {
+    await snapshotObligation(trx, ALLOCATION_TYPE.PERSONAL_DEBT, asset, receiptMonth({ payment_date: new Date() }));
+    await debitFinancialAccount(trx, {
+      accountId: Number(financialAccountId),
+      amount: numAmount,
+      sourceKind: "personal_debt_repayment",
+      sourceId: dedupeReference || `${id}_${Date.now()}`,
+      note: note || `Trả bớt nợ "${asset.name}"`,
+    });
+  }
 
-    let creditResult = null;
-    if (creditAccount) {
-      creditResult = await creditLedgerService.recordPaymentInTrx(trx, creditAccount.id, {
-        amount: numAmount,
-        effectiveAt: payload.effectiveAt || new Date(),
-        idempotencyKey: idempotencyKey || referenceCode,
-        sourceReference: referenceCode || (receiptId ? `receipt:${receiptId}` : null),
-        note,
-      });
-      newAmount = Math.max(0, creditResult.balances.total);
-    }
+  if (creditAccount) {
+    const creditResult = await creditLedgerService.recordPaymentInTrx(trx, creditAccount.id, {
+      amount: numAmount,
+      effectiveAt: payload.effectiveAt || new Date(),
+      idempotencyKey: paymentKey,
+      sourceReference: referenceCode || (receiptId ? `receipt:${receiptId}` : null),
+      note,
+    });
+    if (creditResult.unallocatedAmount > 0) throw new Error("Debt payment exceeds outstanding credit ledger balance");
+    newAmount = Math.max(0, creditResult.balances.total);
+  } else {
     await trx(TABLES.PERSONAL_ASSETS)
       .where("id", id)
       .update({ amount: newAmount, updated_at: trx.fn.now() });
+  }
 
-    const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS)
-      .insert({
-        target_type: "PERSONAL_DEBT",
-        [COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]: receiptAllocation?.allocationId || null,
-        target_id: id,
-        financial_account_id: receiptAllocation?.financialAccountId || (financialAccountId ? Number(financialAccountId) : null),
-        amount: numAmount,
-        payment_date: new Date().toISOString().slice(0, 10),
-        note: note ? String(note).trim() : null,
-      })
-      .returning("*");
+  const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS)
+    .insert({
+      target_type: "PERSONAL_DEBT",
+      [logs.RECEIPT_ALLOCATION_ID]: receiptAllocation?.allocationId || null,
+      [logs.REFERENCE_CODE]: dedupeReference,
+      target_id: id,
+      financial_account_id: receiptAllocation?.financialAccountId || (financialAccountId ? Number(financialAccountId) : null),
+      amount: numAmount,
+      payment_date: new Date((allocationOptions.type && paymentReceipt?.payment_date) || Date.now()).toISOString().slice(0, 10),
+      note: note ? String(note).trim() : (allocationOptions.type ? `Trả bớt nợ "${asset.name}" từ Biên lai #${receiptId}` : null),
+    })
+    .returning("*");
 
-    if (!creditAccount) {
-      await publishPersonalDebtLedgerMutationInTrx(trx, {
-        action: "PAYMENT",
-        asset,
-        log: createdLog,
-        balanceAfter: newAmount,
-      });
-    }
+  if (!creditAccount) {
+    await publishPersonalDebtLedgerMutationInTrx(trx, {
+      action: "PAYMENT",
+      asset,
+      log: createdLog,
+      balanceAfter: newAmount,
+    });
+  }
 
-    return { success: true, newAmount, logId: Number(createdLog.id) };
-  });
+  return { success: true, newAmount, logId: Number(createdLog.id), receiptAllocation };
 }
 
 async function borrowPersonalAssetInTrx(trx, id, payload) {
@@ -589,7 +647,7 @@ async function getDebtPaymentLogs(options = {}) {
       amount: toNumber(r.amount),
       paymentDate: r.payment_date ? (typeof r.payment_date === 'string' ? r.payment_date.slice(0, 10) : new Date(r.payment_date).toISOString().slice(0, 10)) : null,
       note: r.note || "",
-      referenceCode: r.reference_code || null,
+      referenceCode: r.reference_code?.startsWith("manual-pay:") ? null : r.reference_code || null,
       merchantName: r.merchant_name || null,
       cardLastDigits: r.asset_card_last_digits || null,
       bankName: r.asset_bank_name || null,
@@ -607,4 +665,4 @@ async function getUnallocatedReceipts() {
     .limit(50);
 }
 
-module.exports = { createPersonalAsset, updatePersonalAsset, deletePersonalAsset, payPersonalAsset, borrowPersonalAsset, borrowPersonalAssetInTrx, autoMatchCardTransaction, getDebtPaymentLogs, getUnallocatedReceipts };
+module.exports = { createPersonalAsset, updatePersonalAsset, deletePersonalAsset, payPersonalAsset, payPersonalAssetInTrx, borrowPersonalAsset, borrowPersonalAssetInTrx, autoMatchCardTransaction, getDebtPaymentLogs, getUnallocatedReceipts };

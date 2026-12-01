@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   X,
   Link2,
@@ -21,6 +21,7 @@ import {
 } from "../api/invoicesApiClient";
 import { CurrencyInputVN, CustomSelect } from "@/shared/components";
 import { apiClient } from "@/shared/api/apiClient";
+import type { FinanceSummaryData } from "@/features/finance/types";
 import type { SupplierCostLogItem } from "@/features/suppliers/types";
 
 interface InvoiceReceipt {
@@ -71,13 +72,14 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   const [fixedCosts, setFixedCosts] = useState<any[]>([]);
   const [selectedFixedCostId, setSelectedFixedCostId] = useState<string>("");
   const [loadingFixedCosts, setLoadingFixedCosts] = useState<boolean>(false);
-  const [debts, setDebts] = useState<any[]>([]);
+  const [debts, setDebts] = useState<FinanceSummaryData["personalAssets"]>([]);
   const [selectedDebtId, setSelectedDebtId] = useState<string>("");
-  const [loadingDebts, setLoadingDebts] = useState<boolean>(false);
-  const [installments, setInstallments] = useState<any[]>([]);
+  const [installments, setInstallments] = useState<FinanceSummaryData["installments"]>([]);
   const [selectedInstallmentId, setSelectedInstallmentId] = useState<string>("");
-  const [loadingInstallments, setLoadingInstallments] = useState<boolean>(false);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const paymentKeys = useRef(new Map<string, string>());
   const [error, setError] = useState<string | null>(null);
   const [matchedOrder, setMatchedOrder] = useState<any | null>(null);
   const [searchingOrder, setSearchingOrder] = useState<boolean>(false);
@@ -169,7 +171,15 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   }, [targetCode, allocationType, availableAmount]);
 
   useEffect(() => {
+    let cancelled = false;
     if (receipt) {
+      paymentKeys.current.clear();
+      setDebts([]);
+      setInstallments([]);
+      setSelectedDebtId("");
+      setSelectedInstallmentId("");
+      setSummaryError(null);
+      setLoadingSummary(receipt.transfer_type === "out");
       const avail = Number(receipt.unallocated_amount !== undefined ? receipt.unallocated_amount : receipt.amount);
       setAmount(String(avail));
       const isOut = receipt.transfer_type === "out";
@@ -185,6 +195,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         getFixedCosts()
           .then((res) => (res.ok ? res.json() : { items: [] }))
           .then((data) => {
+            if (cancelled) return;
             const items = (data.items || []).filter((i: any) => i.isActive);
             setFixedCosts(items);
             const matched = items.find((i: any) => Number(i.amount) === avail);
@@ -197,39 +208,32 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             }
           })
           .catch((err) => console.error("Lỗi nạp chi phí cố định:", err))
-          .finally(() => setLoadingFixedCosts(false));
-
-        // Nạp thêm danh sách nợ & trả góp để sẵn sàng phân bổ
-        setLoadingDebts(true);
-        setLoadingInstallments(true);
-        getFinanceSummary()
-          .then((res) => (res.ok ? res.json() : null))
-          .then((summary) => {
-            if (summary) {
-              if (Array.isArray(summary.personalAssets)) {
-                const activeDebts = summary.personalAssets.filter(
-                  (a: any) => a.type === "DEBT_PAYABLE" && Number(a.amount) > 0
-                );
-                setDebts(activeDebts);
-                if (activeDebts.length > 0) {
-                  setSelectedDebtId(String(activeDebts[0].id));
-                }
-              }
-              if (Array.isArray(summary.installments)) {
-                const activeInsts = summary.installments.filter(
-                  (inst: any) => inst.isEffective !== false
-                );
-                setInstallments(activeInsts);
-                if (activeInsts.length > 0) {
-                  setSelectedInstallmentId(String(activeInsts[0].id));
-                }
-              }
-            }
-          })
-          .catch((err) => console.error("Lỗi nạp nợ & trả góp:", err))
           .finally(() => {
-            setLoadingDebts(false);
-            setLoadingInstallments(false);
+            if (!cancelled) setLoadingFixedCosts(false);
+          });
+
+        getFinanceSummary()
+          .then(async (response) => {
+            if (!response.ok) throw new Error("Finance summary request failed");
+            const { success, data } = await response.json() as { success?: boolean; data?: FinanceSummaryData };
+            if (cancelled) return;
+            if (!success || !Array.isArray(data?.personalAssets) || !Array.isArray(data?.installments)) {
+              throw new Error("Invalid finance summary response");
+            }
+            const activeDebts = data.personalAssets.filter(
+              (asset) => asset.type === "DEBT_PAYABLE" && Number(asset.amount) > 0
+            );
+            const activeInstallments = data.installments.filter((installment) => installment.isEffective !== false);
+            setDebts(activeDebts);
+            setInstallments(activeInstallments);
+            setSelectedDebtId(activeDebts[0] ? String(activeDebts[0].id) : "");
+            setSelectedInstallmentId(activeInstallments[0] ? String(activeInstallments[0].id) : "");
+          })
+          .catch(() => {
+            if (!cancelled) setSummaryError("Không thể tải dữ liệu nợ và trả góp. Hãy mở lại màn hình phân bổ để thử lại.");
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingSummary(false);
           });
       } else {
         setAllocationType("ORDER");
@@ -253,6 +257,9 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
       setNote("");
       setError(null);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [receipt]);
 
   if (!isOpen || !receipt) return null;
@@ -262,6 +269,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
 
     const allocAmount = Number(amount);
@@ -340,12 +348,19 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         ? supplierCostId
         : (allocationType === "ORDER" ? targetCode.trim() : null);
 
-      const res = await allocateInvoiceReceipt(receipt.id, {
+      const allocation = {
         allocation_type: allocationType,
         target_code: finalTargetCode,
         amount: allocAmount,
         note: finalNote,
-      });
+      };
+      let idempotencyKey: string | undefined;
+      if (allocationType === "PERSONAL_DEBT") {
+        const request = JSON.stringify([receipt.id, allocation]);
+        idempotencyKey = paymentKeys.current.get(request) ?? crypto.randomUUID();
+        paymentKeys.current.set(request, idempotencyKey);
+      }
+      const res = await allocateInvoiceReceipt(receipt.id, { ...allocation, idempotencyKey });
 
       const data = await res.json();
       if (!res.ok) {
@@ -663,8 +678,12 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300">
                 CHỌN KHOẢN NỢ CẦN TRẢ BỚT *
               </label>
-              {loadingDebts ? (
+              {loadingSummary ? (
                 <div className="p-3 bg-slate-950/60 rounded-xl text-xs text-slate-400">Đang tải danh sách khoản nợ...</div>
+              ) : summaryError ? (
+                <div role="alert" className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
+                  {summaryError}
+                </div>
               ) : debts.length === 0 ? (
                 <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
                   Không có khoản nợ cá nhân nào còn dư nợ trong Trung Tâm Tài Chính.
@@ -683,7 +702,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
                   accent="rose"
                   placeholder="-- Chọn khoản nợ cá nhân / thẻ tín dụng --"
                   className="bg-slate-950/80 border-slate-800 font-semibold"
-                  options={debts.map((d: any) => ({
+                  options={debts.map((d) => ({
                     value: String(d.id),
                     label: `${d.name} • Dư nợ: ${formatCurrency(d.amount)} ${d.debtDueDay ? `(Hạn ngày ${d.debtDueDay})` : ""}`,
                   }))}
@@ -701,8 +720,12 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300">
                 CHỌN HỢP ĐỒNG TRẢ GÓP CẦN THANH TOÁN *
               </label>
-              {loadingInstallments ? (
+              {loadingSummary ? (
                 <div className="p-3 bg-slate-950/60 rounded-xl text-xs text-slate-400">Đang tải danh sách trả góp...</div>
+              ) : summaryError ? (
+                <div role="alert" className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
+                  {summaryError}
+                </div>
               ) : installments.length === 0 ? (
                 <div className="p-3 bg-cyan-500/10 border border-cyan-500/20 rounded-xl text-xs text-cyan-300">
                   Không có hợp đồng trả góp nào đang kích hoạt trong Trung Tâm Tài Chính.
@@ -721,7 +744,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
                   accent="cyan"
                   placeholder="-- Chọn hợp đồng trả góp --"
                   className="bg-slate-950/80 border-slate-800 font-semibold"
-                  options={installments.map((inst: any) => ({
+                  options={installments.map((inst) => ({
                     value: String(inst.id),
                     label: `${inst.name} • Đóng tháng: ${formatCurrency(inst.monthlyAmount)} (Kỳ ${inst.currentPeriod || 1}/${inst.totalPeriods})`,
                   }))}
@@ -895,7 +918,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || ((allocationType === "PERSONAL_DEBT" || allocationType === "INSTALLMENT") && (loadingSummary || !!summaryError))}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50 transition-all active:scale-95 disabled:opacity-50"
             >
               {loading ? (

@@ -4,9 +4,15 @@ const path = require("path");
 require("module-alias/register");
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
-const { db, TABLES } = require("@/db");
+if (!process.env.TEST_DATABASE_URL || process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL
+    || !new URL(process.env.TEST_DATABASE_URL).pathname.toLowerCase().includes("test")) {
+  throw new Error("Requires an isolated test database via tests/run-integration.js");
+}
+
+const { db, TABLES, COLS } = require("@/db");
 const financeHubService = require("@/domains/finance/services/financeHubService");
 const invoiceService = require("@/domains/invoices/services/invoiceService");
+const creditLedgerService = require("@/domains/finance/credit/creditLedgerService");
 
 test("Personal Debt - Nợ không thời hạn / Thẻ tín dụng & Phân bổ biên lai 1tr vào 2 cục nợ", async () => {
   const testMonth = "2026-11";
@@ -130,6 +136,144 @@ test("Personal Debt - Nợ không thời hạn / Thẻ tín dụng & Phân bổ 
     await financeHubService.deletePersonalAsset(debt1.id);
     await financeHubService.deletePersonalAsset(debt2.id);
   }
+});
+
+async function overdraftFixture(t, openingPrincipal = 25905700) {
+  const suffix = require("node:crypto").randomUUID();
+  const debt = await financeHubService.createPersonalAsset({
+    name: `Overdraft fixture ${suffix}`,
+    type: "DEBT_PAYABLE",
+    amount: 25905700,
+  });
+  const credit = await creditLedgerService.createCreditAccount({
+    personalAssetId: debt.id,
+    productKind: "OVERDRAFT",
+    displayName: debt.name,
+    openingPrincipal,
+    rule: {
+      statementCloseDay: 26,
+      dailyCutoffTime: "17:00",
+      interestCollectionDay: 3,
+      annualRatePercent: 30,
+      dayCountBasis: 365,
+      roundingPolicy: "HALF_UP",
+      timezone: "Asia/Bangkok",
+    },
+    effectiveAt: "2026-11-01T12:00:00+07:00",
+  });
+  const [bank] = await db(TABLES.FINANCIAL_ACCOUNTS).insert({
+    account_number: suffix,
+    account_scope: "PERSONAL",
+    account_type: "bank",
+    balance: 7800000,
+  }).returning("*");
+  const [receipt] = await db(TABLES.PAYMENT_RECEIPT).insert({
+    payment_date: "2026-11-03",
+    amount: 2200000,
+    unallocated_amount: 2200000,
+    status: "UNALLOCATED",
+    transfer_type: "out",
+    financial_account_id: bank.id,
+  }).returning("*");
+  await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).insert({
+    financial_account_id: bank.id,
+    receipt_id: receipt.id,
+    entry_type: "receipt_out",
+    amount: -2200000,
+    balance_after: 7800000,
+  });
+
+  t.after(async () => {
+    await db(TABLES.DEBT_PAYMENT_LOGS).where({ target_type: "PERSONAL_DEBT", target_id: debt.id }).del();
+    await db(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).where({ receipt_id: receipt.id }).del();
+    await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where({ financial_account_id: bank.id }).del();
+    await db(TABLES.PAYMENT_RECEIPT).where({ id: receipt.id }).del();
+    await db(TABLES.FINANCIAL_ACCOUNTS).where({ id: bank.id }).del();
+    const ledgerIds = await db(TABLES.CREDIT_ACCOUNT_LEDGER)
+      .where({ account_id: credit.id }).pluck("id");
+    if (ledgerIds.length) {
+      await db(TABLES.CREDIT_PAYMENT_ALLOCATIONS)
+        .whereIn("payment_ledger_id", ledgerIds)
+        .orWhereIn("target_ledger_id", ledgerIds)
+        .del();
+    }
+    await db(TABLES.CREDIT_ACCOUNT_LEDGER).where({ account_id: credit.id }).del();
+    await db(TABLES.CREDIT_ACCOUNTS).where({ id: credit.id }).del();
+    await db(TABLES.PROFIT_OBLIGATION_SNAPSHOTS).where({ target_type: "PERSONAL_DEBT", target_id: debt.id }).del();
+    await db(TABLES.DOMAIN_EVENT_STORE).where({ aggregate_type: "CREDIT_ACCOUNT", aggregate_id: credit.id }).del();
+    await db(TABLES.DOMAIN_EVENT_STORE).where({ aggregate_type: "PAYMENT_RECEIPT", aggregate_id: receipt.id }).del();
+    await financeHubService.deletePersonalAsset(debt.id);
+  });
+
+  const financePayment = (amount, idempotencyKey) => financeHubService.payPersonalAsset(debt.id, {
+    receiptId: receipt.id, amount, idempotencyKey,
+  });
+  const receiptPayment = (amount, idempotencyKey) => invoiceService.allocateReceipt(receipt.id, {
+    allocation_type: "PERSONAL_DEBT", target_code: `PERSONAL_DEBT_${debt.id}`, amount, idempotencyKey,
+  });
+  const payments = () => db(TABLES.CREDIT_ACCOUNT_LEDGER)
+    .where({ account_id: credit.id, event_type: "PAYMENT" });
+  const allocations = () => db(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).where({ receipt_id: receipt.id });
+  const logs = () => db(TABLES.DEBT_PAYMENT_LOGS).where({ target_type: "PERSONAL_DEBT", target_id: debt.id });
+  const events = () => db(TABLES.DOMAIN_EVENT_STORE).where({
+    aggregate_type: "CREDIT_ACCOUNT",
+    aggregate_id: credit.id,
+    event_name: "FINANCE_DEBT_LEDGER_MUTATED",
+  });
+  const receiptEvents = () => db(TABLES.DOMAIN_EVENT_STORE).where({
+    aggregate_type: "PAYMENT_RECEIPT",
+    aggregate_id: receipt.id,
+    event_name: "PAYMENT_RECEIPT_MUTATED",
+    action: "ALLOCATE",
+  });
+  async function verifyState(due, available, count) {
+    assert.equal(Number((await db(TABLES.PERSONAL_ASSETS).where({ id: debt.id }).first()).amount), due);
+    assert.equal(Number((await db(TABLES.PAYMENT_RECEIPT).where({ id: receipt.id }).first()).unallocated_amount), available);
+    assert.equal((await payments()).length, count);
+    assert.equal((await allocations()).length, count);
+    assert.equal((await logs()).length, count);
+    assert.equal((await events()).length, count + 1); // Includes the opening balance.
+    assert.equal((await receiptEvents()).length, count);
+    assert.equal(Number((await db(TABLES.FINANCIAL_ACCOUNTS).where({ id: bank.id }).first()).balance), 7800000);
+    assert.equal((await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where({ financial_account_id: bank.id })).length, 1);
+    assert.equal(await db(TABLES.STORE_PROFIT_EXPENSES).where({ payment_receipt_id: receipt.id }).first(), undefined);
+  }
+  return { suffix, financePayment, receiptPayment, payments, allocations, logs, verifyState };
+}
+
+for (const entry of ["financePayment", "receiptPayment"]) {
+  test(`Overdraft receipt payment via ${entry} records debt and replays once`, async (t) => {
+    const fixture = await overdraftFixture(t);
+    const pay = fixture[entry];
+    const paymentKey = `overdraft-${fixture.suffix}`;
+    const responses = await Promise.all([pay(1746103, paymentKey), pay(1746103, paymentKey)]);
+    await fixture.verifyState(24159597, 453897, 1);
+
+    const [ledger] = await fixture.payments();
+    assert.equal(Number(ledger[COLS.CREDIT_ACCOUNT_LEDGER.PRINCIPAL_DELTA]), -1746103);
+    const [log] = await fixture.logs();
+    const [allocation] = await fixture.allocations();
+    assert.equal(Number(log[COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]), Number(allocation.id));
+    if (entry === "receiptPayment") {
+      for (const response of responses) {
+        assert.equal(Number(response.allocation_id), Number(allocation.id));
+        assert.equal(response.unallocated_amount, 453897);
+        assert.equal(response.status, "PARTIALLY_ALLOCATED");
+      }
+    }
+
+    await assert.rejects(pay(453898, `${paymentKey}-too-large`));
+    await fixture.verifyState(24159597, 453897, 1);
+    await pay(200000, `${paymentKey}-second`);
+    await pay(200000, `${paymentKey}-third`);
+    await fixture.verifyState(23759597, 53897, 3);
+  });
+}
+
+test("Overdraft payment rolls back when the ledger cannot allocate the full amount", async (t) => {
+  const fixture = await overdraftFixture(t, 1000000);
+  await assert.rejects(fixture.receiptPayment(1746103, `overdraft-rollback-${fixture.suffix}`), /credit ledger balance/i);
+  await fixture.verifyState(25905700, 2200000, 0);
 });
 
 test.after(async () => {

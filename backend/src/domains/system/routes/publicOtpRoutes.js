@@ -155,6 +155,10 @@ router.post("/otp/probe-slot", (req, res) => {
   if (typeof slotKey === "string" && slotKey.startsWith("netflix_")) {
     return dispatchNetflixSlot(req, res, slotKey);
   }
+  if (slotKey === "gpt_account" || slotKey === "gpt_otp") {
+    return sensitiveOperationRateLimiter(req, res, () =>
+      dispatchSlot(res.set("Cache-Control", "no-store"), slotKey, req.body?.key ?? req.body?.input));
+  }
   const input = req.body?.input || req.body?.email || req.body?.secret || req.body?.order_code;
   return dispatchSlot(res, slotKey, input);
 });
@@ -378,13 +382,15 @@ router.post("/otp/adobe/switch-team/status", async (req, res) => {
 
 router.post("/otp/activate-key", activationKeyController.publicActivateKey);
 
-router.post("/otp/gpt/account", (req, res) => dispatchSlot(res, "gpt_account", req.body?.email || req.body?.order_code || req.body?.search || req.body?.input));
+router.post("/otp/gpt/account", sensitiveOperationRateLimiter, (req, res) =>
+  dispatchSlot(res.set("Cache-Control", "no-store"), "gpt_account", req.body?.key || req.body?.search));
 
 router.post("/otp/netflix/account", (req, res) => dispatchNetflixSlot(req, res, "netflix_account"));
 router.post("/otp/netflix/household", (req, res) => dispatchNetflixSlot(req, res, "netflix_household"));
 router.post("/otp/netflix/six-digit", (req, res) => dispatchNetflixSlot(req, res, "netflix_six_digit"));
 router.post("/otp/netflix/login-otp", (req, res) => dispatchNetflixSlot(req, res, "netflix_login_otp"));
-router.post("/otp/gpt/code", (req, res) => dispatchSlot(res, "gpt_otp", req.body?.email || req.body?.input));
+router.post("/otp/gpt/code", sensitiveOperationRateLimiter, (req, res) =>
+  dispatchSlot(res.set("Cache-Control", "no-store"), "gpt_otp", req.body?.key));
 router.post("/otp/2fa/generate", (req, res) => dispatchSlot(res, "two_factor_totp", req.body?.secret || req.body?.email || req.body?.input));
 
 module.exports = router;

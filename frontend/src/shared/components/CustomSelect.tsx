@@ -7,6 +7,7 @@ export interface CustomSelectOption {
   label: string;
   searchText?: string;
   disabled?: boolean;
+  icon?: React.ReactNode;
 }
 
 export type CustomSelectAccent = "cyan" | "amber" | "rose" | "emerald" | "indigo" | "purple";
@@ -23,7 +24,9 @@ export interface CustomSelectProps {
   selectedLabel?: string;
   emptyMessage?: string;
   accent?: CustomSelectAccent;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
+  leadingIcon?: React.ReactNode;
+  menuMinWidth?: number;
   ariaLabel?: string;
   className?: string;
   menuClassName?: string;
@@ -91,6 +94,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   emptyMessage = "Không tìm thấy lựa chọn phù hợp",
   accent = "cyan",
   size = "md",
+  leadingIcon,
+  menuMinWidth = 160,
   ariaLabel,
   className = "",
   menuClassName = "",
@@ -126,12 +131,13 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     const estimatedHeight = Math.min(options.length * 36 + (showSearch ? 52 : 16), 280);
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUpward = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const width = Math.min(Math.max(rect.width, menuMinWidth), window.innerWidth - 16);
 
     setIsUpward(openUpward);
     setMenuStyle({
       position: "fixed",
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 180) - 8)),
-      width: Math.max(rect.width, 160),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+      width,
       ...(openUpward
         ? { bottom: window.innerHeight - rect.top + 6 }
         : { top: rect.bottom + 6 }),
@@ -243,10 +249,22 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const activeItem = menuRef.current?.querySelector<HTMLElement>(
+      `[data-option-index="${highlightedIndex}"]`
+    );
+    activeItem?.scrollIntoView({ block: "nearest" });
+  }, [isOpen, highlightedIndex]);
+
   const sizeClass =
-    size === "sm"
+    size === "xs"
+      ? "px-2.5 py-1.5 text-xs rounded-lg"
+      : size === "sm"
       ? "px-3 py-2 text-xs rounded-xl"
       : "px-3.5 py-2.5 text-xs sm:text-sm rounded-xl";
+
+  const resolvedTriggerIcon = leadingIcon ?? selectedOption?.icon;
 
   return (
     <>
@@ -264,8 +282,15 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           isOpen ? accentStyle.openBorder : "hover:border-slate-600"
         } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${className}`}
       >
-        <span className={`truncate ${selectedOption || selectedLabel ? "text-slate-100" : "text-slate-500"}`}>
-          {selectedOption?.label ?? selectedLabel ?? placeholder}
+        <span className="flex items-center gap-2 min-w-0 flex-1">
+          {resolvedTriggerIcon && (
+            <span className="shrink-0 flex items-center text-slate-400">
+              {resolvedTriggerIcon}
+            </span>
+          )}
+          <span className={`truncate ${selectedOption || selectedLabel ? "text-slate-100" : "text-slate-500"}`}>
+            {selectedOption?.label ?? selectedLabel ?? placeholder}
+          </span>
         </span>
         <ChevronDown
           className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
@@ -321,6 +346,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       key={`${opt.value}-${idx}`}
                       type="button"
                       role="option"
+                      data-option-index={idx}
                       aria-selected={isSelected}
                       disabled={opt.disabled}
                       onMouseEnter={() => !opt.disabled && setHighlightedIndex(idx)}
@@ -335,7 +361,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                           : "text-slate-200 hover:bg-slate-800/70 hover:text-white cursor-pointer"
                       }`}
                     >
-                      <span className="truncate">{opt.label}</span>
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
                       {isSelected && (
                         <Check className={`w-3.5 h-3.5 shrink-0 ${accentStyle.checkText}`} />
                       )}

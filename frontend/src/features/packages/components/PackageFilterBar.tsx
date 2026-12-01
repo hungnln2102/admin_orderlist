@@ -1,5 +1,6 @@
 import React from "react";
 import { Search, Filter, Plus, Download } from "lucide-react";
+import { CustomSelect } from "@/shared/components";
 
 interface PackageFilterBarProps {
   selectedCategory: string;
@@ -40,18 +41,23 @@ export const PackageFilterBar: React.FC<PackageFilterBarProps> = ({
 
       {/* Filter Dropdown & Actions */}
       <div className="flex items-center gap-3 w-full lg:w-auto overflow-x-auto custom-scrollbar">
-        <div className="relative shrink-0">
-          <select
+        <div className="min-w-[165px] shrink-0">
+          <CustomSelect
             value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value)}
-            className="bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-cyan-500 cursor-pointer appearance-none pr-8"
-          >
-            <option value="all">Tất cả trạng thái</option>
-            <option value="active">Còn sẵn slot</option>
-            <option value="warning">Sắp hết slot</option>
-            <option value="expired">Đã hết / Khóa</option>
-          </select>
-          <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            onChange={onStatusFilterChange}
+            size="sm"
+            accent="cyan"
+            searchable={false}
+            ariaLabel="Lọc trạng thái gói"
+            leadingIcon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
+            className="bg-slate-950/60 border-slate-800"
+            options={[
+              { value: "all", label: "Tất cả trạng thái" },
+              { value: "active", label: "Còn sẵn slot" },
+              { value: "warning", label: "Sắp hết slot" },
+              { value: "expired", label: "Đã hết / Khóa" },
+            ]}
+          />
         </div>
 
         <button

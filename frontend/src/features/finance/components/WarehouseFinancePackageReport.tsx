@@ -1,4 +1,5 @@
 import type React from "react";
+import { CustomSelect } from "@/shared/components";
 import {
   Boxes,
   Calendar,
@@ -146,30 +147,39 @@ export const WarehouseFinancePackageReport: React.FC<WarehouseFinancePackageRepo
               </div>
 
               {categories.length > 0 && (
-                <select
-                  value={categoryFilter}
-                  onChange={(e) => onCategoryFilterChange(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-cyan-500/50 cursor-pointer"
-                >
-                  <option value="all">Tất cả NCC ({filteredItems.length})</option>
-                  {categories.map((c) => (
-                    <option key={c} value={c}>
-                      NCC: {c}
-                    </option>
-                  ))}
-                </select>
+                <div className="min-w-[175px]">
+                  <CustomSelect
+                    value={categoryFilter}
+                    onChange={onCategoryFilterChange}
+                    size="sm"
+                    accent="cyan"
+                    ariaLabel="Lọc theo nhà cung cấp"
+                    className="bg-slate-950 border-slate-800"
+                    options={[
+                      { value: "all", label: `Tất cả NCC (${filteredItems.length})` },
+                      ...categories.map((c) => ({ value: c, label: `NCC: ${c}` })),
+                    ]}
+                  />
+                </div>
               )}
 
-              <select
-                value={sortBy}
-                onChange={(e) => onSortByChange(e.target.value as any)}
-                className="bg-slate-950 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-cyan-500/50 cursor-pointer"
-              >
-                <option value="LOSS_DESC">Thiệt hại hôm nay cao nhất</option>
-                <option value="ACCUMULATED_DESC">Lũy kế bù cao nhất</option>
-                <option value="COST_DESC">Vốn nhập gói lớn nhất</option>
-                <option value="EXPIRY_ASC">Chu kỳ sắp hết nhất</option>
-              </select>
+              <div className="min-w-[205px]">
+                <CustomSelect
+                  value={sortBy}
+                  onChange={(val) => onSortByChange(val as WarehouseFinanceSort)}
+                  size="sm"
+                  accent="cyan"
+                  searchable={false}
+                  ariaLabel="Sắp xếp gói kho"
+                  className="bg-slate-950 border-slate-800"
+                  options={[
+                    { value: "LOSS_DESC", label: "Thiệt hại hôm nay cao nhất" },
+                    { value: "ACCUMULATED_DESC", label: "Lũy kế bù cao nhất" },
+                    { value: "COST_DESC", label: "Vốn nhập gói lớn nhất" },
+                    { value: "EXPIRY_ASC", label: "Chu kỳ sắp hết nhất" },
+                  ]}
+                />
+              </div>
 
               {/* View Switcher: Thẻ Trực Quan vs Bảng Kế Toán */}
               <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">

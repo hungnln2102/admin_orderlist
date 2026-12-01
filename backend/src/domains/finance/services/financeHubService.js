@@ -351,7 +351,13 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     profitDestination: r.profit_destination || null,
     profitAccountId: r.profit_account_id ? Number(r.profit_account_id) : null,
     profitCreditTime: r.profit_credit_time || null,
+    debtKind: r[COLS.PERSONAL_ASSETS.DEBT_KIND] ?? null,
+    debtInitialLimit: r[COLS.PERSONAL_ASSETS.DEBT_INITIAL_LIMIT] == null
+      ? null
+      : toNumber(r[COLS.PERSONAL_ASSETS.DEBT_INITIAL_LIMIT]),
+    debtAccountNumber: r[COLS.PERSONAL_ASSETS.DEBT_ACCOUNT_NUMBER] ?? null,
     debtInterestEnabled: Boolean(r.debt_interest_enabled),
+    debtInterestFrequency: r[COLS.PERSONAL_ASSETS.DEBT_INTEREST_FREQUENCY] ?? null,
     debtAnnualInterestRate: toNumber(r.debt_annual_interest_rate),
     debtDueDay: r.debt_due_day ? Number(r.debt_due_day) : null,
     debtEndDate: r.debt_end_date || null,

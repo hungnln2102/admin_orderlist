@@ -1,4 +1,4 @@
-import { CopyButton, TablePagination } from "@/shared/components";
+import { CopyButton, CustomSelect, TablePagination } from "@/shared/components";
 import React from "react";
 import {
   ChevronDown,
@@ -316,19 +316,27 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                 <div className="flex items-center gap-3">
                                   <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                                     <span>Hiển thị:</span>
-                                    <select
-                                      value={pageSize}
-                                      onChange={(e) => {
-                                        const newSize = Number(e.target.value);
-                                        setSupplierPageSizeMap((prev) => ({ ...prev, [s.id]: newSize }));
-                                        setSupplierPageMap((prev) => ({ ...prev, [s.id]: 1 }));
-                                      }}
-                                      className="bg-slate-900 border border-slate-800 rounded px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500"
-                                    >
-                                      <option value={5}>5 đơn / trang</option>
-                                      <option value={10}>10 đơn / trang</option>
-                                      <option value={20}>20 đơn / trang</option>
-                                    </select>
+                                    <div className="w-[118px]">
+                                      <CustomSelect
+                                        value={String(pageSize)}
+                                        onChange={(val) => {
+                                          const newSize = Number(val);
+                                          setSupplierPageSizeMap((prev) => ({ ...prev, [s.id]: newSize }));
+                                          setSupplierPageMap((prev) => ({ ...prev, [s.id]: 1 }));
+                                        }}
+                                        size="xs"
+                                        accent="indigo"
+                                        searchable={false}
+                                        menuMinWidth={130}
+                                        ariaLabel="Số đơn mỗi trang"
+                                        className="border-slate-800"
+                                        options={[
+                                          { value: "5", label: "5 đơn / trang" },
+                                          { value: "10", label: "10 đơn / trang" },
+                                          { value: "20", label: "20 đơn / trang" },
+                                        ]}
+                                      />
+                                    </div>
                                   </div>
                                   <span className="text-[11px] text-slate-400 font-semibold">
                                     Tổng {totalLogs} bản ghi

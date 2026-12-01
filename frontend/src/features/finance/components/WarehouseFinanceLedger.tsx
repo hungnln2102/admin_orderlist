@@ -1,6 +1,6 @@
 import React from "react";
 import { Clock, History, X } from "lucide-react";
-import { DateInputVN } from "@/shared/components";
+import { CustomSelect, DateInputVN } from "@/shared/components";
 import type { PackageFinancialItem, SlotDailyLogItem } from "./warehouseFinanceTypes";
 
 interface WarehouseFinanceLedgerProps {
@@ -117,18 +117,26 @@ export function WarehouseFinanceLedger(props: WarehouseFinanceLedgerProps) {
                 </div>
 
                 {/* Lọc theo gói cụ thể */}
-                <select
-                  value={selectedPackageFilter}
-                  onChange={(e) => setSelectedPackageFilter(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none cursor-pointer"
-                >
-                  <option value="all">Tất cả gói kho ({validFinancialPackages.length})</option>
-                  {validFinancialPackages.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (#{p.importOrderCode})
-                    </option>
-                  ))}
-                </select>
+                <div className="min-w-[220px]">
+                  <CustomSelect
+                    value={selectedPackageFilter}
+                    onChange={setSelectedPackageFilter}
+                    size="sm"
+                    accent="cyan"
+                    ariaLabel="Lọc theo gói kho"
+                    className="bg-slate-950 border-slate-800"
+                    options={[
+                      {
+                        value: "all",
+                        label: `Tất cả gói kho (${validFinancialPackages.length})`,
+                      },
+                      ...validFinancialPackages.map((p) => ({
+                        value: String(p.id),
+                        label: `${p.name} (#${p.importOrderCode})`,
+                      })),
+                    ]}
+                  />
+                </div>
 
                 <button
                   onClick={() => fetchLogs(1)}

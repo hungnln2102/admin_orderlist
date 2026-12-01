@@ -24,7 +24,7 @@ function getValueByPath(obj, path) {
   return curr;
 }
 
-async function fetch2FaFromWarehouse(queryInput) {
+async function fetch2FaFromWarehouse(queryInput, warehouseSlotId) {
   if (!queryInput) return { otp: null, extra_fields: [], message: "Vui lòng nhập email hoặc mã đơn hàng cần tra cứu." };
   const cleanInput = String(queryInput).trim();
   const { db, TABLES } = require("@/db");
@@ -34,12 +34,19 @@ async function fetch2FaFromWarehouse(queryInput) {
     // 1. Tìm trong warehouse.account_slots kết hợp accounts
     let matched = await db(TABLES.ACCOUNT_SLOTS)
       .join(TABLES.ACCOUNTS, `${TABLES.ACCOUNT_SLOTS}.account_id`, `${TABLES.ACCOUNTS}.id`)
-      .where(function () {
-        this.whereILike(`${TABLES.ACCOUNTS}.account_username`, cleanInput)
-          .orWhereILike(`${TABLES.ACCOUNT_SLOTS}.backup_email`, cleanInput)
-          .orWhereILike(`${TABLES.ACCOUNT_SLOTS}.customer`, cleanInput)
-          .orWhere(`${TABLES.ACCOUNT_SLOTS}.id_order`, cleanInput)
-          .orWhere(`${TABLES.ACCOUNTS}.id_order`, cleanInput);
+      .modify((query) => {
+        if (warehouseSlotId != null) {
+          query.where(`${TABLES.ACCOUNT_SLOTS}.id`, warehouseSlotId)
+            .where(`${TABLES.ACCOUNTS}.account_username`, cleanInput);
+          return;
+        }
+        query.where(function () {
+          this.whereILike(`${TABLES.ACCOUNTS}.account_username`, cleanInput)
+            .orWhereILike(`${TABLES.ACCOUNT_SLOTS}.backup_email`, cleanInput)
+            .orWhereILike(`${TABLES.ACCOUNT_SLOTS}.customer`, cleanInput)
+            .orWhere(`${TABLES.ACCOUNT_SLOTS}.id_order`, cleanInput)
+            .orWhere(`${TABLES.ACCOUNTS}.id_order`, cleanInput);
+        });
       })
       .select(
         `${TABLES.ACCOUNTS}.account_username`,
@@ -51,7 +58,7 @@ async function fetch2FaFromWarehouse(queryInput) {
       .first();
 
     // 2. Nếu chưa thấy trong slots, tìm trực tiếp trong accounts
-    if (!matched) {
+    if (!matched && warehouseSlotId == null) {
       const acc = await db(TABLES.ACCOUNTS)
         .where(function () {
           this.whereILike("account_username", cleanInput)
@@ -138,13 +145,13 @@ async function executeInternalTotp(input) {
   }
 }
 
-async function executeWarehouse2Fa(input) {
-  return normalizeExecutionResult(await fetch2FaFromWarehouse(input));
+async function executeWarehouse2Fa(input, warehouseSlotId) {
+  return normalizeExecutionResult(await fetch2FaFromWarehouse(input, warehouseSlotId));
 }
 
-async function executePackageWarehouseAccount(input) {
+async function executePackageWarehouseAccount(input, gptPortal) {
   const activationKeyService = require("../../products/services/activationKeyService");
-  const result = await activationKeyService.activateKeyWithTransaction({ keyCode: input });
+  const result = await activationKeyService.activateKeyWithTransaction({ keyCode: input, gptPortal });
   return normalizeExecutionResult({
     raw_data: result,
     extra_fields: [
@@ -170,8 +177,8 @@ const OTP_EXECUTION_HANDLERS = Object.freeze({
     includeDetails: true,
   })),
   INTERNAL_TOTP: async (_config, input) => executeInternalTotp(input),
-  INTERNAL_WAREHOUSE_2FA: async (_config, input) => executeWarehouse2Fa(input),
-  PACKAGE_WAREHOUSE_ACCOUNT: async (_config, input) => executePackageWarehouseAccount(input),
+  INTERNAL_WAREHOUSE_2FA: async (_config, input, options) => executeWarehouse2Fa(input, options.warehouseSlotId),
+  PACKAGE_WAREHOUSE_ACCOUNT: async (_config, input, options) => executePackageWarehouseAccount(input, options.gptPortal),
   INTERNAL_IMAP: async (_config, input) => normalizeExecutionResult(await fetchOtpFromImap(input, { includeDetails: true })),
 });
 

@@ -2,6 +2,7 @@ import React from "react";
 import { Search, Filter, DollarSign, CheckCircle2, Clock, Calendar } from "lucide-react";
 import { OrderDatasetKey } from "../types";
 import { ORDER_STATUS, ORDER_STATUS_LABELS } from "../constants/orderStatus";
+import { CustomSelect } from "@/shared/components";
 import { DateRangePicker } from "@/shared/components/DateRangePicker";
 
 interface OrderFilterBarProps {
@@ -308,21 +309,25 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         {/* Filters Group */}
         <div className="flex flex-wrap items-center gap-3">
           {/* Status Filter */}
-          <div className="flex items-center gap-2 bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-slate-300">
-            <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <select
+          <div className="min-w-[185px]">
+            <CustomSelect
               value={statusFilter}
-              onChange={(e) => onStatusFilterChange(e.target.value)}
-              className="bg-transparent text-white text-xs font-medium focus:outline-none cursor-pointer"
-            >
-              <option value="ALL" className="bg-slate-900 text-white">Tất cả trạng thái</option>
-              <option value={ORDER_STATUS.PROCESSING} className="bg-slate-900 text-white">{ORDER_STATUS_LABELS[ORDER_STATUS.PROCESSING]}</option>
-              <option value={ORDER_STATUS.PAID} className="bg-slate-900 text-white">{ORDER_STATUS_LABELS[ORDER_STATUS.PAID]}</option>
-              <option value={ORDER_STATUS.UNPAID} className="bg-slate-900 text-white">{ORDER_STATUS_LABELS[ORDER_STATUS.UNPAID]}</option>
-              <option value={ORDER_STATUS.RENEW_REQUIRED} className="bg-slate-900 text-white">{ORDER_STATUS_LABELS[ORDER_STATUS.RENEW_REQUIRED]}</option>
-              <option value={ORDER_STATUS.EXPIRED} className="bg-slate-900 text-white">{ORDER_STATUS_LABELS[ORDER_STATUS.EXPIRED]}</option>
-              <option value={ORDER_STATUS.CANCELED} className="bg-slate-900 text-white">{ORDER_STATUS_LABELS[ORDER_STATUS.CANCELED]}</option>
-            </select>
+              onChange={onStatusFilterChange}
+              size="sm"
+              accent="cyan"
+              searchable={false}
+              ariaLabel="Lọc theo trạng thái đơn hàng"
+              leadingIcon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
+              options={[
+                { value: "ALL", label: "Tất cả trạng thái" },
+                { value: ORDER_STATUS.PROCESSING, label: ORDER_STATUS_LABELS[ORDER_STATUS.PROCESSING] },
+                { value: ORDER_STATUS.PAID, label: ORDER_STATUS_LABELS[ORDER_STATUS.PAID] },
+                { value: ORDER_STATUS.UNPAID, label: ORDER_STATUS_LABELS[ORDER_STATUS.UNPAID] },
+                { value: ORDER_STATUS.RENEW_REQUIRED, label: ORDER_STATUS_LABELS[ORDER_STATUS.RENEW_REQUIRED] },
+                { value: ORDER_STATUS.EXPIRED, label: ORDER_STATUS_LABELS[ORDER_STATUS.EXPIRED] },
+                { value: ORDER_STATUS.CANCELED, label: ORDER_STATUS_LABELS[ORDER_STATUS.CANCELED] },
+              ]}
+            />
           </div>
 
           {/* Date Range Picker */}

@@ -757,8 +757,6 @@ test("PACKAGE_WAREHOUSE_ACCOUNT cấp và trả thông tin tài khoản từ mã
   }
 });
 test("dispatcher trả dữ liệu tài khoản từ provider Kho Gói Sản Phẩm", { concurrency: false }, async (t) => {
-  t.mock.method(require("../../src/domains/system/services/productApiService"), "findRoutingProviderForInput",
-    async () => ({ provider_key: "package_warehouse" }));
   const systemConfigService = require("../../src/domains/system/services/systemConfigService");
   const otpProviderService = require("../../src/domains/system/services/otpProviderService");
   const dispatcher = require("../../src/domains/system/services/otpPortalDispatcher");
@@ -770,7 +768,7 @@ test("dispatcher trả dữ liệu tài khoản từ provider Kho Gói Sản Ph�
     enabled: true,
     assigned_services: ["package_warehouse"],
   }]);
-  otpProviderService.probeOtpForEmail = async () => ({
+  otpProviderService.probeOtpForEmail = t.mock.fn(async () => ({
     found: true,
     extra_fields: [
       { key: "account_username", value: "shared@example.com" },
@@ -779,7 +777,7 @@ test("dispatcher trả dữ liệu tài khoản từ provider Kho Gói Sản Ph�
     ],
     raw_data: { status: "ACTIVE" },
     message: "Đã cấp tài khoản.",
-  });
+  }));
 
   try {
     const result = await dispatcher.dispatchSlotRequest({
@@ -789,8 +787,37 @@ test("dispatcher trả dữ liệu tài khoản từ provider Kho Gói Sản Ph�
     assert.equal(result.service_used, "package_warehouse");
     assert.equal(result.data.account, "shared@example.com");
     assert.equal(result.data.password, "secret-password");
+    assert.equal(otpProviderService.probeOtpForEmail.mock.calls[0].arguments[0].gptPortal, true);
+    assert.equal(result.input, undefined);
   } finally {
     systemConfigService.get = originalGet;
     otpProviderService.probeOtpForEmail = originalProbe;
   }
+});
+
+test("GPT OTP chỉ gọi provider được cấu hình cho slot đã cấp", async (t) => {
+  const config = require("../../src/domains/system/services/systemConfigService");
+  const routing = require("../../src/domains/system/services/productApiService");
+  const provider = require("../../src/domains/system/services/otpProviderService");
+  const { dispatchSlotRequest } = require("../../src/domains/system/services/otpPortalDispatcher");
+  t.mock.method(config, "get", (key) => key === "OTP_PORTAL_SLOTS_CONFIG" ? [{
+    slot_key: "gpt_otp",
+    assigned_services: ["warehouse_2fa"],
+  }] : null);
+  const resolve = t.mock.method(routing, "findRoutingProviderForInput", async ({ input }) =>
+    input === "MAVKEYABC123" ? {
+      provider_key: "warehouse_2fa", resolved_email: "gpt@example.com", slotId: 42,
+    } : null);
+  const probe = t.mock.method(provider, "probeOtpForEmail", async () => ({ otp: "123456" }));
+
+  await assert.rejects(dispatchSlotRequest({ slotKey: "gpt_otp", input: "gpt@example.com" }));
+  assert.equal(probe.mock.callCount(), 0);
+  const request = { slotKey: "gpt_otp", input: "MAVKEYABC123" };
+  assert.deepEqual(await dispatchSlotRequest(request), { success: true, found: true, code: "123456" });
+  assert.deepEqual(probe.mock.calls[0].arguments[0], {
+    email: "gpt@example.com", serviceKey: "warehouse_2fa", warehouseSlotId: 42,
+  });
+  resolve.mock.mockImplementation(async () => ({ provider_key: "tinyhost" }));
+  await assert.rejects(dispatchSlotRequest(request), /GPT_OTP_PROVIDER_UNAVAILABLE/);
+  assert.equal(probe.mock.callCount(), 1);
 });

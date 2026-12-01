@@ -9,6 +9,7 @@ import { FinanceVisualChartsSection } from "./components/FinanceVisualChartsSect
 
 
 
+import { CustomSelect } from "@/shared/components";
 import { DateRangePicker } from "@/shared/components/DateRangePicker";
 import {
   Calendar,
@@ -283,17 +284,22 @@ export const FinanceHubPage: React.FC = () => {
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
-              <select
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                className="bg-transparent border-0 px-3 py-1 text-xs sm:text-sm text-cyan-300 font-mono font-bold focus:outline-none cursor-pointer text-center"
-              >
-                {["2024", "2025", "2026", "2027", "2028"].map((y) => (
-                  <option key={y} value={y} className="bg-slate-900 text-white">
-                    Năm {y}
-                  </option>
-                ))}
-              </select>
+              <div className="min-w-[104px]">
+                <CustomSelect
+                  value={year}
+                  onChange={setYear}
+                  size="xs"
+                  accent="cyan"
+                  searchable={false}
+                  menuMinWidth={130}
+                  ariaLabel="Chọn năm"
+                  className="border-0 bg-transparent px-2.5 py-1 hover:border-transparent font-mono font-bold [&_span.truncate]:text-cyan-300"
+                  options={["2024", "2025", "2026", "2027", "2028"].map((y) => ({
+                    value: y,
+                    label: `Năm ${y}`,
+                  }))}
+                />
+              </div>
 
               <button
                 onClick={() => setYear(String(Number(year) + 1))}
@@ -448,6 +454,7 @@ export const FinanceHubPage: React.FC = () => {
                   data.netWorth.breakdown.totalInstallmentsRemainingDebt
                 }
                 monthlyDebtBurden={data.breakEven.monthlyDebtBurden ?? 0}
+                remainingToBreakEven={data.breakEven.remainingToBreakEven}
                 dailyBurden={data.dailyBreakEven?.dailyBurden ?? 0}
                 debtLogs={data.debtPaymentLogs}
                 onRefresh={async () => {

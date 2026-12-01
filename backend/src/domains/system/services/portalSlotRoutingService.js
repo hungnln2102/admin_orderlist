@@ -271,10 +271,47 @@ function requireUniqueMatch(rows) {
   return rows[0];
 }
 
+async function resolveGptOtpSlot(code) {
+  const P = COLS.PACKAGE_PRODUCT;
+  const { isGptWarehouse } = require("../../products/services/activationKeyService");
+  const slot = requireUniqueMatch(await db({ k: TABLES.ACTIVATION_KEYS })
+    .join({ o: TABLES.ORDER_LIST }, `o.${ORD.ID_ORDER}`, `k.${AK.ID_ORDER}`)
+    .join({ s: TABLES.ACCOUNT_SLOTS }, `s.${SS.ID}`, `k.${AK.ACCOUNT_SLOT_ID}`)
+    .join({ a: TABLES.ACCOUNTS }, `a.${ACC.ID}`, `s.${SS.ACCOUNT_ID}`)
+    .join({ n: TABLES.PRODUCT_NAMES }, `n.${PN.ID}`, `k.${AK.PRODUCT_NAME_ID}`)
+    .leftJoin({ p: TABLES.PACKAGE_PRODUCT }, `p.${P.ID}`, `k.${AK.PACKAGE_PRODUCT_ID}`)
+    .whereColumn(`s.${SS.NAME_ID}`, `k.${AK.PRODUCT_NAME_ID}`)
+    .whereRaw("LOWER(BTRIM(??)) = ?", [`k.${AK.KEY_CODE}`, code])
+    .where(`k.${AK.STATUS}`, "ACTIVATED")
+    .whereIn(`o.${ORD.STATUS}`, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED])
+    .whereRaw("(?? IS NULL OR ?? > NOW())", [`o.${ORD.EXPIRED_AT}`, `o.${ORD.EXPIRED_AT}`])
+    .whereRaw("(?? IS NULL OR ?? > NOW())", [`s.${SS.EXPIRED_AT}`, `s.${SS.EXPIRED_AT}`])
+    .whereRaw("UPPER(??) IS DISTINCT FROM 'UNAVAILABLE'", [`s.${SS.STATUS}`])
+    .select({
+      productName: `n.${PN.NAME}`,
+      email: `a.${ACC.ACCOUNT_USERNAME}`,
+      assignedAccount: `k.${AK.ASSIGNED_ACCOUNT}`,
+      slotId: `s.${SS.ID}`,
+      packageId: `k.${AK.PACKAGE_PRODUCT_ID}`,
+      packageSlotId: `p.${P.ACCOUNT_SLOT_ID}`,
+      providers: `p.${P.PROVIDER_BY_SLOT}`,
+      otpEnabled: `s.${SS.OTP_ENABLED}`,
+      provider: `s.${SS.PROVIDER_KEY}`,
+    })
+    .limit(2));
+  if (!slot || !isGptWarehouse(slot.productName) || !slot.email ||
+      slot.email.trim().toLowerCase() !== String(slot.assignedAccount || "").trim().toLowerCase() ||
+      (slot.packageId && String(slot.packageSlotId) !== String(slot.slotId))) return null;
+  if (slot.otpEnabled === false) return { disabled: true };
+  const provider = slot.providers?.gpt_otp ?? (slot.otpEnabled === true ? slot.provider : null);
+  return provider ? { provider_key: provider, resolved_email: slot.email, slotId: slot.slotId } : null;
+}
+
 async function findRoutingProviderForInput({ slotKey, input }) {
   if (!slotKey || !input) return null;
   const cleanInput = String(input).trim().toLowerCase();
   if (!cleanInput) return null;
+  if (slotKey === "gpt_otp") return resolveGptOtpSlot(cleanInput);
 
   const activationKey = requireUniqueMatch(await db(TABLES.ACTIVATION_KEYS)
     .select(AK.ACCOUNT_SLOT_ID, AK.ID_ORDER, AK.PACKAGE_PRODUCT_ID)

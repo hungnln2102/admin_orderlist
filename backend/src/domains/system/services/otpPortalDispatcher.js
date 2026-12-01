@@ -178,6 +178,8 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
   );
 
   const isTotp = slotKey === "two_factor_totp";
+  const isGptAccount = slotKey === "gpt_account";
+  const isGptOtp = slotKey === "gpt_otp";
   let matchedRoutingRule = null;
   if (isNetflix) {
     const configuredProvider = netflixAccess.providerBySlot?.[slotKey];
@@ -185,6 +187,9 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
       throw new Error("NETFLIX_FORM_PROVIDER_UNAVAILABLE");
     }
     matchedRoutingRule = { provider_key: configuredProvider, resolved_email: netflixAccess.username };
+  } else if (isGptAccount) {
+    if (!assignedServices.includes("package_warehouse")) throw new Error("GPT_ACCOUNT_PROVIDER_UNAVAILABLE");
+    matchedRoutingRule = { provider_key: "package_warehouse" };
   } else if (!isTotp) {
     try {
       const productApiService = require("./productApiService");
@@ -206,6 +211,11 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
   if (!serviceUsed) {
     throw new Error(`Không xác định được provider khớp cấu hình cho ô '${slotKey}'.`);
   }
+  if (isGptOtp && (!assignedServices.includes(serviceUsed) ||
+      !["MAILBOX_REST", "AUTHENTICATED_OTP", "YUNA_OTP", "INTERNAL_IMAP", "INTERNAL_WAREHOUSE_2FA"]
+        .includes(getProviderConfig(serviceUsed)?.execution_mode))) {
+    throw new Error("GPT_OTP_PROVIDER_UNAVAILABLE");
+  }
   if (!isNetflix && getProviderConfig(serviceUsed)?.category === "NETFLIX") {
     throw new Error("NETFLIX_ORDER_ACCESS_DENIED");
   }
@@ -224,12 +234,20 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
     email: targetEmail,
     serviceKey: serviceUsed,
     ...(isTotp ? { requiredExecutionMode: "INTERNAL_TOTP" } : {}),
+    ...(isGptAccount ? { gptPortal: true, requiredExecutionMode: "PACKAGE_WAREHOUSE_ACCOUNT" } : {}),
+    ...(isGptOtp ? { warehouseSlotId: matchedRoutingRule.slotId } : {}),
   }).catch((error) => {
+    if (isGptAccount || isGptOtp) throw new Error("GPT_PROVIDER_REQUEST_FAILED");
     if (isTotp) throw new Error("Không thể sinh mã TOTP bằng cấu hình hiện tại.");
     if (isNetflix) throw new Error("NETFLIX_PROVIDER_REQUEST_FAILED");
     console.warn(`[OTP Dispatcher] Lỗi cổng [${serviceUsed}]:`, error.message);
     return null;
   });
+
+  if (isGptOtp) {
+    const code = probeResult?.otp || null;
+    return { success: Boolean(code), found: Boolean(code), code };
+  }
 
   if (isNetflix) {
     const fields = probeResult?.extra_fields || [];
@@ -337,6 +355,7 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
 
   const netflixLink = probeResult?.netflix_link || probeResult?.extra_fields?.find((f) => f.key === "netflix_link")?.value || null;
   const sentTime = probeResult?.sent_time || probeResult?.extra_fields?.find((f) => f.key === "sent_time")?.value || null;
+  if (isGptAccount) return { success: Boolean(probeResult?.found), service_used: serviceUsed, data: accountData };
 
   return {
     success: true,

@@ -185,7 +185,7 @@ import { BaseModal } from "@/shared/components";
 ---
 
 ### 9. Dropdown Chọn Chuẩn Dark Glassmorphism (`<CustomSelect />`)
-Thay thế hoàn toàn thẻ `<select>` gốc trình duyệt (render menu qua React Portal chống cắt trong modal, tự lật lên khi gần đáy màn hình, hỗ trợ tìm kiếm & bàn phím):
+Thay thế hoàn toàn thẻ `<select>` gốc trình duyệt (render menu qua React Portal chống cắt trong modal, tự lật lên khi gần đáy màn hình, hỗ trợ tìm kiếm, `size="xs" | "sm" | "md"`, `leadingIcon`, `option.icon` & bàn phím):
 ```tsx
 import { CustomSelect } from "@/shared/components";
 
@@ -194,6 +194,8 @@ import { CustomSelect } from "@/shared/components";
   onChange={(val) => setFormData({ ...formData, serviceName: val })}
   placeholder="Chọn sản phẩm"
   accent="cyan"
+  size="sm"
+  leadingIcon={<Filter className="w-3.5 h-3.5" />}
   options={catalogItems.map((c) => ({ value: c.name, label: c.name }))}
 />
 ```

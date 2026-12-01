@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Installment, PersonalAsset } from "../types";
 import { X, CreditCard, Calendar, FileText, PlusCircle, MinusCircle, Wallet, Receipt } from "lucide-react";
 import { formatVND } from "@/shared/utils";
@@ -18,6 +18,7 @@ interface Props {
       note: string;
       merchantName?: string;
       referenceCode?: string;
+      idempotencyKey?: string;
       directExpense?: boolean;
     }
   ) => Promise<void>;
@@ -55,9 +56,11 @@ export const DebtPaymentModal: React.FC<Props> = ({
   const [note, setNote] = useState<string>("");
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const paymentKeys = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (!isOpen || !item) return;
+    paymentKeys.current.clear();
 
     const initialMode = defaultMode;
     setMode(initialMode);
@@ -158,6 +161,7 @@ export const DebtPaymentModal: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const numAmount = Number(amount.replace(/\D/g, ""));
     if (numAmount <= 0) {
       notify.warning("Vui lòng nhập số tiền hợp lệ lớn hơn 0", "Lỗi Dữ Liệu");
@@ -179,7 +183,7 @@ export const DebtPaymentModal: React.FC<Props> = ({
 
     try {
       setSubmitting(true);
-      await onConfirm(mode, {
+      const payment = {
         financialAccountId: (!isDirectExpense && fundingSource === "ACCOUNT" && selectedAccountId) ? Number(selectedAccountId) : undefined,
         receiptId: (!isDirectExpense && fundingSource === "RECEIPT" && selectedReceiptId) ? Number(selectedReceiptId) : undefined,
         amount: numAmount,
@@ -188,7 +192,15 @@ export const DebtPaymentModal: React.FC<Props> = ({
         merchantName: isDirectExpense && merchantName.trim() ? merchantName.trim() : undefined,
         referenceCode: isDirectExpense && referenceCode.trim() ? referenceCode.trim() : undefined,
         directExpense: isDirectExpense,
-      });
+      };
+      if (mode === "DEBT_PAY") {
+        const request = JSON.stringify(payment);
+        const idempotencyKey = paymentKeys.current.get(request) ?? crypto.randomUUID();
+        paymentKeys.current.set(request, idempotencyKey);
+        await onConfirm(mode, { ...payment, idempotencyKey });
+      } else {
+        await onConfirm(mode, payment);
+      }
       onClose();
     } catch (err: any) {
       notify.error("Lỗi thực hiện: " + (err.message || "Thao tác thất bại"), "Thao Tác Thất Bại");

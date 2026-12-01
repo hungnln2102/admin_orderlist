@@ -1,5 +1,6 @@
 import React from "react";
 import { Search, RefreshCw, Plus, ShoppingBag, DollarSign, RotateCcw, Clock } from "lucide-react";
+import { CustomSelect } from "@/shared/components";
 
 interface SupplierFilterBarProps {
   stats: {
@@ -131,26 +132,48 @@ export const SupplierFilterBar: React.FC<SupplierFilterBarProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-3">
-          <select
-            value={sortBy}
-            onChange={onSortChange}
-            className="bg-slate-950/60 border border-slate-800/80 rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-cyan-500"
-          >
-            <option value="priority">Ưu tiên còn nợ lớn nhất</option>
-            <option value="name">Tên NCC (A-Z)</option>
-            <option value="orders">Tổng đơn nhập nhiều nhất</option>
-          </select>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-[210px]">
+            <CustomSelect
+              value={sortBy}
+              onChange={(val) =>
+                onSortChange({
+                  target: { value: val },
+                } as React.ChangeEvent<HTMLSelectElement>)
+              }
+              size="sm"
+              accent="cyan"
+              searchable={false}
+              ariaLabel="Sắp xếp nhà cung cấp"
+              className="bg-slate-950/60 border-slate-800/80"
+              options={[
+                { value: "priority", label: "Ưu tiên còn nợ lớn nhất" },
+                { value: "name", label: "Tên NCC (A-Z)" },
+                { value: "orders", label: "Tổng đơn nhập nhiều nhất" },
+              ]}
+            />
+          </div>
 
-          <select
-            value={activeFilter}
-            onChange={onFilterChange}
-            className="bg-slate-950/60 border border-slate-800/80 rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-cyan-500"
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="active">Đang hợp tác</option>
-            <option value="inactive">Ngưng hợp tác</option>
-          </select>
+          <div className="min-w-[165px]">
+            <CustomSelect
+              value={activeFilter}
+              onChange={(val) =>
+                onFilterChange({
+                  target: { value: val },
+                } as React.ChangeEvent<HTMLSelectElement>)
+              }
+              size="sm"
+              accent="cyan"
+              searchable={false}
+              ariaLabel="Lọc trạng thái hợp tác"
+              className="bg-slate-950/60 border-slate-800/80"
+              options={[
+                { value: "", label: "Tất cả trạng thái" },
+                { value: "active", label: "Đang hợp tác" },
+                { value: "inactive", label: "Ngưng hợp tác" },
+              ]}
+            />
+          </div>
         </div>
       </div>
     </>

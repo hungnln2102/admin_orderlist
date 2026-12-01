@@ -300,7 +300,9 @@ const deleteActivationKey = async (id) => {
  * - Cập nhật activation_keys sang ACTIVATED.
  * - Trả về tài khoản cho khách.
  */
-const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery, orderContact, rejectedSlot, validateReplacement }) => {
+const isGptWarehouse = (name) => /^(?:chat\s*)?gpt\b/i.test(String(name || "").trim());
+
+const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery, orderContact, rejectedSlot, validateReplacement, gptPortal = false }) => {
   const code = String(keyCode || "").trim().toUpperCase();
   if (!code) {
     throw new Error("Vui lòng nhập mã key kích hoạt!");
@@ -317,7 +319,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       .whereRaw("UPPER(TRIM(??)) = ?", [column, code])
       .orderBy(keyCols.ID, "desc")
       .first(keyCols.ID, keyCols.ID_ORDER, keyCols.PRODUCT_NAME_ID);
-    const candidate = await findKey(keyCols.KEY_CODE) || await findKey(keyCols.ID_ORDER);
+    const candidate = await findKey(keyCols.KEY_CODE) || (!gptPortal && await findKey(keyCols.ID_ORDER));
     if (!candidate) {
       throw new Error(`Mã kích hoạt hoặc Mã đơn hàng "${code}" không tồn tại trên hệ thống!`);
     }
@@ -343,6 +345,14 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
     }
     const paidOrder = order && [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED].includes(order[O.STATUS]);
     const checkKey = String(key[keyCols.KEY_CODE] || "").trim().toUpperCase() === code;
+    if (gptPortal) {
+      const P = COLS.PRODUCT_NAMES;
+      const product = await trx(TABLES.PRODUCT_NAMES).where(P.ID, key[keyCols.PRODUCT_NAME_ID]).first(P.NAME);
+      if (!checkKey || !isGptWarehouse(product?.[P.NAME]) || !paidOrder ||
+          (order[O.EXPIRED_AT] && new Date(order[O.EXPIRED_AT]) <= new Date())) {
+        throw new Error("Không xác minh được quyền sử dụng tài khoản GPT.");
+      }
+    }
     if (recovery) {
       const contact = String(orderContact || "").trim().toLowerCase();
       if (!checkKey && !contact) return { contactRequired: true };
@@ -559,7 +569,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
           .where(COLS.ACCOUNT_SLOTS.ID, key.account_slot_id)
           .first()
         : null;
-      if (String(assignedSlot?.[S.STATUS] || "").toUpperCase() === "UNAVAILABLE") {
+      if (String(assignedSlot?.[S.STATUS] || "").toUpperCase() === "UNAVAILABLE" ||
+          (gptPortal && (!assignedSlot || (assignedSlot[S.EXPIRED_AT] && new Date(assignedSlot[S.EXPIRED_AT]) <= new Date())))) {
         throw new Error("Tài khoản đã ngừng cấp. Vui lòng sử dụng luồng khôi phục tài khoản.");
       }
       return {
@@ -618,6 +629,9 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       )
       .where("ss.name_id", key.product_name_id)
       .modify((builder) => {
+        if (gptPortal) {
+          builder.where((expiry) => expiry.whereNull(`ss.${S.EXPIRED_AT}`).orWhere(`ss.${S.EXPIRED_AT}`, ">", trx.fn.now()));
+        }
         if (recovery) {
           if (missingSubscription) {
             builder.whereNot(`ss.${S.ID}`, missingSubscription.slotId)
@@ -966,6 +980,7 @@ module.exports = {
   revokeActivationKey,
   deleteActivationKey,
   activateKeyWithTransaction,
+  isGptWarehouse,
   listActivationKeyRules,
   saveActivationKeyRule,
   toggleActivationKeyRule,

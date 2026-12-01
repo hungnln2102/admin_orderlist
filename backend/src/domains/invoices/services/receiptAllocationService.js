@@ -11,7 +11,7 @@ const { resolveOrdersWithCatalogPrices } = require("./batchPaymentService");
 const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
 const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
 
-async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targetCode, note, obligation = null) {
+async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targetCode, note, obligation = null, createdBy = ALLOCATION_CREATOR.ADMIN) {
   if (!Number.isFinite(allocAmount) || allocAmount <= 0) {
     throw new Error("Invalid receipt allocation amount");
   }
@@ -37,7 +37,7 @@ async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targ
       amount: allocAmount,
       remaining_balance: newUnallocated,
       note: note || null,
-      created_by: ALLOCATION_CREATOR.ADMIN,
+      created_by: createdBy,
     })
     .returning("id");
   const allocationId = typeof insertedAllocation === "object" ? insertedAllocation.id : insertedAllocation;
@@ -47,19 +47,32 @@ async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targ
     await coverReceiptObligation(trx, receipt, allocationId, obligation.type, obligation.target, obligation.periodMonth);
   }
 
+  const changedFields = { unallocated_amount: newUnallocated, status: newStatus };
   await trx(TABLES.PAYMENT_RECEIPT)
     .where({ id: receipt.id })
-    .update({
-      unallocated_amount: newUnallocated,
-      status: newStatus,
-    });
+    .update(changedFields);
   await syncReceiptProfit(trx, receipt.id);
 
-  return { allocationId, financialAccountId: receipt.financial_account_id };
+  if (obligation?.type === ALLOCATION_TYPE.PERSONAL_DEBT) {
+    await publishEventInTrx(trx, {
+      eventName: EVENTS.PAYMENT_RECEIPT_MUTATED,
+      aggregateType: "PAYMENT_RECEIPT",
+      aggregateId: receipt.id,
+      action: "ALLOCATE",
+      beforeState: receipt,
+      afterState: { ...receipt, ...changedFields },
+      changedFields,
+      source: "API",
+      reason: note || null,
+      payload: { receiptId: receipt.id, allocationId, allocationType: allocType, targetCode, amount: allocAmount, remainingBalance: newUnallocated, orderId: null },
+    });
+  }
+
+  return { allocationId, financialAccountId: receipt.financial_account_id, unallocatedAmount: newUnallocated, status: newStatus };
 }
 
 async function allocateReceipt(receiptId, payload) {
-  const { allocation_type, target_code, amount, note, created_by } = payload || {};
+  const { allocation_type, target_code, amount, note, created_by, idempotencyKey, referenceCode } = payload || {};
   const id = Number(receiptId);
 
   if (!id || isNaN(id)) {
@@ -82,6 +95,24 @@ async function allocateReceipt(receiptId, payload) {
 
     const resolvedAllocType = allocation_type || ALLOCATION_TYPE.ORDER;
     const code = target_code ? String(target_code).trim() : null;
+    if (resolvedAllocType === ALLOCATION_TYPE.PERSONAL_DEBT || code?.startsWith("PERSONAL_DEBT_")) {
+      const debtId = Number(String(code).replace("PERSONAL_DEBT_", ""));
+      if (!Number.isSafeInteger(debtId) || debtId <= 0) throw new Error("Mã khoản nợ cá nhân không hợp lệ.");
+      // The finance command calls the receipt helper above inside the same transaction.
+      const { payPersonalAssetInTrx } = require("@/domains/finance/services/personalAssetService");
+      const { receiptAllocation, alreadyProcessed } = await payPersonalAssetInTrx(trx, debtId, {
+        receiptId: id, amount: allocAmount, note: note?.trim() || receipt.note, idempotencyKey, referenceCode,
+      }, { type: resolvedAllocType, targetCode: code, createdBy: created_by || ALLOCATION_CREATOR.ADMIN, lockedReceipt: receipt });
+      return {
+        allocation_id: receiptAllocation.allocationId,
+        receipt_id: id,
+        allocated_amount: allocAmount,
+        unallocated_amount: receiptAllocation.unallocatedAmount,
+        status: receiptAllocation.status,
+        orderUpdated: null,
+        ...(alreadyProcessed && { alreadyProcessed }),
+      };
+    }
     const isSupplierOrder = resolvedAllocType === ALLOCATION_TYPE.SUPPLIER_ORDER;
     const allocation = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
     const log = COLS.SUPPLIER_ORDER_COST_LOG;
@@ -237,45 +268,6 @@ async function allocateReceipt(receiptId, payload) {
           note: note ? note.trim() : (receipt.note || `Thanh toán chi phí cố định từ Biên lai #${id}`),
         });
       }
-    } else if (resolvedAllocType === "PERSONAL_DEBT" || (code && String(code).startsWith("PERSONAL_DEBT_"))) {
-      const debtId = Number(String(code).replace("PERSONAL_DEBT_", ""));
-      if (!debtId || isNaN(debtId)) {
-        throw new Error("Mã khoản nợ cá nhân không hợp lệ.");
-      }
-
-      const asset = await trx(TABLES.PERSONAL_ASSETS)
-        .where({ id: debtId })
-        .forUpdate()
-        .first();
-      if (!asset) {
-        throw new Error(`Không tìm thấy khoản nợ cá nhân #${debtId}.`);
-      }
-
-      if (asset.type !== "DEBT_PAYABLE") throw new Error("Invalid debt target");
-      await coverReceiptObligation(trx, receipt, allocationId, "PERSONAL_DEBT", asset);
-      const currentDebt = Number(asset.amount || 0);
-      if (allocAmount > currentDebt) throw new Error("Debt payment exceeds outstanding balance");
-      const newDebt = Math.max(0, currentDebt - allocAmount);
-      await trx(TABLES.PERSONAL_ASSETS)
-        .where({ id: debtId })
-        .update({
-          amount: newDebt,
-          updated_at: trx.fn.now(),
-        });
-
-      const paymentDate = receipt.payment_date
-        ? new Date(receipt.payment_date).toISOString().slice(0, 10)
-        : new Date().toISOString().slice(0, 10);
-
-      await trx(TABLES.DEBT_PAYMENT_LOGS).insert({
-        [COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]: allocationId,
-        target_type: "PERSONAL_DEBT",
-        target_id: debtId,
-        financial_account_id: receipt.financial_account_id || null,
-        amount: allocAmount,
-        payment_date: paymentDate,
-        note: note ? note.trim() : (receipt.note || `Trả bớt nợ "${asset.name}" từ Biên lai #${id}`),
-      });
     } else if (resolvedAllocType === "INSTALLMENT" || (code && String(code).startsWith("INSTALLMENT_"))) {
       const instId = Number(String(code).replace("INSTALLMENT_", ""));
       if (!instId || isNaN(instId)) {

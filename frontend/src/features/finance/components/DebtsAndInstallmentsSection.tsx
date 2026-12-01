@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState, useEffect } from "react";
 import { GlassCard } from "@/shared/components/GlassCard";
 import { TablePagination } from "@/shared/components/TablePagination";
-import { formatVND } from "@/shared/utils";
+import { formatNumber, formatVND } from "@/shared/utils";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { DebtPaymentLogItem, Installment, PersonalAsset } from "../types";
 import {
@@ -28,6 +28,7 @@ interface Props {
   supplierDebtTotal?: number;
   totalInstallmentsRemainingDebt: number;
   monthlyDebtBurden?: number;
+  remainingToBreakEven: number;
   dailyBurden?: number;
   debtLogs?: DebtPaymentLogItem[];
   onRefresh?: () => Promise<void>;
@@ -97,6 +98,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   personalDebts,
   totalInstallmentsRemainingDebt,
   monthlyDebtBurden = 0,
+  remainingToBreakEven,
   dailyBurden = 0,
   debtLogs,
   onRefresh,
@@ -186,6 +188,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
       note: string;
       merchantName?: string;
       referenceCode?: string;
+      idempotencyKey?: string;
       directExpense?: boolean;
     }
   ) => {
@@ -497,6 +500,17 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
             </button>
           </div>
 
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-800/80 px-2 pb-2 text-xs">
+            {remainingToBreakEven > 0 ? (
+              <>
+                <span className="text-slate-300">Còn thiếu để hòa vốn</span>
+                <span className="font-mono font-semibold text-amber-300">{formatVND(remainingToBreakEven)}</span>
+              </>
+            ) : (
+              <span className="font-semibold text-emerald-300">Đã hòa vốn</span>
+            )}
+          </div>
+
           {debtsPayableList.length === 0 && debtsReceivableList.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl space-y-1">
               <p className="font-semibold text-slate-400">Chưa có khoản nợ vay cá nhân nào ngoài shop.</p>
@@ -509,9 +523,14 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                 ...debtsReceivableList.map((item) => ({ ...item, isPayable: false })),
               ].map((item) => {
                 const schedule = getDebtSchedule(item);
+                const limit = item.debtInitialLimit ?? 0;
+                const hasLimit = item.isPayable &&
+                  (item.debtKind === "CREDIT_CARD" || item.debtKind === "OVERDRAFT") &&
+                  Number.isFinite(limit) && limit > 0;
+                const limitDifference = limit - item.amount;
 
                 return (
-                  <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 hover:bg-slate-800/20 px-2 rounded-lg transition-colors">
+                  <div key={item.id} className="py-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 hover:bg-slate-800/20 px-2 rounded-lg transition-colors">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-bold text-white truncate">{item.name}</span>
@@ -536,43 +555,60 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className={`text-sm font-bold font-mono ${
-                          item.isPayable ? "text-rose-300" : "text-cyan-300"
-                        }`}>
-                          {formatVND(item.amount)}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {item.isPayable && (
-                            <button
-                              type="button"
-                              onClick={() => openDebtAction(item)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors cursor-pointer"
-                              title="Giao dịch nợ (Trả nợ / Vay thêm)"
-                            >
-                              <Wallet className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openDebt(item)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
-                            title="Chỉnh sửa"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => confirmDeleteDebt(item)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors cursor-pointer"
-                            title="Xóa"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                    <div className="flex items-center gap-1">
+                      {item.isPayable && (
+                        <button
+                          type="button"
+                          onClick={() => openDebtAction(item)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors cursor-pointer"
+                          title="Giao dịch nợ (Trả nợ / Vay thêm)"
+                        >
+                          <Wallet className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openDebt(item)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                        title="Chỉnh sửa"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => confirmDeleteDebt(item)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors cursor-pointer"
+                        title="Xóa"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
+                    {hasLimit ? (
+                      <dl className="col-span-2 space-y-1 text-xs">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <dt className="text-slate-300">Dư nợ / Hạn mức</dt>
+                          <dd className="font-mono font-bold text-rose-300">
+                            {formatNumber(item.amount)} <span className="font-medium text-slate-300">/ {formatVND(limit)}</span>
+                          </dd>
+                        </div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <dt className="text-slate-300">Hạn mức còn lại</dt>
+                          <dd className="font-mono font-semibold text-cyan-300">{formatVND(Math.max(0, limitDifference))}</dd>
+                        </div>
+                        {limitDifference < 0 && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-amber-300">
+                            <dt>Vượt hạn mức</dt>
+                            <dd className="font-mono font-semibold">{formatVND(-limitDifference)}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    ) : (
+                      <span className={`col-span-2 text-right text-sm font-bold font-mono ${
+                        item.isPayable ? "text-rose-300" : "text-cyan-300"
+                      }`}>
+                        {formatVND(item.amount)}
+                      </span>
+                    )}
                   </div>
                 );
               })}
