@@ -49,6 +49,23 @@ export type ProfitDestination = "REINVEST" | "CASH_BANK" | "SHOP_BALANCE" | "OTH
 export type DebtRepaymentFrequency = "DAILY" | "MONTHLY";
 export type DebtKind = "PERSONAL_EXTERNAL" | "CREDIT_CARD" | "OVERDRAFT";
 
+export interface VpbankCreditObservation {
+  availableLimit: number | null;
+  availableLimitObservedAt: string | null;
+  latestStatement: {
+    cycleCloseDate: string;
+    closingDebt: number;
+    availableLimit: number;
+    receivedAt: string;
+    limitDifference: number | null;
+    closingDebtDifference?: number | null;
+    manualRepaymentsAmount?: number;
+    manualRepaymentNeedsReview?: boolean;
+    expectedAvailableLimit?: number | null;
+    estimatedInterest?: number | null;
+  } | null;
+}
+
 export type PersonalAssetType =
   | "SAVINGS"
   | "CASH_BANK"
@@ -76,6 +93,7 @@ export interface PersonalAsset {
   debtRepaymentFrequency?: DebtRepaymentFrequency | null;
   debtKind?: DebtKind | null;
   debtInitialLimit?: number | null;
+  vpbankCredit?: VpbankCreditObservation | null;
   debtAccountNumber?: string | null;
   cardLastDigits?: string | null;
   bankName?: string | null;
@@ -210,7 +228,8 @@ export type DebtPaymentTargetType =
   | "PERSONAL_DEBT"
   | "PERSONAL_DEBT_BORROW"
   | "INSTALLMENT"
-  | "FIXED_COST";
+  | "FIXED_COST"
+  | "VPBANK_CREDIT_STATEMENT";
 
 export interface DebtPaymentLogItem {
   id: number;
@@ -226,6 +245,7 @@ export interface DebtPaymentLogItem {
   cardLastDigits?: string | null;
   bankName?: string | null;
   financialAccountName?: string | null;
+  statement?: VpbankCreditObservation["latestStatement"];
   createdAt: string;
 }
 

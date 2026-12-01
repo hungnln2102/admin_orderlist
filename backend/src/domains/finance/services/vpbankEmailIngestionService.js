@@ -11,6 +11,7 @@ const { parseVpbankEmail } = require("./vpbankEmailParser");
 const { recordPrincipalInTrx, recordPaymentInTrx } = require("../credit/creditLedgerService");
 const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
 const { borrowPersonalAssetInTrx } = require("./financeHubService");
+const { recordVpbankCreditEmail } = require("./vpbankCreditProvider");
 
 const C_REC = COLS.EMAIL_INGESTION_RECEIPTS;
 const C_CHK = COLS.EMAIL_SYNC_CHECKPOINTS;
@@ -134,7 +135,12 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
   const canReprocessManualReview = options.reprocessManualReview
     && existingReceipt?.status === "MANUAL_REVIEW"
     && existingReceipt?.failure_code === "UNMAPPED_BANK_INSTRUMENT";
-  if (existingReceipt && !canReprocessManualReview && (existingReceipt.status === "APPLIED" || existingReceipt.status === "REJECTED" || existingReceipt.status === "MANUAL_REVIEW")) {
+  const canReprocessVpbankCredit = options.reprocessVpbankCredit
+    && (existingReceipt?.status !== "REJECTED" || existingReceipt?.failure_code === "NON_FINANCIAL_DOCUMENT")
+    && !existingReceipt?.metadata?.financeProvider
+    && !existingReceipt?.metadata?.duplicateOf;
+  if (existingReceipt && !canReprocessManualReview && !canReprocessVpbankCredit
+    && (existingReceipt.status === "APPLIED" || existingReceipt.status === "REJECTED" || existingReceipt.status === "MANUAL_REVIEW")) {
     return {
       status: existingReceipt.status,
       alreadyProcessed: true,
@@ -164,7 +170,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
         [C_REC.MESSAGE_ID]: emailData.messageId || null,
         [C_REC.SENDER_ADDRESS]: rawSender,
         [C_REC.SUBJECT]: subject,
-        [C_REC.RECEIVED_AT]: emailData.date ? new Date(emailData.date) : new Date(),
+        [C_REC.RECEIVED_AT]: new Date(emailData.receivedAt || emailData.date || Date.now()),
         [C_REC.SUBJECT_HASH]: subjectHash,
         [C_REC.BODY_HASH]: bodyHash,
         [C_REC.PARSE_VERSION]: "1.0",
@@ -200,7 +206,37 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     return { status: "REJECTED", failureCode, receiptId };
   }
 
-  // 5. Nếu là sao kê định kỳ -> MANUAL_REVIEW (yêu cầu Master kiểm tra và import bằng nút chuyên dụng)
+  const vpbankCredit = await recordVpbankCreditEmail(trx, {
+    parsed, subject, receiptId, existingReceipt,
+    receivedAt: emailData.receivedAt || existingReceipt?.[C_REC.RECEIVED_AT] || emailData.date || Date.now(),
+  });
+  if (vpbankCredit) {
+    const status = vpbankCredit.failureCode ? "MANUAL_REVIEW" : "APPLIED";
+    await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
+      [C_REC.STATUS]: status,
+      [C_REC.DOCUMENT_KIND]: parsed.documentKind,
+      [C_REC.INSTRUMENT_KIND]: parsed.instrumentKind,
+      [C_REC.INSTRUMENT_MASK]: "*2340",
+      [C_REC.BUSINESS_KEY]: vpbankCredit.businessKey || null,
+      [C_REC.TRANSACTION_KIND]: parsed.transactionKind || "VPBANK_CREDIT_STATEMENT",
+      [C_REC.AMOUNT]: vpbankCredit.amount ?? existingReceipt?.[C_REC.AMOUNT] ?? null,
+      [C_REC.FAILURE_CODE]: vpbankCredit.failureCode || null,
+      [C_REC.FAILURE_MESSAGE]: null,
+      [C_REC.METADATA]: vpbankCredit.metadata || existingReceipt?.[C_REC.METADATA] || {},
+      [C_REC.TERMINAL_AT]: trx.fn.now(),
+      [C_REC.UPDATED_AT]: trx.fn.now(),
+    });
+    if (emailUid > Number(checkpoint[C_CHK.LAST_TERMINAL_UID])) {
+      await trx(TABLES.EMAIL_SYNC_CHECKPOINTS).where(C_CHK.ID, checkpoint[C_CHK.ID]).update({
+        [C_CHK.LAST_TERMINAL_UID]: emailUid,
+        [C_CHK.UPDATED_AT]: trx.fn.now(),
+      });
+    }
+    return { status, receiptId, alreadyProcessed: vpbankCredit.duplicate, failureCode: vpbankCredit.failureCode };
+  }
+  if (options.reprocessVpbankCredit) throw new Error("Email does not match the configured VPBank credit card");
+
+  // Sao kê chưa được ánh xạ cần người dùng đối soát.
   if (parsed.requiresManualStatementImport) {
     await trx(TABLES.EMAIL_INGESTION_RECEIPTS)
       .where("id", receiptId)

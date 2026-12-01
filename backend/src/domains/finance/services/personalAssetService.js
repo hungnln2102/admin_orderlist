@@ -5,6 +5,7 @@ const { debitFinancialAccount } = require("@/domains/wallets/services/walletServ
 const { allocateReceiptInTrx } = require("@/domains/invoices/services/invoiceService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const creditLedgerService = require("../credit/creditLedgerService");
+const { getVpbankCreditHistory } = require("./vpbankCreditProvider");
 const { receiptMonth, snapshotObligation } = require("./profitObligationService");
 
 const toNumber = (val) => {
@@ -623,7 +624,7 @@ async function getDebtPaymentLogs(options = {}) {
   }
 
   const rows = await query;
-  return rows.map((r) => {
+  const logs = rows.map((r) => {
     let targetName = "";
     if (r.target_type === "INSTALLMENT") {
       targetName = r.installment_name || `Hợp đồng #${r.target_id}`;
@@ -655,6 +656,13 @@ async function getDebtPaymentLogs(options = {}) {
       createdAt: r.created_at,
     };
   });
+  const vpbankLogs = options.vpbankLogs ?? (await getVpbankCreditHistory(
+    await db(TABLES.PERSONAL_ASSETS).where(COLS.PERSONAL_ASSETS.DEBT_KIND, "CREDIT_CARD"),
+    limit
+  )).logs;
+  return [...logs, ...vpbankLogs.filter((log) => !targetType || log.targetType === targetType)]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, limit);
 }
 
 async function getUnallocatedReceipts() {

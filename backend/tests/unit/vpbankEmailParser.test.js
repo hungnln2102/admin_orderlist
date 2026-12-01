@@ -108,6 +108,75 @@ test("VPBank Email Parser Suite", async (t) => {
     assert.equal(result.instrumentKind, "CREDIT_CARD");
     assert.equal(result.maskedSuffix, "2340");
     assert.equal(result.requiresManualStatementImport, true);
+    assert.equal(result.statementCycleStartDate, "2026-09-25");
+    assert.equal(result.statementCycleEndDate, "2026-10-25");
+    assert.equal(result.statementClosingBalance, null);
+  });
+
+  await t.test("parses signed closing balance from statement table cells", () => {
+    const result = parseVpbankEmail({
+      subject: "VPBank credit card statement",
+      from: "customercare@care.vpb.com.vn",
+      authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+      date: "2026-01-27T09:00:00+07:00",
+      html: [
+        "<p>VISA *2340</p>",
+        "<p>Statement period: 26/12 to 25/01/2026</p>",
+        "<table>",
+        "<tr><td>Available limit</td><td>18,000,000 VND</td></tr>",
+        "<tr><td>Closing balance</td><td>-1.234,56 VND</td></tr>",
+        "<tr><td>Minimum due</td><td>0 VND</td></tr>",
+        "</table>",
+      ].join(""),
+    });
+    assert.equal(result.statementCycleStartDate, "2025-12-26");
+    assert.equal(result.statementCycleEndDate, "2026-01-25");
+    assert.equal(result.statementClosingBalance, -1234.56);
+  });
+
+  await t.test("leaves ambiguous closing balances and invalid statement dates unresolved", () => {
+    const result = parseVpbankEmail({
+      subject: "VPBank credit card statement",
+      text: [
+        "VISA *2340",
+        "Statement period: 26/01 to 31/02/2026",
+        "Closing balance: 100 VND",
+        "Closing balance: 200 VND",
+      ].join("\n"),
+    });
+    assert.equal(result.statementCycleStartDate, null);
+    assert.equal(result.statementCycleEndDate, null);
+    assert.equal(result.statementClosingBalance, null);
+  });
+
+  await t.test("pairs Gmail statement values with their following bilingual labels in text and HTML", () => {
+    const fields = [
+      "VISA *2340",
+      "Từ 26/10/2026 đến 25/11/2026",
+      "VND -9,247,250.00",
+      "Số dư cuối kỳ / Outstanding Balance:",
+      "VND 462,362.50",
+      "Số tiền thanh toán tối thiểu / Minimum payment:",
+    ];
+    const formats = [
+      { text: fields.join("\n") },
+      { html: `<p>${fields[0]}</p><p>${fields[1]}</p><table><tr><td><strong>${fields[2]}</strong><br>${fields[3]}</td><td><strong>${fields[4]}</strong><br>${fields[5]}</td></tr></table>` },
+    ];
+    for (const body of formats) {
+      const result = parseVpbankEmail({ subject: "VPBank credit card statement", ...body });
+      assert.equal(result.statementCycleStartDate, "2026-10-26");
+      assert.equal(result.statementCycleEndDate, "2026-11-25");
+      assert.equal(result.statementClosingBalance, -9247250);
+    }
+  });
+
+  await t.test("does not treat a date or an isolated year as a statement closing balance", () => {
+    const result = parseVpbankEmail({
+      subject: "VPBank credit card statement",
+      text: ["VISA *2340", "Closing balance:", "2026", "Payment due date: 09/12/2026"].join("\n"),
+    });
+    assert.equal(result.statementClosingBalance, null);
+    assert.equal(Object.hasOwn(result, "statementMinimumDue"), false);
   });
 
   await t.test("8. Bóc tách email mã xác thực OTP / Non-transaction", () => {

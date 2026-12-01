@@ -67,6 +67,19 @@ function parseVNDAmount(raw) {
   return Number.isFinite(num) ? Math.abs(num) : null;
 }
 
+function parseSignedVNDAmount(raw) {
+  if (!raw) return null;
+  const compact = raw.replace(/\s+/g, "");
+  const localized = /^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(compact);
+  const english = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(compact);
+  const plain = /^[+-]?\d+(?:[.,]\d{1,2})?$/.test(compact);
+  if (!localized && !english && !plain) return null;
+  const normalized = localized ? compact.replace(/\./g, "").replace(",", ".")
+    : english ? compact.replace(/,/g, "") : compact.replace(",", ".");
+  const amount = Number(normalized);
+  return Number.isFinite(amount) ? amount : null;
+}
+
 function parseDateTimeVN(dateStr) {
   if (!dateStr) return null;
   const match = String(dateStr).match(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
@@ -121,6 +134,39 @@ function extractAdjacentAmount(lines, labelPattern) {
     }
   }
   return null;
+}
+
+function extractStatementDateRange(text) {
+  const match = normalizeForMatch(text).match(/(?:chu ky|ky sao ke|statement (?:period|cycle)|tu)\s*:?\s*(?:tu |from )?(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{4}))?\s*(?:den|to|[-–—])\s*(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\b/);
+  if (!match) return { start: null, end: null };
+  const [, startDay, startMonth, startYear, endDay, endMonth, endYear] = match;
+  const year = startYear || (Number(startMonth) > Number(endMonth) ? Number(endYear) - 1 : endYear);
+  const start = parseDateTimeVN(`${startDay}/${startMonth}/${year}`).slice(0, 10);
+  const end = parseDateTimeVN(`${endDay}/${endMonth}/${endYear}`).slice(0, 10);
+  const isValidDate = (value) => {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  return isValidDate(start) && isValidDate(end) && start < end ? { start, end } : { start: null, end: null };
+}
+
+function extractStatementAmount(lines, label) {
+  const beforePattern = /^vnd\s*([+-]?\s*\d[\d.,]*)$/;
+  const afterPattern = /^([+-]?\s*\d[\d.,]*)\s*(?:vnd|d)$/;
+  const amounts = new Set();
+  for (const [index, line] of lines.entries()) {
+    const normalized = normalizeForMatch(line).replace(/^[-•]\s*/, "");
+    if (!label.test(normalized)) continue;
+    const value = normalized.replace(label, "").replace(/^\s*:\s*/, "").trim();
+    const previous = normalizeForMatch(lines[index - 1]);
+    const next = normalizeForMatch(lines[index + 1]);
+    const match = value
+      ? value.match(beforePattern) || value.match(afterPattern)
+      : previous.match(beforePattern) || next.match(beforePattern) || next.match(afterPattern);
+    const amount = parseSignedVNDAmount(match?.[1]);
+    if (amount !== null) amounts.add(amount);
+  }
+  return amounts.size === 1 ? [...amounts][0] : null;
 }
 
 function extractAdjacentReference(lines) {
@@ -192,7 +238,22 @@ function parseVpbankEmail(email) {
   if (isStatement) {
     const maskedSuffix = extractCardSuffix(fullContent);
     const isCredit = /the tin dung|credit/.test(normalizedContent);
-    return { documentKind: isCredit ? "CREDIT_CARD_STATEMENT" : "DEBIT_ACCOUNT_STATEMENT", instrumentKind: isCredit ? "CREDIT_CARD" : "DEBIT_CARD", maskedSuffix, confidence: "HIGH", senderValid, isFinancial: true, requiresManualStatementImport: true };
+    const statementLines = htmlCells.length ? htmlCells : lines;
+    const cycle = extractStatementDateRange(isCredit ? `${subject}\n${statementLines.join("\n")}` : "");
+    return {
+      documentKind: isCredit ? "CREDIT_CARD_STATEMENT" : "DEBIT_ACCOUNT_STATEMENT",
+      instrumentKind: isCredit ? "CREDIT_CARD" : "DEBIT_CARD",
+      maskedSuffix,
+      ...(isCredit && {
+        statementClosingBalance: extractStatementAmount(statementLines, /^(?:(?:du no cuoi ky|so du cuoi ky)(?:\s*\/\s*outstanding balance)?|closing balance|outstanding balance at statement date)\b/),
+        statementCycleStartDate: cycle.start,
+        statementCycleEndDate: cycle.end,
+      }),
+      confidence: "HIGH",
+      senderValid,
+      isFinancial: true,
+      requiresManualStatementImport: true,
+    };
   }
 
   const isCreditCard = /the tin dung|credit card|han muc kha dung|visa|mastercard|jcb/.test(normalizedContent);
@@ -221,7 +282,8 @@ function parseVpbankEmail(email) {
   const observedBalance = parseVNDAmount(rawAvailable);
 
   if (isCreditCard) {
-    return { documentKind: "CREDIT_CARD_TRANSACTION", instrumentKind: "CREDIT_CARD", maskedSuffix, sourceAccountNumber, transactionKind: isPaymentToCard ? "CARD_PAYMENT" : "CARD_SPEND", amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, availableLimitObserved: observedBalance, observedBalanceAfter: null, confidence: amount && (maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };
+    const availableLimitObserved = parseSignedVNDAmount(rawAvailable?.replace(/\s*(?:VND|\u0111)\s*$/i, ""));
+    return { documentKind: "CREDIT_CARD_TRANSACTION", instrumentKind: "CREDIT_CARD", maskedSuffix, sourceAccountNumber, transactionKind: isPaymentToCard ? "CARD_PAYMENT" : "CARD_SPEND", amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, availableLimitObserved, observedBalanceAfter: null, confidence: amount && (maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };
   }
 
   const isOutflow = /-\s*[\d.,]+/.test(rawAmount || "") || /rut tien|thanh toan|chuyen tien di|chi tieu/.test(normalizedContent);

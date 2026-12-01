@@ -12,6 +12,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   const { db, TABLES, COLS } = require("@/db");
   const { saveMailboxConfig } = require("@/domains/finance/services/vpbankMailboxConfigService");
   const { ingestEmailMessage } = require("@/domains/finance/services/vpbankEmailIngestionService");
+  const { getVpbankCreditHistory } = require("@/domains/finance/services/vpbankCreditProvider");
+  test.after(() => db.destroy());
 
   test("VPBank ingestion uses an isolated database and restores mailbox configuration", async () => {
     const originalKey = process.env.VPBANK_MAILBOX_ENCRYPTION_KEY;
@@ -196,7 +198,196 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       else await db(TABLES.SYSTEM_CONFIGS).where(COLS.SYSTEM_CONFIGS.CONFIG_KEY, configKey).del();
       if (originalKey === undefined) delete process.env.VPBANK_MAILBOX_ENCRYPTION_KEY;
       else process.env.VPBANK_MAILBOX_ENCRYPTION_KEY = originalKey;
-      await db.destroy();
+    }
+  });
+
+  test("VPBank credit provider deduplicates statements, preserves newer movement, and rejects conflicts", async () => {
+    const suffix = String(Date.now()).slice(-6);
+    const mailboxAlias = `vpbank-credit-${suffix}@example.test`;
+    let assetId;
+    try {
+      const [asset] = await db(TABLES.PERSONAL_ASSETS).insert({
+        name: `VPBank credit observation ${suffix}`,
+        type: "DEBT_PAYABLE",
+        amount: 1000000,
+        debt_kind: "CREDIT_CARD",
+        debt_initial_limit: 20000000,
+        bank_name: "VPBank",
+        card_last_digits: "2340",
+      }).returning("id");
+      assetId = asset.id || asset;
+
+      const statement = {
+        uid: 91001,
+        subject: "VPBank VISA Super Shopee Platinum Credit statement",
+        from: "customercare@care.vpb.com.vn",
+        authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+        receivedAt: "2026-10-26T09:00:00+07:00",
+        html: "<p>VISA *2340</p><p>Statement period: 26/09 to 25/10/2026</p><table><tr><td>Available limit</td><td>19,000,000 VND</td></tr><tr><td>Closing balance</td><td>-1,000,000 VND</td></tr><tr><td>Minimum due</td><td>50,000 VND</td></tr></table>",
+      };
+      const movement = {
+        uid: 91003,
+        subject: "VPBank xin thong bao bien dong so du The tin dung cua Quy khach",
+        from: "customercare@care.vpb.com.vn",
+        authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+        text: "- 200,000 VND\nSo tien thay doi / Changed Amount\nFOODY\nNoi dung / Transaction Content\n18,500,000 VND\nHan muc con lai / Available Limit\nVISA *2340\n06/11/2026 13:13:37\nVPB9100300000001\nMa giao dich / Transaction Code",
+      };
+      assert.equal((await ingestEmailMessage(movement, { mailboxAlias })).status, "APPLIED");
+      const older = await ingestEmailMessage({ ...statement, receivedAt: "2026-11-07T09:00:00+07:00" }, { mailboxAlias });
+      assert.equal(older.status, "APPLIED");
+      const duplicate = await ingestEmailMessage({ ...statement, uid: 91002 }, { mailboxAlias });
+      assert.equal(duplicate.status, "APPLIED");
+      assert.equal(duplicate.alreadyProcessed, true);
+
+      const changed = await ingestEmailMessage({ ...statement, uid: 91005, html: statement.html.replace("-1,000,000", "-1,100,000") }, { mailboxAlias });
+      assert.equal(changed.status, "MANUAL_REVIEW");
+      assert.equal(changed.failureCode, "VPBANK_CREDIT_EVIDENCE_CONFLICT");
+      const duplicateReceipt = await db(TABLES.EMAIL_INGESTION_RECEIPTS).where("id", duplicate.receiptId).first();
+      assert.equal(String(duplicateReceipt.metadata.duplicateOf), String(older.receiptId));
+      const storedAsset = await db(TABLES.PERSONAL_ASSETS).where("id", assetId).first();
+      const history = await getVpbankCreditHistory([storedAsset]);
+      const profile = history.profiles.get(Number(assetId));
+      assert.equal(profile.availableLimit, 18500000);
+      assert.equal(profile.latestStatement.availableLimit, 19000000);
+      assert.equal(history.logs.filter((row) => row.targetType === "VPBANK_CREDIT_STATEMENT").length, 1);
+      assert.equal(Number(storedAsset.amount), 1000000);
+    } finally {
+      await db(TABLES.EMAIL_INGESTION_RECEIPTS).where({ mailbox_alias: mailboxAlias }).del();
+      await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
+      if (assetId) {
+        await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
+        await db(TABLES.PERSONAL_ASSETS).where("id", assetId).del();
+      }
+    }
+  });
+
+  test("VPBank credit statements reconcile manual repayments against the applicable baseline", async () => {
+    const mailboxAlias = `vpbank-manual-${Date.now()}@example.test`;
+    const sender = {
+      from: "customercare@care.vpb.com.vn",
+      authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+    };
+    let assetId;
+    try {
+      const [asset] = await db(TABLES.PERSONAL_ASSETS).insert({
+        name: "VPBank manual payment fixture", type: "DEBT_PAYABLE", amount: 1000000,
+        debt_kind: "CREDIT_CARD", debt_initial_limit: 20000000, bank_name: "VPBank", card_last_digits: "2340",
+      }).returning("*");
+      assetId = asset.id;
+      const statements = [
+        [93001, "26/09/2026", "25/10/2026", "1,000,000"],
+        [93002, "26/10/2026", "25/11/2026", "850,000"],
+        [93004, "26/11/2026", "25/12/2026", "625,000"],
+      ];
+      for (const [uid, start, end, closing] of statements) {
+        const result = await ingestEmailMessage({
+          ...sender, uid,
+          subject: "VPBank VISA Super Shopee Platinum Credit statement",
+          html: `<p>VISA *2340</p><p>Statement period: ${start} to ${end}</p><table><tr><td>Closing balance</td><td>-${closing} VND</td></tr></table>`,
+        }, { mailboxAlias });
+        assert.equal(result.status, "APPLIED");
+      }
+
+      await db(TABLES.DEBT_PAYMENT_LOGS).insert([
+        [100000, "2026-11-01"], [100000, "2026-11-25"],
+        [150000, "2026-12-01"], [350000, "2026-12-10"], [100000, "2026-12-21"], [400000, "2026-12-26"],
+      ].map(([amount, paymentDate]) => ({
+        target_type: "PERSONAL_DEBT", target_id: assetId, amount, payment_date: paymentDate,
+        reference_code: `manual-pay:${assetId}:${paymentDate}`,
+        created_at: `${paymentDate}T09:00:00+07:00`,
+      })));
+      const movement = await ingestEmailMessage({
+        ...sender, uid: 93003,
+        subject: "VPBank xin thong bao bien dong so du The tin dung cua Quy khach",
+        text: "+ 150,000 VND\nSo tien thay doi / Changed Amount\nThanh toan the tin dung\nNoi dung / Transaction Content\n19,300,000 VND\nHan muc con lai / Available Limit\nVISA *2340\n10/12/2026 13:13:37\nVPB9300300000001\nMa giao dich / Transaction Code",
+      }, { mailboxAlias });
+      assert.equal(movement.status, "APPLIED");
+
+      const { logs } = await getVpbankCreditHistory([asset]);
+      const november = logs.find((log) => log.statement?.cycleCloseDate === "2026-11-25").statement;
+      assert.equal(november.manualRepaymentsAmount, 200000);
+      assert.equal(november.limitDifference, -50000);
+      assert.equal(november.estimatedInterest, 50000);
+      const december = logs.find((log) => log.statement?.cycleCloseDate === "2026-12-25").statement;
+      assert.equal(december.manualRepaymentsAmount, 100000);
+      assert.equal(december.manualRepaymentNeedsReview, true);
+      assert.equal(december.limitDifference, -25000);
+      assert.equal(december.estimatedInterest, null);
+    } finally {
+      await db(TABLES.EMAIL_INGESTION_RECEIPTS).where({ mailbox_alias: mailboxAlias }).del();
+      await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
+      if (assetId) {
+        await db(TABLES.DEBT_PAYMENT_LOGS).where({ target_type: "PERSONAL_DEBT", target_id: assetId }).del();
+        await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
+        await db(TABLES.PERSONAL_ASSETS).where("id", assetId).del();
+      }
+    }
+  });
+
+  test("VPBank credit statements estimate interest only across consecutive no-movement cycles", async () => {
+    const suffix = String(Date.now()).slice(-6);
+    const mailboxAlias = `vpbank-interest-${suffix}@example.test`;
+    let assetId;
+    const statementEmail = (uid, start, end, closing) => ({
+      uid,
+      subject: "VPBank VISA Super Shopee Platinum Credit statement",
+      from: "customercare@care.vpb.com.vn",
+      authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+      html: `<p>VISA *2340</p><p>Statement period: ${start} to ${end}</p><table><tr><td>Closing balance</td><td>${closing.toLocaleString("en-US")} VND</td></tr></table>`,
+    });
+    try {
+      const [asset] = await db(TABLES.PERSONAL_ASSETS).insert({
+        name: `VPBank interest observation ${suffix}`, type: "DEBT_PAYABLE", amount: 1000000,
+        debt_kind: "CREDIT_CARD", debt_initial_limit: 20000000, bank_name: "VPBank", card_last_digits: "2340",
+      }).returning("*");
+      assetId = asset.id;
+      const statements = [
+        statementEmail(92001, "26/09/2026", "25/10/2026", -1000000),
+        statementEmail(92002, "26/10/2026", "25/11/2026", -1200000),
+        statementEmail(92003, "26/11/2026", "25/12/2026", -1200000),
+        statementEmail(92004, "26/12/2026", "25/01/2027", -1100000),
+        statementEmail(92005, "26/02/2027", "25/03/2027", -1400000),
+      ];
+      for (const email of statements) {
+        assert.equal((await ingestEmailMessage(email, { mailboxAlias })).status, "APPLIED");
+      }
+
+      const getStatements = async () => {
+        const { logs } = await getVpbankCreditHistory([asset]);
+        return new Map(logs.filter((log) => log.targetType === "VPBANK_CREDIT_STATEMENT")
+          .map((log) => [log.paymentDate, log.statement]));
+      };
+      const before = await getStatements();
+      assert.equal(before.get("2026-10-25").estimatedInterest, null);
+      assert.equal(before.get("2026-11-25").estimatedInterest, 200000);
+      assert.equal(before.get("2026-11-25").limitDifference, -200000);
+      assert.equal(before.get("2026-12-25").estimatedInterest, 0);
+      assert.equal(before.get("2026-12-25").limitDifference, 0);
+      assert.equal(before.get("2027-01-25").estimatedInterest, null);
+      assert.equal(before.get("2027-01-25").limitDifference, 100000);
+      assert.equal(before.get("2027-03-25").estimatedInterest, null);
+      assert.equal(before.get("2027-03-25").limitDifference, null);
+
+      const lateMovement = {
+        uid: 92006,
+        subject: "VPBank xin thong bao bien dong so du The tin dung cua Quy khach",
+        from: statements[0].from,
+        authenticationResults: statements[0].authenticationResults,
+        receivedAt: "2027-03-26T09:00:00+07:00",
+        text: "- 100,000 VND\nSo tien thay doi / Changed Amount\nFOODY\nNoi dung / Transaction Content\n18,500,000 VND\nHan muc con lai / Available Limit\nVISA *2340\n20/11/2026 13:13:37\nVPB9200600000001\nMa giao dich / Transaction Code",
+      };
+      assert.equal((await ingestEmailMessage(lateMovement, { mailboxAlias })).status, "APPLIED");
+      const after = await getStatements();
+      assert.equal(after.get("2026-11-25").estimatedInterest, null);
+      assert.equal(after.get("2026-11-25").limitDifference, 300000);
+      assert.equal(after.get("2026-12-25").estimatedInterest, 0);
+    } finally {
+      await db(TABLES.EMAIL_INGESTION_RECEIPTS).where({ mailbox_alias: mailboxAlias }).del();
+      await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
+      if (assetId) {
+        await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
+        await db(TABLES.PERSONAL_ASSETS).where("id", assetId).del();
+      }
     }
   });
 }

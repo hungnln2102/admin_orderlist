@@ -37,7 +37,7 @@ async function updateCheckpointState(mailboxAlias, state, error = null) {
 }
 
 async function ingestUid(client, uid, mailboxAlias, uidValidity) {
-  const message = await client.fetchOne(uid, { uid: true, source: true }, { uid: true });
+  const message = await client.fetchOne(uid, { uid: true, source: true, internalDate: true }, { uid: true });
   if (!message?.source) return { status: "MISSING" };
 
   const simpleParser = getSimpleParser();
@@ -50,6 +50,7 @@ async function ingestUid(client, uid, mailboxAlias, uidValidity) {
     html: parsed.html,
     from: parsed.from,
     date: parsed.date,
+    receivedAt: message.internalDate,
     messageId: parsed.messageId,
     authenticationResults: parsed.headers?.get ? parsed.headers.get("authentication-results") || "" : "",
   }, {

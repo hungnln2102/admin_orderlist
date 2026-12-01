@@ -524,10 +524,14 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
               ].map((item) => {
                 const schedule = getDebtSchedule(item);
                 const limit = item.debtInitialLimit ?? 0;
+                const vpbank = item.vpbankCredit;
+                const statement = vpbank?.latestStatement;
+                const observedLimit = vpbank?.availableLimit ?? null;
                 const hasLimit = item.isPayable &&
                   (item.debtKind === "CREDIT_CARD" || item.debtKind === "OVERDRAFT") &&
                   Number.isFinite(limit) && limit > 0;
                 const limitDifference = limit - item.amount;
+                const estimatedDebt = hasLimit && observedLimit !== null ? limit - observedLimit : null;
 
                 return (
                   <div key={item.id} className="py-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 hover:bg-slate-800/20 px-2 rounded-lg transition-colors">
@@ -583,22 +587,39 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    {hasLimit ? (
+                    {hasLimit || observedLimit !== null || statement ? (
                       <dl className="col-span-2 space-y-1 text-xs">
-                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                          <dt className="text-slate-300">Dư nợ / Hạn mức</dt>
+                        {hasLimit && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <dt className="text-slate-300">{estimatedDebt !== null ? "Dư nợ ước tính hiện tại / Hạn mức" : "Dư nợ / Hạn mức"}</dt>
                           <dd className="font-mono font-bold text-rose-300">
-                            {formatNumber(item.amount)} <span className="font-medium text-slate-300">/ {formatVND(limit)}</span>
+                            {formatNumber(estimatedDebt ?? item.amount)} <span className="font-medium text-slate-300">/ {formatVND(limit)}</span>
                           </dd>
-                        </div>
-                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                          <dt className="text-slate-300">Hạn mức còn lại</dt>
-                          <dd className="font-mono font-semibold text-cyan-300">{formatVND(Math.max(0, limitDifference))}</dd>
-                        </div>
-                        {limitDifference < 0 && (
+                        </div>}
+                        {observedLimit !== null && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <dt className="text-slate-300">
+                              Hạn mức khả dụng (VPBank)
+                              {vpbank?.availableLimitObservedAt && <span className="ml-2 text-slate-400">{formatDateVN(vpbank.availableLimitObservedAt)}</span>}
+                            </dt>
+                            <dd className="font-mono font-semibold text-cyan-300">{formatVND(observedLimit)}</dd>
+                          </div>
+                        )}
+                        {hasLimit && observedLimit === null && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <dt className="text-slate-300">Hạn mức còn lại</dt>
+                            <dd className="font-mono font-semibold text-cyan-300">{formatVND(Math.max(0, limitDifference))}</dd>
+                          </div>
+                        )}
+                        {hasLimit && observedLimit === null && limitDifference < 0 && (
                           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-amber-300">
                             <dt>Vượt hạn mức</dt>
                             <dd className="font-mono font-semibold">{formatVND(-limitDifference)}</dd>
+                          </div>
+                        )}
+                        {statement && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <dt className="text-slate-300">Dư nợ sao kê ngày {formatDateVN(statement.cycleCloseDate)}</dt>
+                            <dd className="font-mono font-semibold text-slate-200">{formatVND(statement.closingDebt)}</dd>
                           </div>
                         )}
                       </dl>
@@ -712,7 +733,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-900/60 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   <th className="py-3 px-3.5 whitespace-nowrap">Ngày</th>
-                  <th className="py-3 px-3.5 whitespace-nowrap">Vay / Trả</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap">Loại nhật ký</th>
                   <th className="py-3 px-3.5 whitespace-nowrap text-right">Số Tiền</th>
                   <th className="py-3 px-3.5 whitespace-nowrap">Khoản Nợ / Mục</th>
                   <th className="py-3 px-3.5">Ghi Chú & Chi Tiết Đối Chiếu</th>
@@ -723,6 +744,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                   const isBorrow = item.targetType === "PERSONAL_DEBT_BORROW";
                   const isPay = item.targetType === "PERSONAL_DEBT";
                   const isInstallment = item.targetType === "INSTALLMENT";
+                  const isStatement = item.targetType === "VPBANK_CREDIT_STATEMENT";
 
                   const timeStr = formatTimeVN(item.createdAt);
 
@@ -754,15 +776,24 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                             ⏱ Trả Góp {item.periodMonth ? `(Kỳ ${item.periodMonth})` : ""}
                           </span>
                         )}
+                        {isStatement && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/30 inline-flex items-center gap-1">
+                            <CreditCard className="w-3 h-3" />
+                            Sao kê VPBank
+                          </span>
+                        )}
                       </td>
 
                       {/* Cột 3: Số Tiền */}
                       <td className="py-2.5 px-3.5 whitespace-nowrap text-right font-mono font-bold align-top">
                         <span className={`text-sm ${
-                          isBorrow ? "text-amber-300" : "text-emerald-400"
+                          isStatement ? "text-violet-300" : isBorrow ? "text-amber-300" : "text-emerald-400"
                         }`}>
-                          {isBorrow ? `+ ${formatVND(item.amount)}` : `– ${formatVND(item.amount)}`}
+                          {isStatement
+                            ? (item.statement?.limitDifference == null ? "—" : formatVND(item.statement.limitDifference))
+                            : isBorrow ? `+ ${formatVND(item.amount)}` : `– ${formatVND(item.amount)}`}
                         </span>
+                        {isStatement && <div className="text-[10px] font-normal text-slate-400">Chênh lệch hạn mức</div>}
                       </td>
 
                       {/* Cột 4: Khoản Nợ / Mục */}
@@ -778,6 +809,23 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
 
                       {/* Cột 5: Ghi Chú & Chi Tiết Đối Chiếu */}
                       <td className="py-2.5 px-3.5 align-top">
+                        {item.statement && (
+                          <div className="text-xs text-slate-200">
+                            Dư nợ chốt kỳ {formatVND(item.statement.closingDebt)} · Hạn mức quy đổi theo sao kê {formatVND(item.statement.availableLimit)}
+                            {item.statement.estimatedInterest != null && (
+                              <> · Lãi ước tính {formatVND(item.statement.estimatedInterest)}</>
+                            )}
+                            {(item.statement.manualRepaymentsAmount ?? 0) > 0 && (
+                              <> · Trả nợ đã note {formatVND(item.statement.manualRepaymentsAmount)}</>
+                            )}
+                            {item.statement.manualRepaymentNeedsReview && (
+                              <> · Cần đối chiếu khoản trả nợ cùng ngày</>
+                            )}
+                            {item.statement.closingDebtDifference != null && item.statement.closingDebtDifference < 0 && (
+                              <> · Dư nợ giảm {formatVND(-item.statement.closingDebtDifference)} so với kỳ trước</>
+                            )}
+                          </div>
+                        )}
                         {isDisplayNote(item.note) && (
                           <div className="text-xs text-slate-200 font-medium">{item.note}</div>
                         )}
@@ -797,7 +845,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                               🏦 {item.financialAccountName}
                             </span>
                           )}
-                          {!isDisplayNote(item.note) && !item.merchantName && !item.referenceCode && !item.financialAccountName && (
+                          {!item.statement && !isDisplayNote(item.note) && !item.merchantName && !item.referenceCode && !item.financialAccountName && (
                             <span className="text-slate-500 text-xs italic">—</span>
                           )}
                         </div>
