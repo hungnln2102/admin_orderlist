@@ -201,6 +201,102 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
     }
   });
 
+  test("VPBank overdraft interest debit settles interest once and requires a mapping", async () => {
+    const ledgerService = require("@/domains/finance/credit/creditLedgerService");
+    const { getDebtPaymentLogs } = require("@/domains/finance/services/personalAssetService");
+    const mailboxAlias = `vpbank-overdraft-${Date.now()}@example.test`;
+    const reference = `VPB${Date.now()}07`;
+    const email = {
+      uid: 94001, subject: "VPBank Thong bao bien dong so du tai khoan thanh toan",
+      from: "customercare@care.vpb.com.vn",
+      authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+      text: `Tai khoan 4541xxxx9401\nDebit Account: 123445419401\nSo tien: - 300 VND\nNoi dung: Thanh toan lai thau chi\nThoi gian: 03/11/2026 09:00:00\nMa giao dich: ${reference}`,
+    };
+    let accountId;
+    try {
+      const account = await ledgerService.createCreditAccount({
+        productKind: "OVERDRAFT", displayName: "VPBank overdraft email fixture", openingPrincipal: 365000,
+        effectiveAt: "2026-09-25T12:00:00+07:00", evidenceReference: reference,
+        rule: { statementCloseDay: 26, dailyCutoffTime: "17:00", interestCollectionDay: 3,
+          annualRatePercent: 30, dayCountBasis: 365, roundingPolicy: "HALF_UP", timezone: "Asia/Bangkok" },
+      });
+      accountId = Number(account.id);
+      await ledgerService.accrueOverdraftInterestForDate("2026-10-25");
+      const statements = await ledgerService.closeOverdraftStatements("2026-10-26");
+      const statementId = statements.find((item) => item.accountId === accountId).statementId;
+
+      const missing = await ingestEmailMessage(email, { mailboxAlias });
+      assert.equal(missing.status, "MANUAL_REVIEW");
+      assert.equal(missing.failureCode, "UNMAPPED_VPBANK_OVERDRAFT");
+      const ledgerQuery = () => db(TABLES.CREDIT_ACCOUNT_LEDGER).where({ account_id: accountId });
+      assert.equal(await ledgerQuery().where({ event_type: "INTEREST_COLLECTION" }).first(), undefined);
+
+      await db(TABLES.BANK_INSTRUMENT_MAPPINGS).insert({
+        provider: "VPBANK", instrument_kind: "BANK_ACCOUNT", masked_suffix: "9401", account_number: "123445419401",
+        linked_credit_account_id: accountId, status: "ACTIVE",
+      });
+      const noStatement = await ingestEmailMessage({
+        ...email, uid: 94003, text: email.text.replace("03/11/2026", "04/11/2026").replace(reference, `${reference}3`),
+      }, { mailboxAlias });
+      assert.equal(noStatement.status, "MANUAL_REVIEW");
+      assert.equal(noStatement.failureCode, "VPBANK_OVERDRAFT_STATEMENT_NOT_FOUND");
+      const exceeds = await ingestEmailMessage({
+        ...email, uid: 94004, text: email.text.replace("300 VND", "301 VND").replace(reference, `${reference}4`),
+      }, { mailboxAlias });
+      assert.equal(exceeds.status, "MANUAL_REVIEW");
+      assert.equal(exceeds.failureCode, "VPBANK_OVERDRAFT_AMOUNT_EXCEEDS_INTEREST");
+      assert.equal(await ledgerQuery().where({ event_type: "INTEREST_COLLECTION" }).first(), undefined);
+      const applied = await ingestEmailMessage(email, { mailboxAlias, reprocessManualReview: true });
+      assert.equal(applied.status, "APPLIED");
+      const replay = await ingestEmailMessage({ ...email, uid: 94002 }, { mailboxAlias });
+      assert.equal(replay.status, "APPLIED");
+      const manualReplay = await ledgerService.recordOverdraftInterestCollection(statementId, {
+        amount: 300,
+        effectiveAt: "2026-11-03T09:00:00+07:00",
+        idempotencyKey: `manual-overdraft-replay:${reference}`,
+        sourceReference: reference,
+      });
+      assert.equal(manualReplay.alreadyProcessed, true);
+
+      const receipt = await db(TABLES.EMAIL_INGESTION_RECEIPTS).where({ id: applied.receiptId }).first();
+      assert.equal(receipt.transaction_kind, "OVERDRAFT_INTEREST_COLLECTION");
+      const entries = await ledgerQuery().where({ event_type: "INTEREST_COLLECTION" });
+      assert.equal(entries.length, 1);
+      assert.equal(String(receipt.ledger_id), String(entries[0].id));
+      assert.equal(String(manualReplay.ledger.id), String(entries[0].id));
+      assert.equal(String(entries[0].statement_id), String(statementId));
+      assert.equal(Number(entries[0].interest_delta), -300);
+      assert.equal(Number(entries[0].principal_delta), 0);
+      assert.equal(Number(entries[0].fee_delta), 0);
+      assert.equal(Number((await ledgerQuery().sum({ principal: "principal_delta" }).first()).principal), 365000);
+      const statement = await db(TABLES.CREDIT_STATEMENTS).where({ id: statementId }).first();
+      assert.equal(statement.status, "INTEREST_COLLECTED");
+      const targetType = "VPBANK_OVERDRAFT_INTEREST_COLLECTION";
+      const journal = (await getDebtPaymentLogs({ targetType })).filter((row) => row.targetId === accountId);
+      assert.equal(journal.length, 1);
+      assert.equal(journal[0].targetType, targetType);
+      assert.equal(journal[0].amount, 300);
+      assert.equal(journal[0].referenceCode, reference);
+      assert.equal(journal[0].paymentDate, "2026-11-03");
+      assert.equal((await getDebtPaymentLogs({ targetType: "PERSONAL_DEBT" }))
+        .some((row) => row.referenceCode === reference), false);
+    } finally {
+      await db(TABLES.EMAIL_INGESTION_RECEIPTS).where({ mailbox_alias: mailboxAlias }).del();
+      await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
+      if (accountId) {
+        const ledgerIds = await db(TABLES.CREDIT_ACCOUNT_LEDGER).where({ account_id: accountId }).pluck("id");
+        await db(TABLES.CREDIT_PAYMENT_ALLOCATIONS).whereIn("payment_ledger_id", ledgerIds).orWhereIn("target_ledger_id", ledgerIds).del();
+        await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where({ linked_credit_account_id: accountId }).del();
+        await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where({ account_id: accountId }).del();
+        await db(TABLES.CREDIT_INTEREST_ACCRUALS).where({ account_id: accountId }).del();
+        await db(TABLES.CREDIT_ACCOUNT_LEDGER).where({ account_id: accountId }).del();
+        await db(TABLES.CREDIT_STATEMENTS).where({ account_id: accountId }).del();
+        await db(TABLES.CREDIT_ACCOUNT_RULE_VERSIONS).where({ account_id: accountId }).del();
+        await db(TABLES.CREDIT_ACCOUNTS).where({ id: accountId }).del();
+      }
+    }
+  });
+
   test("VPBank credit provider deduplicates statements, preserves newer movement, and rejects conflicts", async () => {
     const suffix = String(Date.now()).slice(-6);
     const mailboxAlias = `vpbank-credit-${suffix}@example.test`;

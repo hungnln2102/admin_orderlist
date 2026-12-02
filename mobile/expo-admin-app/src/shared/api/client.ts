@@ -21,5 +21,20 @@ export async function fetchHealth(): Promise<HealthResponse> {
     throw new Error(`Health check failed: HTTP ${response.status}`);
   }
 
-  return (await response.json()) as HealthResponse;
+  const payload: Partial<HealthResponse> | null = await response.json();
+  if (
+    payload?.status !== "ok" ||
+    payload.database !== "connected" ||
+    typeof payload.version !== "string" ||
+    typeof payload.timestamp !== "string"
+  ) {
+    throw new Error("Phản hồi kiểm tra kết nối không đúng định dạng.");
+  }
+
+  return {
+    status: payload.status,
+    database: payload.database,
+    version: payload.version,
+    timestamp: payload.timestamp,
+  };
 }

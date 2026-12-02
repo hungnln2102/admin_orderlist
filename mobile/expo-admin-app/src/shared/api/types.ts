@@ -1,6 +1,6 @@
 export type HealthResponse = {
-  status: string;
-  uptime: number;
-  dbConnected: boolean;
-  redisConnected: boolean;
+  status: "ok";
+  version: string;
+  database: "connected";
+  timestamp: string;
 };

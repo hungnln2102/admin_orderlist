@@ -179,6 +179,44 @@ test("VPBank Email Parser Suite", async (t) => {
     assert.equal(Object.hasOwn(result, "statementMinimumDue"), false);
   });
 
+  await t.test("parses a VPBank overdraft interest debit and preserves its bank reference", () => {
+    const result = parseVpbankEmail({
+      subject: "VPBank transaction notification",
+      from: "customercare@care.vpb.com.vn",
+      authenticationResults: "mx.google.com; dkim=pass header.d=care.vpb.com.vn;",
+      text: [
+        "Thẻ *8181",
+        "Tài khoản trích nợ: 1234567890",
+        "Số tiền trích nợ: 250.000 VND",
+        "Nội dung: Thanh toán lãi thấu chi",
+        "Mã giao dịch: FT2612030019283",
+        "Thời gian: 03/12/2026 08:15:00",
+      ].join("\n"),
+    });
+    assert.equal(result.documentKind, "OVERDRAFT_INTEREST_COLLECTION");
+    assert.equal(result.transactionKind, "OVERDRAFT_INTEREST_COLLECTION");
+    assert.equal(result.instrumentKind, "DEBIT_CARD");
+    assert.equal(result.direction, "OUTFLOW");
+    assert.equal(result.signedAmount, -250000);
+    assert.equal(result.amount, 250000);
+    assert.equal(result.maskedSuffix, "8181");
+    assert.equal(result.sourceAccountNumber, "1234567890");
+    assert.equal(result.referenceCode, "FT2612030019283");
+    assert.equal(result.occurredAt, "2026-12-03T08:15:00+07:00");
+  });
+
+  await t.test("does not use the email date as the overdraft collection timestamp", () => {
+    const result = parseVpbankEmail({
+      subject: "VPBank transaction notification",
+      date: "2026-12-04T00:00:00Z",
+      text: "Thanh toán lãi thấu chi\nSố tiền: -250.000 VND",
+    });
+    assert.equal(result.documentKind, "OVERDRAFT_INTEREST_COLLECTION");
+    assert.equal(result.signedAmount, -250000);
+    assert.equal(result.occurredAt, null);
+    assert.equal(result.confidence, "MEDIUM");
+  });
+
   await t.test("8. Bóc tách email mã xác thực OTP / Non-transaction", () => {
     const email = {
       subject: "Mã xác thực OTP giao dịch trực tuyến VPBank",

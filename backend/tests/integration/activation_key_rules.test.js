@@ -223,6 +223,8 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
     const suffix = randomUUID();
     const orderCode = `TEST-ADOBE-PACKAGE-${suffix}`;
     const sharedOrderCode = `TEST-ADOBE-SHARED-${suffix}`;
+    const fullPackageKey = activationKeyService.generateOrderActivationKey();
+    const fullPackageOrder = `TEST-ADOBE-FULL-${suffix}`;
     const contact = "package-customer@example.test";
     const expiredAt = new Date(Date.now() + 2 * 86_400_000);
     const [product] = await db(TABLES.PRODUCT_NAMES)
@@ -274,9 +276,11 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
       await keyQuery().update({ target_variant_tag: suffix });
       await orderQuery().update({ status: "PAID" });
       const checkedCandidates = [];
+      let verificationUnavailable = false;
       const validateReplacement = async ({ account, statusProviderKey }) => {
         assert.equal(statusProviderKey, "fix_ades_status");
         checkedCandidates.push(account);
+        if (verificationUnavailable) return { status_type: "unknown" };
         return { status_type: account.includes("expired-candidate") ? "expired" : "active" };
       };
       const recover = (recovery, byOrder = false) => activationKeyService.activateKeyWithTransaction({
@@ -285,6 +289,39 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
         recovery,
         validateReplacement,
       });
+      const fullSlot = await addSlot("full");
+      const fullPackageId = await addPackage(fullSlot);
+      await db(TABLES.ORDER_LIST).insert({
+        id_order: fullPackageOrder, contact, status: "PAID", expired_at: expiredAt,
+        id_product: variant.id, supply_id: supplier.id, slot: fullSlot.account,
+      });
+      await db(TABLES.ACTIVATION_KEYS).insert({
+        key_code: fullPackageKey, product_name_id: product.id, status: "ACTIVATED", id_order: fullPackageOrder,
+        package_product_id: fullPackageId, account_slot_id: fullSlot.id, assigned_account: fullSlot.account,
+        activated_at: db.fn.now(),
+      });
+      const extraSlots = [];
+      for (const label of ["spare-a", "spare-b", "spare-c"]) {
+        const spare = await addSlot(label);
+        extraSlots.push({ ...spare, packageId: await addPackage(spare) });
+      }
+      const beforeVerificationKey = await keyQuery().first();
+      const beforeVerificationOrder = await orderQuery().first();
+      verificationUnavailable = true;
+      assert.deepEqual(await recover("check"), { verificationUnavailable: true });
+      assert.deepEqual(new Set(checkedCandidates), new Set([original, ...extraSlots].map((item) => item.account)));
+      assert.deepEqual(await keyQuery().first(), beforeVerificationKey);
+      assert.deepEqual(await orderQuery().first(), beforeVerificationOrder);
+      assert.deepEqual(await outboxQuery(), []);
+      assert.equal((await db(TABLES.ACCOUNT_SLOTS).whereIn("id", [original, ...extraSlots].map((item) => item.id)).where("status", "AVAILABLE")).length, 4);
+      assert.equal((await db(TABLES.PACKAGE_PRODUCT).whereIn("id", [packageId, ...extraSlots.map((item) => item.packageId)])).length, 4);
+      verificationUnavailable = false;
+      const nextAttempt = await recover("check");
+      assert.equal(nextAttempt.validatedStatus.status_type, "active");
+      assert.equal(nextAttempt.account, extraSlots.at(-1).account);
+      await keyQuery().update({ package_product_id: null, account_slot_id: null, assigned_account: null, activated_at: null });
+      await orderQuery().update({ slot: null });
+      await db(TABLES.PACKAGE_PRODUCT).whereIn("id", extraSlots.map((item) => item.packageId)).del();
       const initialExpired = await addSlot("expired-candidate-initial");
       const initialExpiredPackageId = await addPackage(initialExpired);
       const initial = await recover("check");
@@ -442,6 +479,8 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
     } finally {
       await outboxQuery().del();
       await systemConfigService.set(topicKey, previousTopic);
+      await db(TABLES.ACTIVATION_KEYS).where("key_code", fullPackageKey).del();
+      await db(TABLES.ORDER_LIST).where("id_order", fullPackageOrder).del();
       await db(TABLES.ACTIVATION_KEYS).where("id_order", sharedOrderCode).del();
       await db(TABLES.ORDER_LIST).where("id_order", sharedOrderCode).del();
       await db(TABLES.ACTIVATION_KEYS).where("id_order", orderCode).del();

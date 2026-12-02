@@ -229,10 +229,11 @@ export type DebtPaymentTargetType =
   | "PERSONAL_DEBT_BORROW"
   | "INSTALLMENT"
   | "FIXED_COST"
-  | "VPBANK_CREDIT_STATEMENT";
+  | "VPBANK_CREDIT_STATEMENT"
+  | "VPBANK_OVERDRAFT_INTEREST_COLLECTION";
 
 export interface DebtPaymentLogItem {
-  id: number;
+  id: number | string;
   targetType: DebtPaymentTargetType;
   targetId: number;
   targetName: string;

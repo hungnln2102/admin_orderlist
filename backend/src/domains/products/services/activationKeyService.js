@@ -664,6 +664,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
 
     let validatedStatus;
     let [slot] = availableSlots;
+    let verificationUnavailable = false;
     if (needsValidation) {
       slot = null;
       const rejectedPackages = [];
@@ -680,6 +681,10 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
           return { candidate: { validationKey, account: candidate.account_username, statusProviderKey } };
         }
         const status = validations.get(validationKey);
+        if (status?.status_type === "unknown") {
+          verificationUnavailable = true;
+          continue;
+        }
         if (["expired", "not_found"].includes(status?.status_type)) {
           rejectedPackages.push({ packageId: candidatePackage.id, slotId: candidate.slot_id });
         }
@@ -694,6 +699,10 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
     }
 
     if (!slot) {
+      if (verificationUnavailable) {
+        await quarantineRejectedPackage(false);
+        return { verificationUnavailable: true };
+      }
       if (recovery) return outOfStock();
       throw new Error(
         "Hiện tại kho đã hết slot trống cho sản phẩm này. Vui lòng liên hệ Admin qua kênh hỗ trợ để được nạp thêm tài khoản!"

@@ -517,71 +517,96 @@ async function importCreditCardStatement(accountId, payload) {
   });
 }
 
-async function recordOverdraftInterestCollection(statementId, payload) {
-  return withTransaction(async (trx) => {
-    const statement = await trx(TABLES.CREDIT_STATEMENTS).where(COLS.CREDIT_STATEMENTS.ID, statementId).forUpdate().first();
-    if (!statement) throw new Error("Không tìm thấy statement thấu chi");
-    const account = await getAccountInTrx(trx, statement.account_id, true);
-    if (account.product_kind !== "OVERDRAFT") throw new Error("Statement này không thuộc thấu chi");
-    if (!payload.idempotencyKey) throw new Error("idempotencyKey là bắt buộc");
-    const existing = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
-      .where(COLS.CREDIT_ACCOUNT_LEDGER.ACCOUNT_ID, account.id)
-      .where(COLS.CREDIT_ACCOUNT_LEDGER.IDEMPOTENCY_KEY, String(payload.idempotencyKey))
-      .first();
-    if (existing) return { ledger: existing, alreadyProcessed: true, statement };
+async function recordOverdraftInterestCollectionInTrx(trx, statementId, payload) {
+  const statementQuery = () => trx(TABLES.CREDIT_STATEMENTS).where(COLS.CREDIT_STATEMENTS.ID, statementId);
+  const candidate = await statementQuery().first(COLS.CREDIT_STATEMENTS.ACCOUNT_ID);
+  if (!candidate) throw new Error("Không tìm thấy statement thấu chi");
+  const account = await getAccountInTrx(trx, candidate[COLS.CREDIT_STATEMENTS.ACCOUNT_ID], true);
+  if (account.product_kind !== "OVERDRAFT") throw new Error("Statement này không thuộc thấu chi");
+  const statement = await statementQuery()
+    .where(COLS.CREDIT_STATEMENTS.ACCOUNT_ID, account.id)
+    .forUpdate()
+    .first();
+  if (!statement) throw new Error("Không tìm thấy statement thấu chi");
+  if (!payload.idempotencyKey) throw new Error("idempotencyKey là bắt buộc");
+  const amount = asNumber(payload.amount);
+  const ledgerColumns = COLS.CREDIT_ACCOUNT_LEDGER;
+  const existingEntries = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
+    .where(ledgerColumns.ACCOUNT_ID, account.id)
+    .where((query) => {
+      query.where(ledgerColumns.IDEMPOTENCY_KEY, String(payload.idempotencyKey));
+      if (payload.sourceReference) {
+        query.orWhere({
+          [ledgerColumns.SOURCE_REFERENCE]: payload.sourceReference,
+          [ledgerColumns.EVENT_TYPE]: "INTEREST_COLLECTION",
+        });
+      }
+    })
+    .limit(2);
+  if (existingEntries.length) {
+    const [existing] = existingEntries;
+    if (existingEntries.length !== 1 || existing.event_type !== "INTEREST_COLLECTION"
+      || String(existing.statement_id) !== String(statement.id) || -asNumber(existing.interest_delta) !== amount) {
+      throw new Error("Mã giao dịch thu lãi đã được dùng với thông tin khác");
+    }
+    return { ledger: existing, alreadyProcessed: true, statement };
+  }
 
-    const target = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
-      .where(COLS.CREDIT_ACCOUNT_LEDGER.ACCOUNT_ID, account.id)
-      .where(COLS.CREDIT_ACCOUNT_LEDGER.STATEMENT_ID, statement.id)
-      .where(COLS.CREDIT_ACCOUNT_LEDGER.EVENT_TYPE, "INTEREST_POSTED")
-      .orderBy(COLS.CREDIT_ACCOUNT_LEDGER.ID, "asc")
-      .first();
-    if (!target) throw new Error("Statement không có POSTED_INTEREST để thu");
-    const totalCollected = await trx(TABLES.CREDIT_PAYMENT_ALLOCATIONS)
-      .where(COLS.CREDIT_PAYMENT_ALLOCATIONS.TARGET_LEDGER_ID, target.id)
-      .sum({ amount: COLS.CREDIT_PAYMENT_ALLOCATIONS.AMOUNT })
-      .first();
-    const outstanding = Math.max(0, asNumber(target.interest_delta) - asNumber(totalCollected?.amount));
-    const amount = asNumber(payload.amount);
-    if (amount <= 0 || amount > outstanding) throw new Error("Số tiền thu lãi phải lớn hơn 0 và không vượt lãi còn phải thu");
+  const target = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
+    .where(COLS.CREDIT_ACCOUNT_LEDGER.ACCOUNT_ID, account.id)
+    .where(COLS.CREDIT_ACCOUNT_LEDGER.STATEMENT_ID, statement.id)
+    .where(COLS.CREDIT_ACCOUNT_LEDGER.EVENT_TYPE, "INTEREST_POSTED")
+    .orderBy(COLS.CREDIT_ACCOUNT_LEDGER.ID, "asc")
+    .first();
+  if (!target) throw new Error("Statement không có POSTED_INTEREST để thu");
+  const totalCollected = await trx(TABLES.CREDIT_PAYMENT_ALLOCATIONS)
+    .where(COLS.CREDIT_PAYMENT_ALLOCATIONS.TARGET_LEDGER_ID, target.id)
+    .sum({ amount: COLS.CREDIT_PAYMENT_ALLOCATIONS.AMOUNT })
+    .first();
+  const outstanding = Math.max(0, asNumber(target.interest_delta) - asNumber(totalCollected?.amount));
+  if (amount <= 0 || amount > outstanding) throw new Error("Số tiền thu lãi phải lớn hơn 0 và không vượt lãi còn phải thu");
 
-    const { ledger } = await insertLedgerInTrx(trx, {
-      accountId: account.id,
-      statementId: statement.id,
-      eventType: "INTEREST_COLLECTION",
-      bucket: "PAYMENT_UNALLOCATED",
-      interestDelta: -amount,
-      effectiveAt: asEffectiveAt(payload.effectiveAt),
-      sourceReference: payload.sourceReference,
-      idempotencyKey: String(payload.idempotencyKey),
-      metadata: { collectionKind: "VPBANK_OVERDRAFT_INTEREST" },
-    });
-    await trx(TABLES.CREDIT_PAYMENT_ALLOCATIONS).insert({
-      [COLS.CREDIT_PAYMENT_ALLOCATIONS.PAYMENT_LEDGER_ID]: ledger.id,
-      [COLS.CREDIT_PAYMENT_ALLOCATIONS.TARGET_LEDGER_ID]: target.id,
-      [COLS.CREDIT_PAYMENT_ALLOCATIONS.STATEMENT_ID]: statement.id,
-      [COLS.CREDIT_PAYMENT_ALLOCATIONS.BUCKET]: "POSTED_INTEREST",
-      [COLS.CREDIT_PAYMENT_ALLOCATIONS.AMOUNT]: amount,
-    });
-    const remaining = outstanding - amount;
-    const status = remaining === 0 ? "INTEREST_COLLECTED" : "INTEREST_COLLECTION_PARTIAL";
-    await trx(TABLES.CREDIT_STATEMENTS).where(COLS.CREDIT_STATEMENTS.ID, statement.id).update({
-      [COLS.CREDIT_STATEMENTS.STATUS]: status,
-      [COLS.CREDIT_STATEMENTS.UPDATED_AT]: trx.fn.now(),
-    });
-    await trx(TABLES.CREDIT_RECONCILIATION_RECORDS).insert({
-      [COLS.CREDIT_RECONCILIATION_RECORDS.ACCOUNT_ID]: account.id,
-      [COLS.CREDIT_RECONCILIATION_RECORDS.STATEMENT_ID]: statement.id,
-      [COLS.CREDIT_RECONCILIATION_RECORDS.SOURCE_KIND]: "OVERDRAFT_INTEREST_COLLECTION",
-      [COLS.CREDIT_RECONCILIATION_RECORDS.SOURCE_REFERENCE]: payload.sourceReference || null,
-      [COLS.CREDIT_RECONCILIATION_RECORDS.EXPECTED_AMOUNT]: outstanding,
-      [COLS.CREDIT_RECONCILIATION_RECORDS.OBSERVED_AMOUNT]: amount,
-      [COLS.CREDIT_RECONCILIATION_RECORDS.STATUS]: status,
-      [COLS.CREDIT_RECONCILIATION_RECORDS.EVIDENCE]: payload.evidence || {},
-    });
-    return { ledger, status, remainingInterest: remaining, alreadyProcessed: false };
+  const { ledger } = await insertLedgerInTrx(trx, {
+    accountId: account.id,
+    statementId: statement.id,
+    eventType: "INTEREST_COLLECTION",
+    bucket: "PAYMENT_UNALLOCATED",
+    interestDelta: -amount,
+    effectiveAt: asEffectiveAt(payload.effectiveAt),
+    sourceReference: payload.sourceReference,
+    idempotencyKey: String(payload.idempotencyKey),
+    metadata: { collectionKind: "VPBANK_OVERDRAFT_INTEREST" },
   });
+  await trx(TABLES.CREDIT_PAYMENT_ALLOCATIONS).insert({
+    [COLS.CREDIT_PAYMENT_ALLOCATIONS.PAYMENT_LEDGER_ID]: ledger.id,
+    [COLS.CREDIT_PAYMENT_ALLOCATIONS.TARGET_LEDGER_ID]: target.id,
+    [COLS.CREDIT_PAYMENT_ALLOCATIONS.STATEMENT_ID]: statement.id,
+    [COLS.CREDIT_PAYMENT_ALLOCATIONS.BUCKET]: "POSTED_INTEREST",
+    [COLS.CREDIT_PAYMENT_ALLOCATIONS.AMOUNT]: amount,
+  });
+  const remaining = outstanding - amount;
+  const status = remaining === 0 ? "INTEREST_COLLECTED" : "INTEREST_COLLECTION_PARTIAL";
+  await trx(TABLES.CREDIT_STATEMENTS).where(COLS.CREDIT_STATEMENTS.ID, statement.id).update({
+    [COLS.CREDIT_STATEMENTS.STATUS]: status,
+    [COLS.CREDIT_STATEMENTS.UPDATED_AT]: trx.fn.now(),
+  });
+  await trx(TABLES.CREDIT_RECONCILIATION_RECORDS).insert({
+    [COLS.CREDIT_RECONCILIATION_RECORDS.ACCOUNT_ID]: account.id,
+    [COLS.CREDIT_RECONCILIATION_RECORDS.STATEMENT_ID]: statement.id,
+    [COLS.CREDIT_RECONCILIATION_RECORDS.SOURCE_KIND]: "OVERDRAFT_INTEREST_COLLECTION",
+    [COLS.CREDIT_RECONCILIATION_RECORDS.SOURCE_REFERENCE]: payload.sourceReference || null,
+    [COLS.CREDIT_RECONCILIATION_RECORDS.EXPECTED_AMOUNT]: outstanding,
+    [COLS.CREDIT_RECONCILIATION_RECORDS.OBSERVED_AMOUNT]: amount,
+    [COLS.CREDIT_RECONCILIATION_RECORDS.STATUS]: status,
+    [COLS.CREDIT_RECONCILIATION_RECORDS.EVIDENCE]: payload.evidence || {},
+  });
+  return { ledger, status, remainingInterest: remaining, alreadyProcessed: false };
 }
+
+async function recordOverdraftInterestCollection(statementId, payload) {
+  return withTransaction((trx) => recordOverdraftInterestCollectionInTrx(trx, statementId, payload));
+}
+
 async function evaluateCreditCardDueStatements(asOf = new Date()) {
   const evaluationAt = asEffectiveAt(asOf, "asOf");
   return withTransaction(async (trx) => {
@@ -625,6 +650,7 @@ module.exports = {
   getCreditAccountDetail,
   importCreditCardStatement,
   recordOverdraftInterestCollection,
+  recordOverdraftInterestCollectionInTrx,
   evaluateCreditCardDueStatements,
   recordPaymentInTrx,
   recordPrincipalInTrx,

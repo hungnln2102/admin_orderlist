@@ -6,6 +6,7 @@ const { allocateReceiptInTrx } = require("@/domains/invoices/services/invoiceSer
 const { EVENTS, publishEventInTrx } = require("@/events");
 const creditLedgerService = require("../credit/creditLedgerService");
 const { getVpbankCreditHistory } = require("./vpbankCreditProvider");
+const { getVpbankOverdraftLogs } = require("./vpbankOverdraftProvider");
 const { receiptMonth, snapshotObligation } = require("./profitObligationService");
 
 const toNumber = (val) => {
@@ -126,7 +127,7 @@ async function validateProfitAccount(profitConfig) {
   }
 }
 
-function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumber, debtInterestEnabled, debtInterestFrequency, debtAnnualInterestRate, debtDueDay, debtEndDate, debtRepaymentFrequency }) {
+function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumber, debtInterestEnabled, debtInterestFrequency, debtAnnualInterestRate, debtDueDay, debtEndDate, debtRepaymentFrequency, preserveExternalInterest = false }) {
   const isDebt = type === "DEBT_PAYABLE" || type === "DEBT_RECEIVABLE";
   if (!isDebt) {
     return {
@@ -146,14 +147,17 @@ function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumb
   if (kind && !["PERSONAL_EXTERNAL", "CREDIT_CARD", "OVERDRAFT"].includes(kind)) {
     throw new Error("Loại sổ nợ không hợp lệ");
   }
-  const initialLimit = kind === "CREDIT_CARD" || kind === "OVERDRAFT" ? Number(debtInitialLimit) : null;
+  const hasRequiredLimit = kind === "CREDIT_CARD" || kind === "OVERDRAFT";
+  const initialLimit = hasRequiredLimit || (type === "DEBT_PAYABLE" && debtInitialLimit != null)
+    ? parseDebtAmount(debtInitialLimit)
+    : null;
   if (initialLimit !== null && (!Number.isFinite(initialLimit) || initialLimit <= 0)) {
-    throw new Error("Hạn mức ban đầu phải lớn hơn 0");
+    throw new Error("Tổng hạn mức phải lớn hơn 0");
   }
   const accountNumber = debtAccountNumber === undefined || debtAccountNumber === null
     ? null
     : String(debtAccountNumber).replace(/\D/g, "") || null;
-  const interestEnabled = kind === "PERSONAL_EXTERNAL" ? false : Boolean(debtInterestEnabled);
+  const interestEnabled = Boolean(debtInterestEnabled) && (kind !== "PERSONAL_EXTERNAL" || preserveExternalInterest);
   const annualRate = interestEnabled ? Number(debtAnnualInterestRate) : null;
   const interestFrequency = interestEnabled ? (debtInterestFrequency || "DAILY") : null;
   if (interestEnabled) {
@@ -181,6 +185,20 @@ function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumb
     debt_end_date: endDate,
     debt_repayment_frequency: repaymentFrequency,
   };
+}
+
+function parseDebtAmount(value) {
+  const isNumeric = typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+  return isNumeric ? Number(value) : NaN;
+}
+
+function normalizePersonalAssetAmount(type, value) {
+  if (type !== "DEBT_PAYABLE") return toNumber(value);
+  const amount = parseDebtAmount(value);
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("Dư nợ còn lại phải là số không âm");
+  }
+  return amount;
 }
 /**
  * Tính toán trạng thái kỳ của một khoản trả góp tại một tháng mục tiêu YYYY-MM
@@ -221,7 +239,7 @@ async function createPersonalAsset(payload) {
     .insert({
       name: payload.name,
       type,
-      amount: toNumber(payload.amount),
+      amount: normalizePersonalAssetAmount(type, payload.amount),
       note: payload.note || "",
       card_last_digits: cardLastDigits,
       bank_name: bankName,
@@ -289,12 +307,14 @@ async function updatePersonalAsset(id, payload) {
     debtDueDay: payload.debtDueDay !== undefined ? payload.debtDueDay : existing.debt_due_day,
     debtEndDate: payload.debtEndDate !== undefined ? payload.debtEndDate : existing.debt_end_date,
     debtRepaymentFrequency: payload.debtRepaymentFrequency !== undefined ? payload.debtRepaymentFrequency : existing.debt_repayment_frequency,
+    preserveExternalInterest: existing.type === "DEBT_PAYABLE"
+      && existing.debt_kind === "PERSONAL_EXTERNAL" && Boolean(existing.debt_interest_enabled),
   });
 
     const updateData = { updated_at: trx.fn.now() };
   if (payload.name !== undefined) updateData.name = payload.name;
   if (payload.type !== undefined) updateData.type = type;
-  if (payload.amount !== undefined) updateData.amount = toNumber(payload.amount);
+  if (payload.amount !== undefined) updateData.amount = normalizePersonalAssetAmount(type, payload.amount);
   if (payload.note !== undefined) updateData.note = payload.note;
   if (payload.cardLastDigits !== undefined) updateData.card_last_digits = payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null;
   if (payload.bankName !== undefined) updateData.bank_name = payload.bankName ? String(payload.bankName).trim() : null;
@@ -660,7 +680,10 @@ async function getDebtPaymentLogs(options = {}) {
     await db(TABLES.PERSONAL_ASSETS).where(COLS.PERSONAL_ASSETS.DEBT_KIND, "CREDIT_CARD"),
     limit
   )).logs;
-  return [...logs, ...vpbankLogs.filter((log) => !targetType || log.targetType === targetType)]
+  const overdraftLogs = !targetType || targetType === "VPBANK_OVERDRAFT_INTEREST_COLLECTION"
+    ? await getVpbankOverdraftLogs(limit)
+    : [];
+  return [...logs, ...overdraftLogs, ...vpbankLogs.filter((log) => !targetType || log.targetType === targetType)]
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
     .slice(0, limit);
 }

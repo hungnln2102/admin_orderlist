@@ -211,6 +211,9 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
       return res.status(400).json({ success: false, error: supportMessage });
     }
     if (result.contactRequired) return res.json({ success: true, contactRequired: true });
+    if (result.verificationUnavailable) {
+      return res.json({ success: true, source: result.source, verificationUnavailable: true });
+    }
     if (result.replacementRequired || result.outOfStock) {
       return res.json({ success: true, source: result.source, replacementRequired: result.replacementRequired, outOfStock: result.outOfStock });
     }
@@ -251,6 +254,9 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
         rejectedSlot: { id: result.slotId, account, reason: details.status_type },
         validateReplacement: validateAdobeSlot,
       });
+      if (replacement.verificationUnavailable) {
+        return res.json({ success: true, source: "ades", verificationUnavailable: true });
+      }
       if (replacement.outOfStock || replacement.replacementRequired) {
         return res.json({
           success: true, source: "ades",

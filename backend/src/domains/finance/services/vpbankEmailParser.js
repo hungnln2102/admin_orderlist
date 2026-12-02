@@ -270,7 +270,7 @@ function parseVpbankEmail(email) {
   }
   const amount = parseVNDAmount(rawAmount);
   const dateMatch = fullContent.match(/(\d{1,2}[\/-]\d{1,2}[\/-]\d{4}\s+\d{1,2}:\d{1,2}(?::\d{1,2})?)/);
-  const occurredAt = parseDateTimeVN(dateMatch?.[1]) || (email.date ? new Date(email.date).toISOString() : new Date().toISOString());
+  const transactionTimestamp = parseDateTimeVN(dateMatch?.[1]);
   let referenceCode = extractAdjacentReference(lines);
   if (!referenceCode) {
     const referenceMatch = fullContent.match(/\b(VPB\d{14,20})\b/i) || fullContent.match(/\b(FT\d{12,18})\b/i);
@@ -281,6 +281,33 @@ function parseVpbankEmail(email) {
   const rawAvailable = extractAdjacentAmount(lines, /han muc kha dung sau thanh toan|han muc kha dung con lai|han muc sau thanh toan|han muc con lai|han muc kha dung|so du kha dung sau giao dich|so du kha dung con lai|so du kha dung|so du con lai|so du tai khoan|available limit|available balance/);
   const observedBalance = parseVNDAmount(rawAvailable);
 
+  if (/\bthanh toan lai thau chi\b/.test(normalizedContent)) {
+    const collectionAmount = parseSignedVNDAmount(rawAmount?.replace(/\s*(?:VND|\u0111)\s*$/i, ""));
+    const signedAmount = hasDebitAmount && collectionAmount > 0 && !/^\s*\+/.test(rawAmount)
+      ? -collectionAmount
+      : collectionAmount;
+    const direction = signedAmount < 0 ? "OUTFLOW" : signedAmount > 0 ? "INFLOW" : null;
+    return {
+      documentKind: "OVERDRAFT_INTEREST_COLLECTION",
+      transactionKind: "OVERDRAFT_INTEREST_COLLECTION",
+      instrumentKind: "DEBIT_CARD",
+      maskedSuffix,
+      sourceAccountNumber,
+      amount: signedAmount === null ? null : Math.abs(signedAmount),
+      signedAmount,
+      direction,
+      occurredAt: transactionTimestamp,
+      merchantNormalized: merchant,
+      referenceCode,
+      observedBalanceAfter: observedBalance,
+      availableLimitObserved: null,
+      confidence: signedAmount < 0 && transactionTimestamp && (maskedSuffix || sourceAccountNumber) && referenceCode ? "HIGH" : "MEDIUM",
+      senderValid,
+      isFinancial: true,
+    };
+  }
+
+  const occurredAt = transactionTimestamp || (email.date ? new Date(email.date).toISOString() : new Date().toISOString());
   if (isCreditCard) {
     const availableLimitObserved = parseSignedVNDAmount(rawAvailable?.replace(/\s*(?:VND|\u0111)\s*$/i, ""));
     return { documentKind: "CREDIT_CARD_TRANSACTION", instrumentKind: "CREDIT_CARD", maskedSuffix, sourceAccountNumber, transactionKind: isPaymentToCard ? "CARD_PAYMENT" : "CARD_SPEND", amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, availableLimitObserved, observedBalanceAfter: null, confidence: amount && (maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };

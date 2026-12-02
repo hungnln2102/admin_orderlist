@@ -12,6 +12,7 @@ const { recordPrincipalInTrx, recordPaymentInTrx } = require("../credit/creditLe
 const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
 const { borrowPersonalAssetInTrx } = require("./financeHubService");
 const { recordVpbankCreditEmail } = require("./vpbankCreditProvider");
+const { KIND: OVERDRAFT_COLLECTION, recordVpbankOverdraftEmail } = require("./vpbankOverdraftProvider");
 
 const C_REC = COLS.EMAIL_INGESTION_RECEIPTS;
 const C_CHK = COLS.EMAIL_SYNC_CHECKPOINTS;
@@ -134,7 +135,8 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
 
   const canReprocessManualReview = options.reprocessManualReview
     && existingReceipt?.status === "MANUAL_REVIEW"
-    && existingReceipt?.failure_code === "UNMAPPED_BANK_INSTRUMENT";
+    && (existingReceipt.failure_code === "UNMAPPED_BANK_INSTRUMENT"
+      || existingReceipt[C_REC.DOCUMENT_KIND] === OVERDRAFT_COLLECTION);
   const canReprocessVpbankCredit = options.reprocessVpbankCredit
     && (existingReceipt?.status !== "REJECTED" || existingReceipt?.failure_code === "NON_FINANCIAL_DOCUMENT")
     && !existingReceipt?.metadata?.financeProvider
@@ -204,6 +206,35 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
         .update({ [C_CHK.LAST_TERMINAL_UID]: emailUid, [C_CHK.UPDATED_AT]: trx.fn.now() });
     }
     return { status: "REJECTED", failureCode, receiptId };
+  }
+
+  if (parsed.documentKind === OVERDRAFT_COLLECTION) {
+    const { mapping, ambiguous } = await resolveInstrumentMappingInTrx(trx, {
+      ...parsed, instrumentKind: "BANK_ACCOUNT",
+    });
+    const result = ambiguous
+      ? { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" }
+      : await recordVpbankOverdraftEmail(trx, parsed, mapping?.[C_MAP.LINKED_CREDIT_ACCOUNT_ID], receiptId);
+    const status = result.failureCode ? "MANUAL_REVIEW" : "APPLIED";
+    await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
+      [C_REC.STATUS]: status,
+      [C_REC.DOCUMENT_KIND]: OVERDRAFT_COLLECTION,
+      [C_REC.TRANSACTION_KIND]: OVERDRAFT_COLLECTION,
+      [C_REC.INSTRUMENT_MAPPING_ID]: mapping?.[C_MAP.ID] ?? null,
+      [C_REC.BUSINESS_KEY]: result.businessKey ?? null,
+      [C_REC.LEDGER_ID]: result.ledgerId ?? null,
+      [C_REC.FAILURE_CODE]: result.failureCode ?? null,
+      [C_REC.FAILURE_MESSAGE]: null,
+      [C_REC.TERMINAL_AT]: trx.fn.now(),
+      [C_REC.UPDATED_AT]: trx.fn.now(),
+    });
+    if (emailUid > Number(checkpoint[C_CHK.LAST_TERMINAL_UID])) {
+      await trx(TABLES.EMAIL_SYNC_CHECKPOINTS).where(C_CHK.ID, checkpoint[C_CHK.ID]).update({
+        [C_CHK.LAST_TERMINAL_UID]: emailUid,
+        [C_CHK.UPDATED_AT]: trx.fn.now(),
+      });
+    }
+    return { status, receiptId, alreadyProcessed: result.duplicate, failureCode: result.failureCode, ledgerId: result.ledgerId };
   }
 
   const vpbankCredit = await recordVpbankCreditEmail(trx, {

@@ -295,11 +295,14 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
     });
   };
 
+  const isDebtPayment = (item: DebtPaymentLogItem) =>
+    item.targetType === "PERSONAL_DEBT" || item.targetType === "VPBANK_OVERDRAFT_INTEREST_COLLECTION";
+
   // Lọc nhật ký log
   const filteredLogs = logs.filter((item) => {
     if (logFilter === "ALL") return true;
     if (logFilter === "BORROW") return item.targetType === "PERSONAL_DEBT_BORROW";
-    if (logFilter === "PAY") return item.targetType === "PERSONAL_DEBT";
+    if (logFilter === "PAY") return isDebtPayment(item);
     if (logFilter === "INSTALLMENT") return item.targetType === "INSTALLMENT";
     return true;
   });
@@ -309,7 +312,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   const currentLogPage = Math.min(logPage, logTotalPages);
   const logPageOffset = (currentLogPage - 1) * logPageSize;
   const borrowCount = logs.filter((l) => l.targetType === "PERSONAL_DEBT_BORROW").length;
-  const payCount = logs.filter((l) => l.targetType === "PERSONAL_DEBT").length;
+  const payCount = logs.filter(isDebtPayment).length;
   const installmentCount = logs.filter((l) => l.targetType === "INSTALLMENT").length;
 
   return (
@@ -527,9 +530,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                 const vpbank = item.vpbankCredit;
                 const statement = vpbank?.latestStatement;
                 const observedLimit = vpbank?.availableLimit ?? null;
-                const hasLimit = item.isPayable &&
-                  (item.debtKind === "CREDIT_CARD" || item.debtKind === "OVERDRAFT") &&
-                  Number.isFinite(limit) && limit > 0;
+                const hasLimit = item.isPayable && Number.isFinite(limit) && limit > 0;
                 const limitDifference = limit - item.amount;
                 const estimatedDebt = hasLimit && observedLimit !== null ? limit - observedLimit : null;
 
@@ -742,7 +743,8 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
               <tbody className="divide-y divide-slate-800/60">
                 {filteredLogs.slice(logPageOffset, logPageOffset + logPageSize).map((item) => {
                   const isBorrow = item.targetType === "PERSONAL_DEBT_BORROW";
-                  const isPay = item.targetType === "PERSONAL_DEBT";
+                  const isPay = isDebtPayment(item);
+                  const isOverdraftInterest = item.targetType === "VPBANK_OVERDRAFT_INTEREST_COLLECTION";
                   const isInstallment = item.targetType === "INSTALLMENT";
                   const isStatement = item.targetType === "VPBANK_CREDIT_STATEMENT";
 
@@ -767,7 +769,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                         {isPay && (
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1 shadow-sm">
                             <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                            – Trả Bớt Nợ
+                            {isOverdraftInterest ? "Thanh toán lãi thấu chi" : "– Trả Bớt Nợ"}
                           </span>
                         )}
                         {isInstallment && (

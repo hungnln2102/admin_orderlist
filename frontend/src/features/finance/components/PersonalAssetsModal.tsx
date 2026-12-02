@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { DebtKind, DebtRepaymentFrequency, PersonalAsset, PersonalAssetType, ProfitDestination, ProfitFrequency } from "../types";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { DateInputVN } from "@/shared/components/DateInputVN";
@@ -64,6 +64,8 @@ export const PersonalAssetsModal: React.FC<Props> = ({
   defaultType = "SAVINGS",
 }) => {
   const notify = useNotification();
+  const amountInputId = useId();
+  const debtLimitInputId = useId();
 
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -92,7 +94,14 @@ export const PersonalAssetsModal: React.FC<Props> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const isYieldAsset = type === "SAVINGS";
-  const isDebtAsset = type === "DEBT_PAYABLE" || type === "DEBT_RECEIVABLE";
+  const isPayable = type === "DEBT_PAYABLE";
+  const isDebtAsset = isPayable || type === "DEBT_RECEIVABLE";
+  const supportsDebtInterest = isDebtAsset && (
+    debtKind !== "PERSONAL_EXTERNAL"
+    || Boolean(editingItem?.type === type && editingItem.debtInterestEnabled
+      && (editingItem.debtKind ?? "PERSONAL_EXTERNAL") === debtKind)
+  );
+  const savesDebtInterest = supportsDebtInterest && debtInterestEnabled;
 
   useEffect(() => {
     if (editingItem) {
@@ -210,8 +219,8 @@ export const PersonalAssetsModal: React.FC<Props> = ({
     ? Math.max(1, Math.floor(debtRemainingDays / 30.4375) || 1)
     : null;
 
-  const monthlyInterestAmount = debtInterestEnabled ? (amountValue * debtRateValue) / 100 / 12 : 0;
-  const debtInterestAmount = debtInterestEnabled
+  const monthlyInterestAmount = savesDebtInterest ? (amountValue * debtRateValue) / 100 / 12 : 0;
+  const debtInterestAmount = savesDebtInterest
     ? debtRemainingDays
       ? ((amountValue * debtRateValue) / 100) * (debtRemainingDays / 365)
       : monthlyInterestAmount * 12
@@ -286,7 +295,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || amountValue <= 0) {
+    if (!name.trim() || !Number.isSafeInteger(amountValue) || (isPayable ? !amount : amountValue <= 0)) {
       notify.warning("Vui lòng điền tên và số tiền hợp lệ");
       return;
     }
@@ -298,11 +307,11 @@ export const PersonalAssetsModal: React.FC<Props> = ({
       notify.warning("Vui lòng chọn tài khoản nhận tiền sinh lời");
       return;
     }
-    if (isDebtAsset && debtKind !== "PERSONAL_EXTERNAL" && Number(debtInitialLimit) <= 0) {
-      notify.warning(debtKind === "CREDIT_CARD" ? "Vui lòng nhập hạn mức tín dụng lớn hơn 0" : "Vui lòng nhập hạn mức thấu chi lớn hơn 0");
+    if (isPayable && (!Number.isSafeInteger(Number(debtInitialLimit)) || Number(debtInitialLimit) <= 0)) {
+      notify.warning("Vui lòng nhập tổng hạn mức lớn hơn 0");
       return;
     }
-    if (isDebtAsset && debtInterestEnabled && debtRateValue <= 0) {
+    if (savesDebtInterest && debtRateValue <= 0) {
       notify.warning("Vui lòng nhập lãi suất nợ lớn hơn 0");
       return;
     }
@@ -329,11 +338,11 @@ export const PersonalAssetsModal: React.FC<Props> = ({
         profitAccountId: isYieldAsset && profitEnabled && profitAccountId ? Number(profitAccountId) : null,
         profitCreditTime: isYieldAsset && profitEnabled ? profitCreditTime : null,
         debtKind: type === "DEBT_PAYABLE" ? debtKind : null,
-        debtInitialLimit: type === "DEBT_PAYABLE" && debtKind !== "PERSONAL_EXTERNAL" ? Number(debtInitialLimit) : null,
+        debtInitialLimit: isPayable ? Number(debtInitialLimit) : null,
         debtAccountNumber: type === "DEBT_PAYABLE" ? (debtAccountNumber.replace(/\D/g, "") || null) : null,
-        debtInterestEnabled: isDebtAsset && debtKind !== "PERSONAL_EXTERNAL" && debtInterestEnabled,
-        debtInterestFrequency: isDebtAsset && debtInterestEnabled ? debtInterestFrequency : null,
-        debtAnnualInterestRate: isDebtAsset && debtInterestEnabled ? debtRateValue : null,
+        debtInterestEnabled: savesDebtInterest,
+        debtInterestFrequency: savesDebtInterest ? debtInterestFrequency : null,
+        debtAnnualInterestRate: savesDebtInterest ? debtRateValue : null,
         debtDueDay: isDebtAsset && debtDueDay ? Number(debtDueDay) : null,
         debtEndDate: (isDebtAsset && debtHasEndDate && debtEndDate) ? debtEndDate : null,
         debtRepaymentFrequency: isDebtAsset ? debtRepaymentFrequency : null,
@@ -399,7 +408,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
 
               {/* 2. Name & Amount (2-column Subgrid) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
+                <div className={isPayable ? "sm:col-span-2" : undefined}>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
                     Tên khoản / Nhãn ghi chú <span className="text-rose-400">*</span>
                   </label>
@@ -424,12 +433,16 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                    Số tiền (₫) <span className="text-rose-400">*</span>
+                  <label htmlFor={amountInputId} className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    {isPayable ? "Dư nợ còn lại (₫)" : "Số tiền (₫)"} <span className="text-rose-400">*</span>
                   </label>
                   <CurrencyInputVN
-                    value={amountValue}
-                    onChange={(val) => setAmount(val > 0 ? String(val) : "")}
+                    id={amountInputId}
+                    value={amount ? amountValue : null}
+                    // The numeric callback reports zero for both an empty input and an entered zero.
+                    onInput={isPayable ? (event) => setAmount(event.currentTarget.value.replace(/\D/g, "")) : undefined}
+                    onChange={(val) => { if (!isPayable) setAmount(val > 0 ? String(val) : ""); }}
+                    showZero={isPayable && amount !== ""}
                     accentColor={
                       type === "DEBT_PAYABLE"
                         ? "rose"
@@ -447,6 +460,23 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                     className="py-2.5 text-sm"
                   />
                 </div>
+
+                {isPayable && (
+                  <div>
+                    <label htmlFor={debtLimitInputId} className="mb-1.5 block text-xs font-semibold text-slate-300">
+                      Tổng hạn mức (₫) <span className="text-rose-400">*</span>
+                    </label>
+                    <CurrencyInputVN
+                      id={debtLimitInputId}
+                      value={Number(debtInitialLimit) || null}
+                      onChange={(val) => setDebtInitialLimit(val > 0 ? String(val) : "")}
+                      accentColor="rose"
+                      required
+                      placeholder="VD: 30.000.000"
+                      className="py-2.5 text-sm"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* 3. Debt Specific Inputs */}
@@ -561,7 +591,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                     </div>
 
                     {type === "DEBT_PAYABLE" && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                         <div>
                           <label className="mb-1 block text-[11px] text-slate-300 font-medium">Loại sổ nợ</label>
                           <CustomSelect
@@ -582,32 +612,15 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                           <label className="mb-1 block text-[11px] text-slate-300 font-medium">
                             {debtKind === "PERSONAL_EXTERNAL"
                               ? "STK đối chiếu (nếu có)"
-                              : debtKind === "CREDIT_CARD"
-                              ? "Hạn mức tín dụng"
-                              : "Hạn mức thấu chi"}
+                              : "STK trích nợ để đối chiếu"}
                           </label>
-                          {debtKind === "PERSONAL_EXTERNAL" ? (
-                            <input
-                              type="text"
-                              value={debtAccountNumber}
-                              onChange={(event) => setDebtAccountNumber(event.target.value.replace(/\D/g, ""))}
-                              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-rose-400 focus:outline-none"
-                            />
-                          ) : (
-                            <CurrencyInputVN
-                              value={Number(debtInitialLimit) || 0}
-                              onChange={(val) => setDebtInitialLimit(val > 0 ? String(val) : "")}
-                              accentColor="rose"
-                              suffix="₫"
-                              required
-                              placeholder="VD: 30.000.000"
-                              className="py-2 text-xs"
-                            />
-                          )}
+                          <input
+                            type="text"
+                            value={debtAccountNumber}
+                            onChange={(event) => setDebtAccountNumber(event.target.value.replace(/\D/g, ""))}
+                            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-rose-400 focus:outline-none"
+                          />
                         </div>
-                        {debtKind !== "PERSONAL_EXTERNAL" && <label className="text-[11px] text-slate-300 font-medium">STK trích nợ để đối chiếu
-                          <input type="text" value={debtAccountNumber} onChange={(event) => setDebtAccountNumber(event.target.value.replace(/\D/g, ""))} className="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-rose-400 focus:outline-none" />
-                        </label>}
                       </div>
                     )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
@@ -643,7 +656,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                   <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
-                        <div className={`p-1.5 rounded-lg ${debtInterestEnabled ? "bg-rose-500/20 text-rose-300" : "bg-slate-800 text-slate-400"}`}>
+                        <div className={`p-1.5 rounded-lg ${savesDebtInterest ? "bg-rose-500/20 text-rose-300" : "bg-slate-800 text-slate-400"}`}>
                           <Percent className="w-3.5 h-3.5" />
                         </div>
                         <div>
@@ -654,21 +667,23 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                       <button
                         type="button"
                         role="switch"
-                        aria-checked={debtInterestEnabled}
+                        aria-label="Khoản nợ có tính lãi suất"
+                        aria-checked={savesDebtInterest}
+                        disabled={!supportsDebtInterest}
                         onClick={() => setDebtInterestEnabled(!debtInterestEnabled)}
                         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          debtInterestEnabled ? "bg-rose-500" : "bg-slate-700"
-                        }`}
+                          savesDebtInterest ? "bg-rose-500" : "bg-slate-700"
+                        } disabled:cursor-not-allowed disabled:opacity-60`}
                       >
                         <span
                           className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                            debtInterestEnabled ? "translate-x-4" : "translate-x-0"
+                            savesDebtInterest ? "translate-x-4" : "translate-x-0"
                           }`}
                         />
                       </button>
                     </div>
 
-                    {debtInterestEnabled && (
+                    {savesDebtInterest && (
                       <div className="pt-2 border-t border-slate-800/60 space-y-3 animate-in fade-in duration-200">
                         <div>
                           <label className="mb-1.5 block text-xs font-medium text-slate-300">
@@ -900,7 +915,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
               debtDueDay={debtDueDay}
               amountValue={amountValue}
               debtMonthlyPayment={debtMonthlyPayment}
-              debtInterestEnabled={debtInterestEnabled}
+              debtInterestEnabled={savesDebtInterest}
               debtInterestAmount={debtInterestAmount}
               monthlyInterestAmount={monthlyInterestAmount}
               annualRateValue={annualRateValue}

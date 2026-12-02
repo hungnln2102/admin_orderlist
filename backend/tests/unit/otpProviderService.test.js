@@ -584,8 +584,10 @@ test("Adobe recovery delivers expiring-soon and replaces only confirmed expired 
   const proof = { code: "fixture-code", contact: "fixture-contact" };
   let outcome = "inactive";
   let outOfStock = false;
+  let verificationUnavailableAt;
   t.mock.method(source, "resolveAdobeRecoveryOrder", async () => null);
   const allocate = t.mock.method(activation, "activateKeyWithTransaction", async ({ recovery, rejectedSlot, validateReplacement }) => {
+    if (recovery === verificationUnavailableAt) return { verificationUnavailable: true };
     if (recovery === "check") {
       return { account: email, password: "old-password", slotId: 1, packageBacked: true, statusProviderKey: "fix_ades_status" };
     }
@@ -636,6 +638,11 @@ test("Adobe recovery delivers expiring-soon and replaces only confirmed expired 
   });
   outcome = "expired";
   assert.equal((await request()).data.account, nextEmail);
+  for (const stage of ["check", "replace"]) {
+    verificationUnavailableAt = stage;
+    assert.deepEqual(await request(), { success: true, source: "ades", verificationUnavailable: true });
+  }
+  verificationUnavailableAt = undefined;
   outOfStock = true;
   assert.deepEqual(await request(), { success: true, source: "ades", replacementRequired: true, outOfStock: true });
 });

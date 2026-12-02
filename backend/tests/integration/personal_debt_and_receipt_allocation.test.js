@@ -276,6 +276,46 @@ test("Overdraft payment rolls back when the ledger cannot allocate the full amou
   await fixture.verifyState(25905700, 2200000, 0);
 });
 
+test("Personal external debt accepts a zero balance, an optional API limit, and edits legacy settings safely", async () => {
+  const payload = { name: `External debt fixture ${Date.now()}`, type: "DEBT_PAYABLE", debtKind: "PERSONAL_EXTERNAL" };
+  const ids = [];
+  try {
+    const opened = await financeHubService.createPersonalAsset({ ...payload, amount: 0, debtInitialLimit: 900000 });
+    ids.push(opened.id);
+    assert.equal(opened.amount, 0);
+    assert.equal(opened.debtInitialLimit, 900000);
+
+    const legacy = await financeHubService.createPersonalAsset({ ...payload, amount: 100000 });
+    ids.push(legacy.id);
+    await db(TABLES.PERSONAL_ASSETS).where({ id: legacy.id }).update({
+      debt_interest_enabled: true, debt_interest_frequency: "MONTHLY", debt_annual_interest_rate: 12,
+      debt_due_day: 15, debt_end_date: "2027-02-28", debt_repayment_frequency: "DAILY",
+    });
+    const summary = await financeHubService.getFinanceSummary("2026-12");
+    assert.equal(summary.personalAssets.find((asset) => asset.id === legacy.id).debtInitialLimit, null);
+
+    await financeHubService.updatePersonalAsset(legacy.id, { amount: 600000, debtInitialLimit: 500000 });
+    const updated = (await financeHubService.getFinanceSummary("2026-12")).personalAssets
+      .find((asset) => asset.id === legacy.id);
+    assert.equal(updated.amount, 600000);
+    assert.equal(updated.debtInitialLimit, 500000);
+    assert.equal(updated.debtKind, "PERSONAL_EXTERNAL");
+    assert.equal(updated.debtInterestEnabled, true);
+    assert.equal(updated.debtInterestFrequency, "MONTHLY");
+    assert.equal(updated.debtAnnualInterestRate, 12);
+    assert.equal(updated.debtDueDay, 15);
+    assert.equal(new Date(updated.debtEndDate).toISOString().slice(0, 10), "2027-02-28");
+    assert.equal(updated.debtRepaymentFrequency, "DAILY");
+
+    await assert.rejects(financeHubService.createPersonalAsset({ ...payload, amount: 0, debtInitialLimit: 0 }));
+    await assert.rejects(financeHubService.createPersonalAsset({ ...payload, amount: -1, debtInitialLimit: 1 }));
+    await assert.rejects(financeHubService.updatePersonalAsset(legacy.id, { debtInitialLimit: -1 }));
+    await assert.rejects(financeHubService.updatePersonalAsset(legacy.id, { amount: -1 }));
+  } finally {
+    await db(TABLES.PERSONAL_ASSETS).whereIn("id", ids).del();
+  }
+});
+
 test.after(async () => {
   await db.destroy();
 });

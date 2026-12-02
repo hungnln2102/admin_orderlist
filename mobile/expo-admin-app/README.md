@@ -94,3 +94,28 @@ npm run build:apk
 - `EXPO_PUBLIC_*` được nhúng vào app tại thời điểm build.
 - Trước khi chạy build, cần đặt đúng `EXPO_PUBLIC_API_BASE_URL` cho môi trường cần dùng (staging/prod).
 - Có thể cấu hình env trong dashboard EAS (Environment Variables/Secrets) nếu không muốn lưu trực tiếp trong repo.
+
+## Cập nhật OTA cho Android
+
+Bản APK có `expo-updates` kiểm tra kênh `preview` khi mở app và dùng bản đã có nếu không có mạng. Bản tải thành công được áp dụng khi mở lại ứng dụng. APK cũ cần cài đè bằng bản có OTA một lần, với cùng package và chứng thư ký.
+
+Từ thư mục `mobile/expo-admin-app`, dùng tài khoản Expo có quyền trên dự án `mobile-app` để phát bản cập nhật:
+
+```powershell
+npx eas-cli whoami
+npx eas-cli update --channel preview --platform android --message "Mô tả bản cập nhật"
+```
+
+Lệnh phát lần đầu tạo kênh và nhánh cùng tên nếu chúng chưa tồn tại. Dùng cùng `EXPO_PUBLIC_API_BASE_URL` khi build APK và phát OTA. Giá trị này được nhúng vào JavaScript, nên chỉ cấu hình URL công khai hoặc nội bộ mà thiết bị có thể kết nối.
+
+Giữ `runtimeVersion` khi chỉ thay đổi UI, nội dung hoặc logic JavaScript/TypeScript tương thích. Khi đổi mã Kotlin, parser VPBank, quyền hoặc thư viện native, tăng `runtimeVersion` và build APK mới trước khi phát OTA cho runtime mới.
+
+Để đóng gói APK thử nghiệm cục bộ trên Windows, chạy từ thư mục Expo app:
+
+```powershell
+npx expo prebuild --platform android --no-install
+cd android
+.\gradlew.bat '-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8' :app:assembleRelease '-PreactNativeArchitectures=arm64-v8a,armeabi-v7a' --max-workers=4
+```
+
+Prebuild đưa cấu hình OTA từ `app.json` vào manifest. Bản Gradle cục bộ dùng khóa ký thử nghiệm Android. Nếu dùng EAS Build, kiểm tra chứng thư ký trước khi cài đè bản cục bộ.

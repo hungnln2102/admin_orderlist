@@ -23,7 +23,7 @@ export function HealthCheckScreen() {
     if (state.loading) return "Đang kiểm tra backend...";
     if (state.error) return `Lỗi: ${state.error}`;
     if (!state.data) return "Chưa kiểm tra kết nối.";
-    return `API: ${state.data.status} | DB: ${state.data.dbConnected ? "ok" : "down"} | Redis: ${state.data.redisConnected ? "ok" : "down"}`;
+    return `Đã kết nối API v${state.data.version} · Cơ sở dữ liệu đã kết nối`;
   }, [state]);
 
   const handleCheckHealth = async () => {
@@ -39,7 +39,7 @@ export function HealthCheckScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Admin Orderlist Mobile Bootstrap</Text>
+      <Text style={styles.title}>mavrykpremium</Text>
       <Text style={styles.subtitle}>API Base: {API_BASE_URL}</Text>
       <Pressable style={styles.button} onPress={handleCheckHealth} disabled={state.loading}>
         <Text style={styles.buttonText}>Kiểm tra /api/health</Text>

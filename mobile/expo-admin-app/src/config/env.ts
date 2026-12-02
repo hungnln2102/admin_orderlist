@@ -1,4 +1,4 @@
-const DEFAULT_ANDROID_EMULATOR_BASE_URL = "http://10.0.2.2:3001";
+const DEFAULT_ADMIN_API_BASE_URL = "https://admin.mavrykpremium.com";
 
 export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_ANDROID_EMULATOR_BASE_URL;
+  process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_ADMIN_API_BASE_URL;
