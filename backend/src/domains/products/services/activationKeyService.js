@@ -14,6 +14,7 @@ function matchesPackageTag(pack, targetTag) {
 
 const generateOrderActivationKey = () =>
   `MAVKEY${crypto.randomInt(36 ** 6).toString(36).toUpperCase().padStart(6, "0")}`;
+const orderActivationKeyPattern = "^MAVKEY[A-Z0-9]{6}$";
 
 /**
  * Lấy danh sách mã kích hoạt có phân trang, bộ lọc và tìm kiếm
@@ -156,10 +157,11 @@ const eligibleOrderQuery = (connection) => {
   return connection({ o: TABLES.ORDER_LIST })
     .whereNotIn(`o.${O.STATUS}`, [ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED])
     .modify(excludeLegacyPurchases, `o.${O.ID_ORDER}`)
-    .whereRaw("COALESCE(BTRIM(??), '') = ''", [`o.${O.INFORMATION_ORDER}`])
+    .whereRaw("COALESCE(BTRIM(??), '') !~* ?", [`o.${O.INFORMATION_ORDER}`, orderActivationKeyPattern])
     .whereNotExists(connection({ ak: TABLES.ACTIVATION_KEYS })
       .select(`ak.${K.ID}`)
-      .whereRaw("UPPER(BTRIM(??)) = UPPER(BTRIM(??))", [`ak.${K.ID_ORDER}`, `o.${O.ID_ORDER}`]));
+      .whereRaw("UPPER(BTRIM(??)) = UPPER(BTRIM(??))", [`ak.${K.ID_ORDER}`, `o.${O.ID_ORDER}`])
+      .orWhereRaw("UPPER(BTRIM(??)) = UPPER(BTRIM(??))", [`ak.${K.KEY_CODE}`, `o.${O.INFORMATION_ORDER}`]));
 };
 
 const listEligibleOrders = async ({ rule_id, search } = {}) => {

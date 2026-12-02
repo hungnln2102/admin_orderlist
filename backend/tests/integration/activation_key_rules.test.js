@@ -37,8 +37,12 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
   it("Cấp thủ công đúng một key cho đơn khớp quy tắc, ghi outbox và theo dõi hạn của đơn", async () => {
     const suffix = randomUUID();
     const orderCode = `TEST-MANUAL-${suffix}`;
-    const preservedCode = `TEST-PROVIDER-${suffix}`;
-    const expiredAt = new Date(Date.now() + 86_400_000);
+    const linkedCode = `TEST-LINKED-${suffix}`;
+    const standardKeyCode = `TEST-STANDARD-${suffix}`;
+    const legacyKeyCode = `TEST-LEGACY-${suffix}`;
+    const legacyKey = `LEGACY-${suffix}`;
+    const protectedCodes = [linkedCode, standardKeyCode, legacyKeyCode];
+    const expiredAt = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const outboxQuery = () => db(TABLES.DOMAIN_EVENT_STORE)
       .whereRaw("?? ->> 'id_order' = ?", [COLS.DOMAIN_EVENT_STORE.PAYLOAD, orderCode]);
     const rule = await activationKeyService.saveActivationKeyRule({
@@ -47,19 +51,26 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
     });
     try {
       await db(TABLES.ORDER_LIST).insert([
-        { id_order: orderCode, customer: `Khách ${suffix}`, status: "PAID", expired_at: expiredAt,
+        { id_order: orderCode, customer: `Khách ${suffix}`, information_order: "provider@example.test",
+          status: "PAID", expired_at: expiredAt,
           id_product: variant.id, supply_id: supplier.id },
-        { id_order: preservedCode, information_order: "provider@example.test", status: "PAID",
+        { id_order: linkedCode, status: "PAID", id_product: variant.id, supply_id: supplier.id },
+        { id_order: standardKeyCode, information_order: " mavkeyabc123 ", status: "PAID",
+          id_product: variant.id, supply_id: supplier.id },
+        { id_order: legacyKeyCode, information_order: ` ${legacyKey.toLowerCase()} `, status: "PAID",
           id_product: variant.id, supply_id: supplier.id },
       ]);
+      await db(TABLES.ACTIVATION_KEYS).insert({ key_code: legacyKey, id_order: linkedCode });
       const payload = { rule_id: rule.id, id_order: orderCode };
       assert.deepEqual(await activationKeyService.listEligibleOrders({ rule_id: rule.id, search: suffix }), [
         { id_order: orderCode, customer: `Khách ${suffix}` },
       ]);
-      await assert.rejects(
-        activationKeyService.createActivationKeys({ ...payload, id_order: preservedCode }),
-        /không đủ điều kiện/,
-      );
+      for (const id_order of protectedCodes) {
+        await assert.rejects(
+          activationKeyService.createActivationKeys({ ...payload, id_order }),
+          /không đủ điều kiện/,
+        );
+      }
       const results = await Promise.allSettled([
         activationKeyService.createActivationKeys(payload),
         activationKeyService.createActivationKeys({ ...payload, id_order: ` ${orderCode.toUpperCase()} ` }),
@@ -87,14 +98,17 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
       assert.equal(expired.pagination.total, 1);
       assert.equal(expired.data[0].status, "EXPIRED");
       assert.equal(expired.data[0].customer_info, `Khách ${suffix}`);
-      assert.equal(new Date(expired.data[0].expired_at).toISOString().slice(0, 10), expiredAt.toISOString().slice(0, 10));
+      const persistedExpiry = await orderQuery().first(
+        db.raw("??::timestamptz AS expired_at", [COLS.ORDER_LIST.EXPIRED_AT]),
+      );
+      assert.deepEqual(expired.data[0].expired_at, persistedExpiry.expired_at);
       assert.ok(expired.counts.expired >= 1);
       const available = await activationKeyService.listActivationKeys({ search: suffix, status: "AVAILABLE" });
       assert.equal(available.pagination.total, 0);
     } finally {
       await outboxQuery().del();
-      await db(TABLES.ACTIVATION_KEYS).where("id_order", orderCode).del();
-      await db(TABLES.ORDER_LIST).whereIn("id_order", [orderCode, preservedCode]).del();
+      await db(TABLES.ACTIVATION_KEYS).whereIn("id_order", [orderCode, linkedCode]).del();
+      await db(TABLES.ORDER_LIST).whereIn("id_order", [orderCode, ...protectedCodes]).del();
       await db(TABLES.ACTIVATION_KEY_RULES).where("id", rule.id).del();
     }
   });
