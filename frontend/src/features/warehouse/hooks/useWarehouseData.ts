@@ -52,7 +52,6 @@ export function useWarehouseData() {
   const [expandedAccountIds, setExpandedAccountIds] = useState<number[]>([]);
   const [showPasswordMap, setShowPasswordMap] = useState<Record<number, boolean>>({});
   const [copiedKeyMap, setCopiedKeyMap] = useState<Record<string, boolean>>({});
-  const [loggedSlotsMap, setLoggedSlotsMap] = useState<Record<number, boolean>>({});
   const [openingSlotId, setOpeningSlotId] = useState<number | null>(null);
 
   const [accounts, setAccounts] = useState<WarehouseAccountItem[]>([]);
@@ -61,7 +60,7 @@ export function useWarehouseData() {
   const [loading, setLoading] = useState(false);
 
   const systemProductsLoadedRef = useRef(false);
-  const cloudBrowserOpeningRef = useRef(false);
+  const localBrowserOpeningRef = useRef(false);
 
   // Lazy-fetch /api/warehouse/system-products chỉ khi cần (mở tab Danh mục hoặc mở modal liên quan)
   const ensureSystemProducts = useCallback(async (forceRefresh = false) => {
@@ -96,13 +95,6 @@ export function useWarehouseData() {
       const accData: WarehouseAccountItem[] = await accRes.json();
       const nextAccounts = Array.isArray(accData) ? accData : [];
       setAccounts(nextAccounts);
-      setLoggedSlotsMap(
-        Object.fromEntries(
-          nextAccounts.flatMap((account) =>
-            account.services.map((service) => [service.id, service.is_authenticated === true])
-          )
-        )
-      );
       setCatalog(Array.isArray(catalogResult.data) ? catalogResult.data : []);
 
       void catalogResult.revalidate
@@ -122,16 +114,6 @@ export function useWarehouseData() {
 
   useEffect(() => {
     void loadWarehouseData();
-  }, [loadWarehouseData]);
-
-  useEffect(() => {
-    const refreshCloudBrowserSession = (event: MessageEvent) => {
-      if (event.origin === window.location.origin && event.data?.type === "warehouse-cloud-browser-closed") {
-        void loadWarehouseData();
-      }
-    };
-    window.addEventListener("message", refreshCloudBrowserSession);
-    return () => window.removeEventListener("message", refreshCloudBrowserSession);
   }, [loadWarehouseData]);
 
   const invalidateAndReload = useCallback(async () => {
@@ -409,47 +391,50 @@ export function useWarehouseData() {
     [notification, invalidateAndReload]
   );
 
-  const navigateCloudBrowser = useCallback(
-    async (target: { catalogId: number } | { accountId: number; slotId: number }) => {
-      if (cloudBrowserOpeningRef.current) return;
-      const browserWindow = window.open(
-        "",
-        "_blank",
-        "width=1280,height=820,menubar=no,toolbar=no,location=no,status=no,resizable=yes"
-      );
-      if (!browserWindow) {
-        notification.error("Hãy cho phép cửa sổ bật lên để mở Trình Duyệt Đám Mây.");
-        return;
-      }
-      browserWindow.document.title = "Trình duyệt đám mây";
-      browserWindow.document.body.textContent = "Đang tải profile và mở Chromium…";
-      cloudBrowserOpeningRef.current = true;
-      if ("slotId" in target) setOpeningSlotId(target.slotId);
+  const openLocalBrowser = useCallback(
+    async (accountId: number, slotId: number) => {
+      if (localBrowserOpeningRef.current) return;
+      localBrowserOpeningRef.current = true;
+      setOpeningSlotId(slotId);
+      const errorMessage = "Không thể tạo yêu cầu mở trình duyệt cục bộ.";
+
       try {
-        const res = await fetch("/api/warehouse/cloud-browser/navigate", {
+        const res = await fetch(`/api/warehouse/accounts/${accountId}/slots/${slotId}/launch-ticket`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(target),
+          credentials: "include",
         });
         const data = await res.json().catch(() => null);
-        const viewerUrl = data?.viewerUrl;
-        if (
-          !res.ok ||
-          data?.success !== true ||
-          typeof viewerUrl !== "string" ||
-          !/^\/api\/warehouse\/cloud-browser\/sessions\/[a-zA-Z0-9_-]+\/viewer$/.test(viewerUrl)
-        ) {
-          browserWindow.close();
-          notification.error(data?.error || "Không thể mở trang đăng nhập trong Trình Duyệt Đám Mây.");
+        if (!res.ok) {
+          notification.error(data?.error || errorMessage);
           return;
         }
-        if (!browserWindow.closed) browserWindow.location.replace(viewerUrl);
+        if (typeof data?.ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(data.ticket)) {
+          notification.error(errorMessage);
+          return;
+        }
+
+        const launchUrl = `mavryk-warehouse://open/${data.ticket}`;
+        const setupMessage =
+          "Hãy cho phép trình duyệt mở ứng dụng. Nếu ứng dụng không mở, hãy cài Mavryk Warehouse Browser Helper trên máy Windows rồi thử lại.";
+        const launch = () => {
+          window.location.assign(launchUrl);
+          notification.info(setupMessage);
+        };
+        if (navigator.userActivation?.isActive === false) {
+          notification.confirm({
+            title: "Mở trình duyệt cục bộ",
+            message: setupMessage,
+            confirmText: "Mở trình duyệt",
+            onConfirm: launch,
+          });
+        } else {
+          launch();
+        }
       } catch {
-        browserWindow.close();
-        notification.error("Không thể kết nối với Trình Duyệt Đám Mây.");
+        notification.error(errorMessage);
       } finally {
-        cloudBrowserOpeningRef.current = false;
-        if ("slotId" in target) setOpeningSlotId(null);
+        localBrowserOpeningRef.current = false;
+        setOpeningSlotId(null);
       }
     },
     [notification]
@@ -457,11 +442,6 @@ export function useWarehouseData() {
 
   const openBrowserForCatalog = useCallback(
     (item: ServiceNameCategoryItem) => {
-      if (!import.meta.env.DEV) {
-        void navigateCloudBrowser({ catalogId: item.id });
-        return;
-      }
-
       const loginUrl = item.loginUrl?.trim() || "";
       const isAbsolute = /^[a-z][a-z\d+.-]*:/i.test(loginUrl);
       const isDomain = /^(?:[a-z\d-]+\.)+[a-z\d-]+(?::\d+)?(?:[/?#]|$)/i.test(loginUrl);
@@ -480,68 +460,14 @@ export function useWarehouseData() {
       browserWindow.opener = null;
       browserWindow.location.replace(url.href);
     },
-    [navigateCloudBrowser, notification]
-  );
-
-  const verifySlotSession = useCallback(
-    async (account: WarehouseAccountItem, service: WarehouseServiceSlot) => {
-      const errorMessage = "Không thể mở trang đăng nhập.";
-      try {
-        const res = await fetch(`/api/warehouse/accounts/${account.id}/open-browser`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            serviceName: service.display_name || service.category,
-            slotId: service.id,
-            openConfiguredUrl: true,
-          }),
-        });
-
-        const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          notification.error(data?.error || errorMessage);
-          return;
-        }
-        if (data?.success === false || data?.data?.navigationError) {
-          notification.error(data.message || errorMessage);
-          return;
-        }
-        if (!data) {
-          notification.error(errorMessage);
-          return;
-        }
-        if (data.data?.sessionVerified !== true) return;
-
-        const hasAuthenticatedSession = data.data?.hasAuthenticatedSession === true;
-        setLoggedSlotsMap((previous) => ({
-          ...previous,
-          [service.id]: hasAuthenticatedSession,
-        }));
-        if (hasAuthenticatedSession) {
-          notification.success(
-            "Đã xác minh phiên đăng nhập của tài khoản này.",
-            "Đã Đăng Nhập"
-          );
-        }
-      } catch {
-        notification.error(errorMessage);
-      }
-    },
     [notification]
   );
 
   const openBrowserForSlot = useCallback(
     (account: WarehouseAccountItem, service: WarehouseServiceSlot) => {
-      if (import.meta.env.DEV) {
-        setOpeningSlotId(service.id);
-        void verifySlotSession(account, service).finally(() => {
-          setOpeningSlotId((current) => current === service.id ? null : current);
-        });
-        return;
-      }
-      void navigateCloudBrowser({ accountId: account.id, slotId: service.id });
+      void openLocalBrowser(account.id, service.id);
     },
-    [navigateCloudBrowser, verifySlotSession]
+    [openLocalBrowser]
   );
 
   return {
@@ -558,7 +484,6 @@ export function useWarehouseData() {
     expandedAccountIds,
     showPasswordMap,
     copiedKeyMap,
-    loggedSlotsMap,
     openingSlotId,
     filteredAccounts,
     availableCategories,

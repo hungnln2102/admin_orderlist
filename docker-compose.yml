@@ -79,18 +79,13 @@ services:
       APP_ENV: docker
       TRUST_PROXY: "1"
       NODE_ENV: production
-      WAREHOUSE_PROFILE_WORK_DIR: /var/lib/warehouse-browser
       TZ: Asia/Ho_Chi_Minh
     ports:
       - "127.0.0.1:3001:3001" # Main API
       - "127.0.0.1:5000:3001" # Webhook port (forward trực tiếp vào backend để tương thích Nginx host)
     volumes:
-      - ./warehouse_profiles:/root/.admin_orderlist/warehouse_browser_profiles
-      - warehouse_browser_work:/var/lib/warehouse-browser
       - /var/log/mavryk-traffic:/var/log/mavryk-traffic:ro
       - /var/lib/mavryk-geoip:/var/lib/geoip:ro
-    stop_grace_period: 5m
-    shm_size: "512mb"
     networks:
       - app-network
     healthcheck:
@@ -139,6 +134,5 @@ networks:
     driver: bridge
 
 volumes:
-  warehouse_browser_work:
   postgres_data:
   redis_data:

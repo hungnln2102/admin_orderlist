@@ -15,6 +15,7 @@ const fixedCostService = require("./fixedCostService");
 const installmentService = require("./installmentService");
 const personalAssetService = require("./personalAssetService");
 const { getVpbankCreditHistory } = require("./vpbankCreditProvider");
+const { getVpbankOverdraftProfiles } = require("./vpbankOverdraftProvider");
 
 const toNumber = require("./financeNumber");
 const { getPersonalBalanceSnapshots, createPersonalBalanceSnapshot, updatePersonalBalanceSnapshot, deletePersonalBalanceSnapshot } = require("./personalBalanceSnapshotService");
@@ -337,7 +338,10 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
   const personalAssetRows = await db(TABLES.PERSONAL_ASSETS)
     .select("*")
     .orderBy("id", "asc");
-  const vpbankCreditHistory = await getVpbankCreditHistory(personalAssetRows);
+  const [vpbankCreditHistory, vpbankOverdraftProfiles] = await Promise.all([
+    getVpbankCreditHistory(personalAssetRows),
+    getVpbankOverdraftProfiles(personalAssetRows),
+  ]);
 
   const mappedPersonalAssets = personalAssetRows.map((r) => ({
     id: Number(r.id),
@@ -359,6 +363,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       : toNumber(r[COLS.PERSONAL_ASSETS.DEBT_INITIAL_LIMIT]),
     debtAccountNumber: r[COLS.PERSONAL_ASSETS.DEBT_ACCOUNT_NUMBER] ?? null,
     vpbankCredit: vpbankCreditHistory.profiles.get(Number(r.id)),
+    vpbankOverdraft: vpbankOverdraftProfiles.get(Number(r.id)),
     debtInterestEnabled: Boolean(r.debt_interest_enabled),
     debtInterestFrequency: r[COLS.PERSONAL_ASSETS.DEBT_INTEREST_FREQUENCY] ?? null,
     debtAnnualInterestRate: toNumber(r.debt_annual_interest_rate),

@@ -9,6 +9,9 @@
 const crypto = require("crypto");
 const { TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
+const { recordVpbankNotificationReceiptInTrx } = require("@/domains/payments/services/vpbankNotificationReceiptService");
+const { isVpbankAccountRow } = require("@/domains/finance/services/vpbankBalanceSource");
+const { resolveVpbankProductMappingInTrx, recordVpbankCreditObservationInTrx } = require("./vpbankAppProductService");
 const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
 
 const A = COLS.FINANCIAL_ACCOUNTS;
@@ -34,21 +37,11 @@ function normalizeDigits(value) {
   return String(value || "").replace(/\D/g, "");
 }
 
-function isVpbankAccountRow(row) {
-  const shortCode = String(row[A.BANK_SHORT_CODE] || "").trim().toUpperCase();
-  const bin = String(row[A.BANK_BIN] || "").trim();
-  const display = normalizeText(row[A.BANK_DISPLAY_NAME]);
-  const label = normalizeText(row[A.LABEL]);
-  return (
-    shortCode === "VPB"
-    || shortCode === "VPBANK"
-    || bin === "970432"
-    || display.includes("vpbank")
-    || display.includes("vp bank")
-    || display.includes("viet nam thinh vuong")
-    || label.includes("vpbank")
-    || label.includes("vp bank")
-  );
+function parseSafeInteger(value) {
+  if (typeof value === "number") return Number.isSafeInteger(value) ? value : null;
+  if (typeof value !== "string" || !/^[+-]?\d+$/.test(value.trim())) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 /**
@@ -131,22 +124,18 @@ function validateAndNormalizePayload(payload = {}) {
     throw err;
   }
 
-  const amount = Math.round(Number(payload.amount));
-  if (!Number.isFinite(amount) || amount <= 0) {
+  const amount = parseSafeInteger(payload.amount);
+  if (amount === null || amount <= 0) {
     const err = new Error("Số tiền biến động (amount) phải lớn hơn 0.");
     err.status = 400;
     throw err;
   }
 
-  let balance = null;
-  if (payload.balance !== undefined && payload.balance !== null && payload.balance !== "") {
-    const parsedBalance = Math.round(Number(payload.balance));
-    if (!Number.isFinite(parsedBalance)) {
-      const err = new Error("Số dư (balance) không hợp lệ.");
-      err.status = 400;
-      throw err;
-    }
-    balance = parsedBalance;
+  const balance = parseSafeInteger(payload.balance);
+  if (balance === null) {
+    const err = new Error("Số dư (balance) phải là số nguyên VND hợp lệ.");
+    err.status = 400;
+    throw err;
   }
 
   const accountMaskRaw = String(payload.accountMask || "").trim();
@@ -159,21 +148,28 @@ function validateAndNormalizePayload(payload = {}) {
 
   const content = String(payload.content || "").replace(/\s+/g, " ").trim().slice(0, 500);
   const receivedAtRaw = payload.receivedAt ?? payload.occurredAt;
-  const occurredAt = receivedAtRaw !== undefined && receivedAtRaw !== null && receivedAtRaw !== ""
+  const occurredAt = (typeof receivedAtRaw === "number" && Number.isSafeInteger(receivedAtRaw))
+    || (typeof receivedAtRaw === "string" && receivedAtRaw.trim())
     ? new Date(receivedAtRaw)
-    : new Date();
-  if (Number.isNaN(occurredAt.getTime())) {
+    : null;
+  if (!occurredAt || Number.isNaN(occurredAt.getTime())) {
     const err = new Error("Thời gian nhận thông báo (receivedAt) không hợp lệ.");
     err.status = 400;
     throw err;
   }
+
+  const explicitReference = typeof payload.bankReference === "string" ? payload.bankReference.trim() : "";
+  const labeledReference = content.match(/(?:^|[\s(])(?:mã\s+(?:tham\s+chiếu|giao\s+dịch)|reference(?:\s+(?:code|number))?|transaction\s+id)\s*[:#]\s*([A-Z0-9][A-Z0-9_-]{5,63})(?![A-Z0-9_-])/i)?.[1];
+  const bankReference = /^[A-Z0-9][A-Z0-9_-]{5,63}$/i.test(explicitReference)
+    ? explicitReference
+    : labeledReference || null;
 
   const rawFingerprint = String(payload.fingerprint || "").trim();
   const fingerprint = /^[a-f0-9]{16,128}$/i.test(rawFingerprint)
     ? rawFingerprint.toLowerCase()
     : crypto
       .createHash("sha256")
-      .update([parsedMask.raw, direction, amount, balance ?? "", occurredAt.toISOString(), content].join("|"))
+      .update([parsedMask.raw, direction, amount, balance, occurredAt.toISOString(), content].join("|"))
       .digest("hex");
 
   return {
@@ -183,9 +179,10 @@ function validateAndNormalizePayload(payload = {}) {
     accountMask: parsedMask.raw,
     parsedMask,
     content,
+    bankReference,
     occurredAt,
     fingerprint,
-    businessKey: `VPBANK_APP:${fingerprint}`,
+    businessKey: bankReference ? `VPBANK_APP:REF:${bankReference}` : `VPBANK_APP:${fingerprint}`,
   };
 }
 
@@ -249,7 +246,6 @@ async function matchSpendingCategoryInTrx(trx, content) {
 
 async function applyShopAccountNotificationInTrx(trx, account, normalized) {
   const accountId = Number(account[A.ID]);
-  const locked = await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId).forUpdate().first();
 
   const existingLedger = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
     .where(L.FINANCIAL_ACCOUNT_ID, accountId)
@@ -262,35 +258,31 @@ async function applyShopAccountNotificationInTrx(trx, account, normalized) {
       applied: true,
       duplicate: true,
       financialAccountId: accountId,
-      accountLabel: locked[A.LABEL] || locked[A.BANK_DISPLAY_NAME],
-      accountScope: locked[A.ACCOUNT_SCOPE],
+      accountLabel: account[A.LABEL] || account[A.BANK_DISPLAY_NAME],
+      accountScope: account[A.ACCOUNT_SCOPE],
       ledgerId: Number(existingLedger[L.ID]),
-      balanceAfter: Number(locked[A.BALANCE]),
+      receiptId: existingLedger[L.RECEIPT_ID] === null ? null : Number(existingLedger[L.RECEIPT_ID]),
+      balanceAfter: Number(account[A.BALANCE]),
     };
   }
 
-  const latestAppLedger = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
+  const newerAppLedger = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
     .where(L.FINANCIAL_ACCOUNT_ID, accountId)
     .where(L.REFERENCE_TYPE, SHOP_LEDGER_REFERENCE_TYPE)
-    .orderBy(L.ID, "desc")
+    .whereRaw("??->>'occurredAt' >= ?", [L.METADATA, normalized.occurredAt.toISOString()])
     .first();
 
-  const latestOccurredAt = latestAppLedger?.[L.METADATA]?.occurredAt
-    ? new Date(latestAppLedger[L.METADATA].occurredAt)
-    : null;
-  const skipBalanceUpdate = Boolean(
-    latestOccurredAt && !Number.isNaN(latestOccurredAt.getTime()) && latestOccurredAt > normalized.occurredAt
-  );
+  const skipBalanceUpdate = Boolean(newerAppLedger);
 
-  const currentBalance = Number(locked[A.BALANCE]) || 0;
+  const currentBalance = Number(account[A.BALANCE]) || 0;
   const signedAmount = normalized.direction === "INFLOW" ? normalized.amount : -normalized.amount;
   const expectedBalance = currentBalance + signedAmount;
-  const hasObservedBalance = normalized.balance !== null;
-  const balanceAfter = hasObservedBalance ? normalized.balance : expectedBalance;
+  const balanceAfter = normalized.balance;
+  const receiptId = Number(await recordVpbankNotificationReceiptInTrx(trx, account, normalized));
 
   const updates = {
-    [A.TOTAL_RECEIVED]: (Number(locked[A.TOTAL_RECEIVED]) || 0) + (normalized.direction === "INFLOW" ? normalized.amount : 0),
-    [A.TOTAL_WITHDRAWN]: (Number(locked[A.TOTAL_WITHDRAWN]) || 0) + (normalized.direction === "OUTFLOW" ? normalized.amount : 0),
+    [A.TOTAL_RECEIVED]: (Number(account[A.TOTAL_RECEIVED]) || 0) + (normalized.direction === "INFLOW" ? normalized.amount : 0),
+    [A.TOTAL_WITHDRAWN]: (Number(account[A.TOTAL_WITHDRAWN]) || 0) + (normalized.direction === "OUTFLOW" ? normalized.amount : 0),
     [A.UPDATED_AT]: trx.fn.now(),
   };
   if (!skipBalanceUpdate) {
@@ -306,6 +298,7 @@ async function applyShopAccountNotificationInTrx(trx, account, normalized) {
       [L.ENTRY_TYPE]: normalized.direction === "INFLOW" ? "vpbank_app_in" : "vpbank_app_out",
       [L.REFERENCE_TYPE]: SHOP_LEDGER_REFERENCE_TYPE,
       [L.REFERENCE_ID]: normalized.businessKey,
+      [L.RECEIPT_ID]: receiptId,
       [L.DESCRIPTION]: normalized.content || `VPBank App (${normalized.accountMask})`,
       [L.METADATA]: JSON.stringify({
         source: VPBANK_SOURCE,
@@ -341,9 +334,10 @@ async function applyShopAccountNotificationInTrx(trx, account, normalized) {
     applied: true,
     duplicate: false,
     financialAccountId: accountId,
-    accountLabel: locked[A.LABEL] || locked[A.BANK_DISPLAY_NAME],
-    accountScope: locked[A.ACCOUNT_SCOPE],
+    accountLabel: account[A.LABEL] || account[A.BANK_DISPLAY_NAME],
+    accountScope: account[A.ACCOUNT_SCOPE],
     ledgerId: Number(ledger[L.ID]),
+    receiptId,
     balanceAfter: skipBalanceUpdate ? currentBalance : balanceAfter,
     lateAlreadyCovered: skipBalanceUpdate,
   };
@@ -353,12 +347,49 @@ async function processVpbankAppNotification(payload = {}) {
   const normalized = validateAndNormalizePayload(payload);
 
   return withTransaction(async (trx) => {
-    const { account, reason } = await resolveVpbankAccountByMaskInTrx(trx, normalized.parsedMask);
-    if (!account) {
+    const product = await resolveVpbankProductMappingInTrx(trx, normalized);
+    if (product.status === "AMBIGUOUS" || product.status === "INVALID_TARGET") {
+      return {
+        applied: false,
+        duplicate: false,
+        reason: product.status === "AMBIGUOUS" ? "AMBIGUOUS_ACCOUNT" : "INVALID_PRODUCT_TARGET",
+        accountMask: normalized.accountMask,
+      };
+    }
+    const { account: matchedAccount, reason } = await resolveVpbankAccountByMaskInTrx(trx, normalized.parsedMask);
+    if (product.target === "CREDIT_CARD" || product.target === "OVERDRAFT") {
+      const linkedAccountId = product.mapping?.[M.LINKED_FINANCIAL_ACCOUNT_ID];
+      if (reason === "AMBIGUOUS_ACCOUNT" || (matchedAccount && String(matchedAccount[A.ID]) !== String(linkedAccountId))) {
+        return {
+          applied: false,
+          duplicate: false,
+          reason: "AMBIGUOUS_ACCOUNT",
+          accountMask: normalized.accountMask,
+        };
+      }
+      return recordVpbankCreditObservationInTrx(trx, product, normalized);
+    }
+    if (!matchedAccount) {
       return {
         applied: false,
         duplicate: false,
         reason,
+        accountMask: normalized.accountMask,
+      };
+    }
+
+    const accountId = Number(matchedAccount[A.ID]);
+    const account = await trx(TABLES.FINANCIAL_ACCOUNTS)
+      .where(A.ID, accountId)
+      .where(A.IS_ACTIVE, true)
+      .where(A.IS_DELETED, false)
+      .forUpdate()
+      .first();
+    if (!account) {
+      return {
+        applied: false,
+        duplicate: false,
+        reason: "ACCOUNT_NOT_FOUND",
         accountMask: normalized.accountMask,
       };
     }
@@ -368,14 +399,32 @@ async function processVpbankAppNotification(payload = {}) {
       return applyShopAccountNotificationInTrx(trx, account, normalized);
     }
 
-    const accountId = Number(account[A.ID]);
+    const existingPersonalLog = await trx({ log: TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS })
+      .leftJoin({ ledger: TABLES.FINANCIAL_ACCOUNT_LEDGER }, `ledger.${L.ID}`, `log.${T.FINANCIAL_ACCOUNT_LEDGER_ID}`)
+      .where(`log.${T.FINANCIAL_ACCOUNT_ID}`, accountId)
+      .where(`log.${T.BUSINESS_KEY}`, normalized.businessKey)
+      .first(`log.${T.ID}`, `ledger.${L.RECEIPT_ID}`);
+    if (existingPersonalLog) {
+      return {
+        applied: true,
+        duplicate: true,
+        financialAccountId: accountId,
+        accountLabel: account[A.LABEL],
+        accountScope: scope,
+        transactionId: Number(existingPersonalLog[T.ID]),
+        receiptId: existingPersonalLog[L.RECEIPT_ID] === null ? null : Number(existingPersonalLog[L.RECEIPT_ID]),
+        balanceAfter: Number(account[A.BALANCE]),
+      };
+    }
+
     const newerLog = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
       .where(T.FINANCIAL_ACCOUNT_ID, accountId)
-      .where(T.OCCURRED_AT, ">", normalized.occurredAt)
+      .where(T.OCCURRED_AT, ">=", normalized.occurredAt)
       .first(T.ID);
 
     const { categoryId, categorySource } = await matchSpendingCategoryInTrx(trx, normalized.content);
     const merchant = normalized.content || "Biến động VPBank App";
+    const receiptId = Number(await recordVpbankNotificationReceiptInTrx(trx, account, normalized));
     const result = await recordPersonalDebitTransactionInTrx(trx, {
       financialAccountId: accountId,
       direction: normalized.direction,
@@ -388,6 +437,7 @@ async function processVpbankAppNotification(payload = {}) {
       allowNegativeObservedBalance: true,
       skipAccountBalanceUpdate: Boolean(newerLog),
       businessKey: normalized.businessKey,
+      receiptId,
       source: VPBANK_SOURCE,
       instrumentMask: `VPBank ${normalized.accountMask}`,
       note: `VPBank App (${normalized.accountMask})`,
@@ -419,6 +469,7 @@ async function processVpbankAppNotification(payload = {}) {
       accountLabel: updatedAccount?.[A.LABEL] || account[A.LABEL],
       accountScope: scope,
       transactionId: result.transaction?.id || null,
+      receiptId,
       balanceAfter: updatedAccount ? Number(updatedAccount[A.BALANCE]) : normalized.balance,
       lateAlreadyCovered: Boolean(newerLog),
     };

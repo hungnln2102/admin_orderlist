@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
+const { usesVpbankNotificationBalance, VPBANK_APP_SOURCE } = require("./vpbankBalanceSource");
 
 const A = COLS.FINANCIAL_ACCOUNTS;
 const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
@@ -207,6 +208,11 @@ async function recordPersonalDebitTransactionInTrx(trx, payload) {
     .first();
   if (existing) return { transaction: await getTransactionById(existing.id, trx), alreadyProcessed: true };
 
+  if (payload.source !== VPBANK_APP_SOURCE && await usesVpbankNotificationBalance(trx, account)) {
+    if (payload.source === "VPBANK_EMAIL_SYNC") return { transaction: null, alreadyProcessed: false };
+    throw new Error("Số dư tài khoản VPBank được cập nhật từ thông báo ngân hàng.");
+  }
+
   const category = await getCategoryInTrx(trx, payload.categoryId);
   const currentBalance = toNumber(account[A.BALANCE]);
   const signedAmount = direction === "INFLOW" ? amount : -amount;
@@ -257,6 +263,7 @@ async function recordPersonalDebitTransactionInTrx(trx, payload) {
   const [ledger] = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
     .insert({
       [L.FINANCIAL_ACCOUNT_ID]: financialAccountId,
+      ...(payload.receiptId == null ? {} : { [L.RECEIPT_ID]: payload.receiptId }),
       [L.AMOUNT]: amount,
       [L.BALANCE_AFTER]: balanceAfter,
       [L.ENTRY_TYPE]: direction === "INFLOW" ? "personal_debit_in" : "personal_debit_out",

@@ -1,0 +1,56 @@
+const { TABLES, COLS } = require("@/db");
+const { RECEIPT_STATUS, TRANSFER_TYPE } = require("@/constants/receiptStatus");
+const { publishEventInTrx, EVENTS } = require("@/events");
+const { getVietnamDateString } = require("@/utils/time");
+
+const R = COLS.PAYMENT_RECEIPT;
+const A = COLS.FINANCIAL_ACCOUNTS;
+const SOURCE = "VPBANK_APP_NOTIFICATION";
+
+async function findVpbankReceiptByReference(trx, accountId, reference, transferType, amount) {
+  if (!reference) return null;
+  const matches = await trx(TABLES.PAYMENT_RECEIPT)
+    .where(R.FINANCIAL_ACCOUNT_ID, accountId)
+    .where(R.REFERENCE_CODE, reference)
+    .where(R.TRANSFER_TYPE, transferType)
+    .where(R.AMOUNT, amount)
+    .limit(2);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+async function recordVpbankNotificationReceiptInTrx(trx, account, notification) {
+  const accountId = account[A.ID];
+  const transferType = notification.direction === "INFLOW" ? TRANSFER_TYPE.IN : TRANSFER_TYPE.OUT;
+  const reference = notification.bankReference || notification.businessKey;
+  const existing = await findVpbankReceiptByReference(trx, accountId, reference, transferType, notification.amount);
+  if (existing) return existing[R.ID];
+
+  const [receipt] = await trx(TABLES.PAYMENT_RECEIPT).insert({
+    [R.FINANCIAL_ACCOUNT_ID]: accountId,
+    [R.PAYMENT_DATE]: getVietnamDateString(notification.occurredAt),
+    [R.AMOUNT]: notification.amount,
+    [R.UNALLOCATED_AMOUNT]: notification.amount,
+    [R.STATUS]: RECEIPT_STATUS.UNALLOCATED,
+    [R.SENDER]: transferType === TRANSFER_TYPE.OUT ? account[A.ACCOUNT_NUMBER] : null,
+    [R.RECEIVER]: transferType === TRANSFER_TYPE.IN ? account[A.ACCOUNT_NUMBER] : null,
+    [R.GATEWAY]: "VPBank",
+    [R.REFERENCE_CODE]: reference,
+    [R.TRANSFER_TYPE]: transferType,
+    [R.NOTE]: notification.content || null,
+  }).returning("*");
+
+  await publishEventInTrx(trx, {
+    eventName: EVENTS.PAYMENT_RECEIPT_MUTATED,
+    aggregateType: "PAYMENT_RECEIPT",
+    aggregateId: receipt[R.ID],
+    action: "VPBANK_NOTIFICATION_RECEIVED",
+    afterState: receipt,
+    source: SOURCE,
+    idempotencyKey: `${SOURCE}:${accountId}:${notification.businessKey}`,
+    payload: { receiptId: receipt[R.ID], amount: notification.amount, transferType, status: receipt[R.STATUS] },
+  });
+
+  return receipt[R.ID];
+}
+
+module.exports = { findVpbankReceiptByReference, recordVpbankNotificationReceiptInTrx };

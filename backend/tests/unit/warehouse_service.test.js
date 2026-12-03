@@ -18,7 +18,6 @@ test("Warehouse Service & Controller Exports Integrity Suite", async (t) => {
       "createCatalogItem",
       "updateCatalogItem",
       "deleteCatalogItem",
-      "openAccountBrowser",
       "getSystemProducts",
       "renameCatalogTag",
       "deleteCatalogTag",

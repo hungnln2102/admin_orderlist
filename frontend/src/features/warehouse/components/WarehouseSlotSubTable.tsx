@@ -11,7 +11,6 @@ import {
   AlertTriangle,
   Calendar,
   LogIn,
-  UserCheck,
   Loader2,
   Sparkles,
 } from "lucide-react";
@@ -37,7 +36,6 @@ export interface WarehouseSlotSubTableProps {
   onDeleteSlot?: (account: WarehouseAccountItem, slot: WarehouseServiceSlot) => void;
   onDeleteAccount: (acc: WarehouseAccountItem) => void;
   onOpenBrowser?: (account: WarehouseAccountItem, service: WarehouseServiceSlot) => void;
-  loggedSlotsMap?: Record<number, boolean>;
   openingSlotId?: number | null;
 }
 
@@ -53,7 +51,6 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
   onDeleteSlot,
   onDeleteAccount,
   onOpenBrowser,
-  loggedSlotsMap,
   openingSlotId,
 }) => {
   const providerNames = useWarehouseProviderNames();
@@ -385,7 +382,6 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
                     <td className="px-4 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         {onOpenBrowser && (() => {
-                          const isLoggedIn = loggedSlotsMap ? loggedSlotsMap[srv.id] : false;
                           const isOpening = openingSlotId === srv.id;
                           return (
                             <button
@@ -399,22 +395,16 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
                               className={`flex h-7 w-7 items-center justify-center rounded-xl border transition-all ${
                                 isOpening
                                   ? "border-blue-500/30 bg-blue-600/10 text-blue-300 opacity-60 cursor-not-allowed"
-                                  : isLoggedIn
-                                  ? "border-emerald-500/30 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 hover:border-emerald-500/50 cursor-pointer"
                                   : "border-blue-500/30 bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 hover:border-blue-500/50 cursor-pointer"
                               } group/btn`}
                               title={
                                 isOpening
-                                  ? "Đang mở trình duyệt và kiểm tra phiên..."
-                                  : isLoggedIn
-                                  ? "Phiên đăng nhập đã được xác minh (bấm để kiểm tra lại)"
-                                  : `Mở profile và kiểm tra phiên đăng nhập ${srv.display_name || srv.category}`
+                                  ? "Đang mở trình duyệt..."
+                                  : `Mở profile trên máy này cho ${srv.display_name || srv.category}`
                               }
                             >
                               {isOpening ? (
                                 <Loader2 className="w-3.5 h-3.5 text-blue-300 animate-spin" />
-                              ) : isLoggedIn ? (
-                                <UserCheck className="w-3.5 h-3.5 text-emerald-300" />
                               ) : (
                                 <LogIn className="w-3.5 h-3.5 text-blue-300" />
                               )}

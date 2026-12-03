@@ -1,5 +1,6 @@
 const { db, TABLES, COLS } = require("@/db");
 const { recordOverdraftInterestCollectionInTrx } = require("../credit/creditLedgerService");
+const { getLatestVpbankAppBalanceObservations } = require("./vpbankAppProductService");
 
 const KIND = "OVERDRAFT_INTEREST_COLLECTION";
 const ACCOUNT = COLS.CREDIT_ACCOUNTS;
@@ -8,6 +9,7 @@ const LEDGER = COLS.CREDIT_ACCOUNT_LEDGER;
 const ALLOCATION = COLS.CREDIT_PAYMENT_ALLOCATIONS;
 const RECEIPT = COLS.EMAIL_INGESTION_RECEIPTS;
 const ASSET = COLS.PERSONAL_ASSETS;
+const OBS = COLS.CREDIT_RECONCILIATION_RECORDS;
 
 function bankDay(instant) {
   return new Date(new Date(instant).getTime() + 7 * 3600000).toISOString().slice(0, 10);
@@ -81,12 +83,23 @@ async function recordVpbankOverdraftEmail(trx, parsed, accountId, receiptId) {
   return { businessKey, ledgerId: result.ledger[LEDGER.ID] };
 }
 
-async function getVpbankOverdraftLogs(limit) {
-  const rows = await db({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
+async function getVpbankOverdraftProfiles(assets, connection = db) {
+  const ids = assets.filter((asset) => asset[ASSET.DEBT_KIND] === "OVERDRAFT").map((asset) => asset[ASSET.ID]);
+  const rows = await getLatestVpbankAppBalanceObservations(connection, ids, "OVERDRAFT");
+  return new Map(rows.map((row) => [Number(row.asset_id), {
+    appBalanceObservation: {
+      amount: row[OBS.EVIDENCE].observedBalanceAfter,
+      observedAt: row[OBS.EVIDENCE].occurredAt,
+    },
+  }]));
+}
+
+async function getVpbankOverdraftLogs(limit, connection = db) {
+  const rows = await connection({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
     .join({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `entry.${LEDGER.ACCOUNT_ID}`)
     .leftJoin({ asset: TABLES.PERSONAL_ASSETS }, `asset.${ASSET.ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`)
     .where(`entry.${LEDGER.EVENT_TYPE}`, "INTEREST_COLLECTION")
-    .whereExists(db(TABLES.EMAIL_INGESTION_RECEIPTS)
+    .whereExists(connection(TABLES.EMAIL_INGESTION_RECEIPTS)
       .where(RECEIPT.DOCUMENT_KIND, KIND)
       .where(RECEIPT.STATUS, "APPLIED")
       .whereColumn(RECEIPT.LEDGER_ID, `entry.${LEDGER.ID}`))
@@ -104,7 +117,7 @@ async function getVpbankOverdraftLogs(limit) {
     .orderBy(`entry.${LEDGER.EFFECTIVE_AT}`, "desc")
     .orderBy(`entry.${LEDGER.ID}`, "desc")
     .limit(limit);
-  return rows.map((entry) => ({
+  const posted = rows.map((entry) => ({
     id: `vpbank-overdraft:${entry.ledgerId}`,
     targetType: "VPBANK_OVERDRAFT_INTEREST_COLLECTION",
     targetId: Number(entry.assetId ?? entry.accountId),
@@ -117,6 +130,49 @@ async function getVpbankOverdraftLogs(limit) {
     referenceCode: entry.referenceCode,
     note: "",
   }));
+  const observations = await connection({ observation: TABLES.CREDIT_RECONCILIATION_RECORDS })
+    .join({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `observation.${OBS.ACCOUNT_ID}`)
+    .leftJoin({ asset: TABLES.PERSONAL_ASSETS }, `asset.${ASSET.ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`)
+    .where(`account.${ACCOUNT.PRODUCT_KIND}`, "OVERDRAFT")
+    .where(`observation.${OBS.SOURCE_KIND}`, "VPBANK_APP_NOTIFICATION")
+    .whereRaw("?? ->> 'observationKind' = ?", [`observation.${OBS.EVIDENCE}`, "OVERDRAFT_INTEREST_DEBIT"])
+    .whereNotExists(connection({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
+      .whereColumn(`entry.${LEDGER.ACCOUNT_ID}`, `observation.${OBS.ACCOUNT_ID}`)
+      .where(`entry.${LEDGER.EVENT_TYPE}`, "INTEREST_COLLECTION")
+      .whereRaw("-?? = ??", [`entry.${LEDGER.INTEREST_DELTA}`, `observation.${OBS.OBSERVED_AMOUNT}`])
+      .whereRaw("upper(??) = upper(?? ->> 'bankReference')", [
+        `entry.${LEDGER.SOURCE_REFERENCE}`, `observation.${OBS.EVIDENCE}`,
+      ])
+      .whereExists(connection(TABLES.EMAIL_INGESTION_RECEIPTS)
+        .where(RECEIPT.DOCUMENT_KIND, KIND)
+        .where(RECEIPT.STATUS, "APPLIED")
+        .whereColumn(RECEIPT.LEDGER_ID, `entry.${LEDGER.ID}`)))
+    .select({
+      id: `observation.${OBS.ID}`,
+      accountId: `account.${ACCOUNT.ID}`,
+      assetId: `asset.${ASSET.ID}`,
+      name: `asset.${ASSET.NAME}`,
+      accountName: `account.${ACCOUNT.DISPLAY_NAME}`,
+      cardLastDigits: `asset.${ASSET.CARD_LAST_DIGITS}`,
+      amount: `observation.${OBS.OBSERVED_AMOUNT}`,
+      evidence: `observation.${OBS.EVIDENCE}`,
+    })
+    .orderByRaw("?? ->> 'occurredAt' DESC NULLS LAST, ?? DESC", [`observation.${OBS.EVIDENCE}`, `observation.${OBS.ID}`])
+    .limit(limit);
+  const pending = observations.map((row) => ({
+    id: `vpbank-overdraft-app:${row.id}`,
+    targetType: "VPBANK_OVERDRAFT_INTEREST_COLLECTION",
+    targetId: Number(row.assetId ?? row.accountId),
+    targetName: row.name || row.accountName,
+    amount: Number(row.amount),
+    paymentDate: bankDay(row.evidence.occurredAt),
+    createdAt: row.evidence.occurredAt,
+    cardLastDigits: row.cardLastDigits,
+    bankName: "VPBank",
+    referenceCode: row.evidence.bankReference,
+    note: "VPBank Android - ch\u1edd \u0111\u1ed1i so\u00e1t",
+  }));
+  return [...posted, ...pending].sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt)).slice(0, limit);
 }
 
-module.exports = { KIND, recordVpbankOverdraftEmail, getVpbankOverdraftLogs };
+module.exports = { KIND, recordVpbankOverdraftEmail, getVpbankOverdraftLogs, getVpbankOverdraftProfiles };

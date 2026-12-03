@@ -20,9 +20,13 @@ const { RECEIPT_STATUS, TRANSFER_TYPE } = require("@/constants/receiptStatus");
 const { publishEventInTrx, EVENTS } = require("@/events");
 const { processOutboundReceiptInTrx } = require("./webhookOutboundReceiptService");
 const { processInboundReceiptInTrx } = require("./webhookInboundOrderService");
+const { resolveWebhookAccount } = require("@/domains/finance/services/receiptProfitService");
+const { usesVpbankNotificationBalance } = require("@/domains/finance/services/vpbankBalanceSource");
+const { findVpbankReceiptByReference } = require("./vpbankNotificationReceiptService");
 
 const getReceiptTable = (trx = db) => trx(TABLES.PAYMENT_RECEIPT);
 const R = COLS.PAYMENT_RECEIPT;
+const A = COLS.FINANCIAL_ACCOUNTS;
 const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
 const normalizeAccountNumber = (value) => String(value || "").replace(/\s+/g, "");
 
@@ -149,8 +153,22 @@ async function processPaymentWebhook(payload = {}) {
 
   try {
     return await withTransaction(async (trx) => {
+      const transferType = isOutbound ? TRANSFER_TYPE.OUT : TRANSFER_TYPE.IN;
+      const candidate = await resolveWebhookAccount(trx, payload.accountNumber || payload.receiver, gateway);
+      const vpbankAccount = candidate && await usesVpbankNotificationBalance(trx, candidate)
+        ? await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, candidate[A.ID]).forUpdate().first()
+        : null;
+      const sharedReference = payload.referenceCode || payload.code || null;
+      const linkedReceipt = vpbankAccount && sharedReference && bankTransactionId
+        ? await findVpbankReceiptByReference(trx, vpbankAccount[A.ID], sharedReference, transferType, transferAmount)
+        : null;
+      if (linkedReceipt?.[R.SEPAY_TRANSACTION_ID]) return toDuplicateResult(linkedReceipt);
+
       // 2. Tạo Biên lai mới — Luôn bắt đầu ở UNALLOCATED
-      const [receiptIdRes] = await getReceiptTable(trx)
+      const [receiptIdRes] = linkedReceipt
+        ? await getReceiptTable(trx).where(R.ID, linkedReceipt[R.ID])
+          .update({ [R.SEPAY_TRANSACTION_ID]: bankTransactionId }).returning(R.ID)
+        : await getReceiptTable(trx)
         .insert({
           payment_date: paymentDate,
           amount: transferAmount,
@@ -163,6 +181,7 @@ async function processPaymentWebhook(payload = {}) {
           sepay_transaction_id: bankTransactionId,
           transfer_type: isOutbound ? TRANSFER_TYPE.OUT : TRANSFER_TYPE.IN,
           note: noteContent,
+          ...(vpbankAccount ? { [R.FINANCIAL_ACCOUNT_ID]: vpbankAccount[A.ID] } : {}),
         })
         .returning("id");
 
@@ -185,6 +204,12 @@ async function processPaymentWebhook(payload = {}) {
           status: RECEIPT_STATUS.UNALLOCATED,
         },
       });
+
+      if (linkedReceipt && (
+        receipt[R.STATUS] !== RECEIPT_STATUS.UNALLOCATED
+        || Number(receipt[R.UNALLOCATED_AMOUNT]) !== transferAmount
+        || receipt[R.SHOP_OUT_EXPENSE_ID] != null
+      )) return toDuplicateResult(receipt);
 
       // 3. Tiền ra (OUT) — ghi sổ cái và chỉ tất toán NCC khi khớp duy nhất.
       const paymentResult = isOutbound

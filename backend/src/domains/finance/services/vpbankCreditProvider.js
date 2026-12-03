@@ -1,11 +1,13 @@
 const { db, TABLES, COLS } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
+const { getLatestVpbankAppBalanceObservations } = require("./vpbankAppProductService");
 
 const PROVIDER = "VPBANK_CREDIT";
 const CARD_SUFFIX = "2340";
 const RECEIPTS = COLS.EMAIL_INGESTION_RECEIPTS;
 const ASSETS = COLS.PERSONAL_ASSETS;
 const DEBT_LOGS = COLS.DEBT_PAYMENT_LOGS;
+const CREDIT_OBSERVATIONS = COLS.CREDIT_RECONCILIATION_RECORDS;
 
 function vietnamDate(instant) {
   return new Date(Date.parse(instant) + 7 * 3600000).toISOString().slice(0, 10);
@@ -94,6 +96,8 @@ async function recordVpbankCreditEmail(trx, { parsed, subject, receiptId, receiv
 async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
   const assetIds = assets.filter(isVpbankCreditAsset).map((asset) => String(asset[ASSETS.ID]));
   if (!assetIds.length) return { profiles: new Map(), logs: [] };
+  const appObservations = await getLatestVpbankAppBalanceObservations(connection, assetIds, "CREDIT_CARD");
+  const appObservationByAsset = new Map(appObservations.map((row) => [Number(row.asset_id), row[CREDIT_OBSERVATIONS.EVIDENCE]]));
   const receipts = await providerReceipts(connection)
     .whereRaw("?? ->> 'assetId' = ANY(?::text[])", [RECEIPTS.METADATA, assetIds])
     .orderByRaw("?? ->> 'effectiveAt' DESC", [RECEIPTS.METADATA])
@@ -125,6 +129,7 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
         return { date: effectiveDate, amount: Number(payment[DEBT_LOGS.AMOUNT]) };
       });
     const latest = movements[0]?.[RECEIPTS.METADATA];
+    const latestAppObservation = appObservationByAsset.get(id);
     const history = statements.map((row, index) => {
       const snapshot = row[RECEIPTS.METADATA];
       const prior = statements[index + 1]?.[RECEIPTS.METADATA];
@@ -177,6 +182,10 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
     profiles.set(id, {
       availableLimit: latest?.availableLimit ?? null,
       availableLimitObservedAt: latest?.effectiveAt ?? null,
+      appBalanceObservation: latestAppObservation ? {
+        amount: latestAppObservation.observedBalanceAfter,
+        observedAt: latestAppObservation.occurredAt,
+      } : null,
       latestStatement: history[0]?.snapshot ?? null,
     });
     logs.push(...history.slice(0, limit).map(({ row, snapshot }) => ({

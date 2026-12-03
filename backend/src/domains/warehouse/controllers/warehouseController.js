@@ -1,5 +1,5 @@
 const warehouseService = require("../services/warehouseService");
-const { navigateCloudBrowser: navigateBrowser, CloudBrowserError } = require("../services/cloudBrowserService");
+const { issueLaunchTicket, redeemLaunchTicket, LocalBrowserLaunchError } = require("../services/localBrowserLaunchService");
 const slotCostService = require("../services/slotCostService");
 const slotCostLogService = require("../services/slotCostLogService");
 const slotCostBackfillService = require("../services/slotCostBackfillService");
@@ -75,29 +75,23 @@ const deleteCatalogItem = async (req, res) => {
   }
 };
 
-const openAccountBrowser = async (req, res) => {
+const issueLocalBrowserLaunchTicket = async (req, res, next) => {
+  res.set("Cache-Control", "no-store");
   try {
-    const result = await warehouseService.openAccountBrowser(req.params.id, {
-      ...(req.body || {}),
-      userAgent: req.get("User-Agent") || "",
-    });
-    return res.json(result);
+    return res.json(await issueLaunchTicket(req.params.id, req.params.slotId));
   } catch (err) {
-    console.error("[WarehouseController] openAccountBrowser error:", err);
-    return res.status(400).json({ error: getClientErrorMessage(err, "Không thể mở trình duyệt cho tài khoản kho.") });
+    if (err instanceof LocalBrowserLaunchError) return res.status(err.status).json({ error: err.message });
+    return next(err);
   }
 };
 
-const navigateCloudBrowser = async (req, res) => {
+const redeemLocalBrowserLaunchTicket = (req, res, next) => {
+  res.set("Cache-Control", "no-store");
   try {
-    const result = await navigateBrowser(req.body, req.sessionID);
-    return res.json(result);
+    return res.json(redeemLaunchTicket(req.body?.ticket));
   } catch (err) {
-    if (err instanceof CloudBrowserError) {
-      return res.status(err.status).json({ error: err.message });
-    }
-    console.error("[WarehouseController] navigateCloudBrowser error:", err);
-    return res.status(500).json({ error: "Không thể mở trang trong trình duyệt đám mây." });
+    if (err instanceof LocalBrowserLaunchError) return res.status(err.status).json({ error: err.message });
+    return next(err);
   }
 };
 
@@ -249,8 +243,8 @@ module.exports = {
   createCatalogItem,
   updateCatalogItem,
   deleteCatalogItem,
-  openAccountBrowser,
-  navigateCloudBrowser,
+  issueLocalBrowserLaunchTicket,
+  redeemLocalBrowserLaunchTicket,
   getSystemProducts,
   renameCatalogTag,
   deleteCatalogTag,

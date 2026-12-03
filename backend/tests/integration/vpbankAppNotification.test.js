@@ -11,10 +11,14 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   require("module-alias/register");
   const { db, TABLES, COLS } = require("@/db");
   const { processVpbankAppNotification } = require("@/domains/finance/services/vpbankAppNotificationService");
+  const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
 
   test.after(() => db.destroy());
 
   test("VPBank app notifications update financial_accounts by mask, respect observed balance, prevent duplicates and guard late arrivals", async () => {
+    const [ledgerSchema, ledgerTable] = TABLES.FINANCIAL_ACCOUNT_LEDGER.split(".");
+    assert.ok(await db.schema.withSchema(ledgerSchema).hasColumn(ledgerTable, COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID),
+      "Run pending migrations on TEST_DATABASE_URL before running this test");
     const suffix = String(Date.now()).slice(-4);
     const personalAccNum = `039900${suffix}`;
     const shopAccNum = `889900${suffix}`;
@@ -75,6 +79,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(firstResult.duplicate, false);
       assert.equal(firstResult.financialAccountId, personalId);
       assert.equal(firstResult.balanceAfter, 1180000);
+      assert.ok(firstResult.receiptId);
 
       const personalAfter1 = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
       assert.equal(Number(personalAfter1.balance), 1180000);
@@ -86,6 +91,10 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(log1.merchant_normalized, "GrabFood an trua test");
       assert.equal(Number(log1.observed_balance_after), 1180000);
       assert.equal(log1.source, "VPBANK_APP_NOTIFICATION");
+      const personalLedger = await db(TABLES.FINANCIAL_ACCOUNT_LEDGER)
+        .where(COLS.FINANCIAL_ACCOUNT_LEDGER.ID, log1.financial_account_ledger_id)
+        .first();
+      assert.equal(Number(personalLedger.receipt_id), firstResult.receiptId);
 
       // 2. Gửi lại cùng fingerprint -> idempotent
       const dupResult = await processVpbankAppNotification({
@@ -99,6 +108,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       });
       assert.equal(dupResult.applied, true);
       assert.equal(dupResult.duplicate, true);
+      assert.equal(dupResult.receiptId, firstResult.receiptId);
       const personalAfterDup = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
       assert.equal(Number(personalAfterDup.total_withdrawn), 50000);
 
@@ -119,6 +129,21 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       const personalAfterLate = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
       assert.equal(Number(personalAfterLate.balance), 1180000);
 
+      await Promise.all([
+        processVpbankAppNotification({
+          accountMask: personalMask, direction: "in", amount: 20000, balance: 1200000, receivedAt: t1 + 60000,
+        }),
+        processVpbankAppNotification({
+          accountMask: personalMask, direction: "out", amount: 10000, balance: 1190000, receivedAt: t1 + 120000,
+        }),
+      ]);
+      const personalAfterConcurrent = await db(TABLES.FINANCIAL_ACCOUNTS)
+        .where(COLS.FINANCIAL_ACCOUNTS.ID, personalId)
+        .first();
+      assert.equal(Number(personalAfterConcurrent.balance), 1190000);
+      assert.equal(Number(personalAfterConcurrent.total_received), 120000);
+      assert.equal(Number(personalAfterConcurrent.total_withdrawn), 60000);
+
       // 4. Biến động cộng tiền trên tài khoản SHOP -> tách biệt hoàn toàn với tài khoản cá nhân
       const fpShop = crypto.randomBytes(16).toString("hex");
       const shopResult = await processVpbankAppNotification({
@@ -133,6 +158,54 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(shopResult.applied, true);
       assert.equal(shopResult.financialAccountId, shopId);
       assert.equal(shopResult.balanceAfter, 700000);
+      assert.ok(shopResult.receiptId);
+
+      const notifyShop = (receivedAt, balance, fingerprint = crypto.randomBytes(16).toString("hex")) =>
+        processVpbankAppNotification({
+          accountMask: shopMask,
+          direction: "in",
+          amount: 10000,
+          balance,
+          receivedAt,
+          fingerprint,
+        });
+      const earlyShop = await notifyShop(t1 - 120000, 600000);
+      const middleShop = await notifyShop(t1 - 60000, 650000);
+      assert.equal(earlyShop.lateAlreadyCovered, true);
+      assert.equal(middleShop.lateAlreadyCovered, true);
+      assert.equal(middleShop.balanceAfter, 700000);
+
+      const concurrentFingerprint = crypto.randomBytes(16).toString("hex");
+      const concurrent = await Promise.all([
+        notifyShop(t1 + 120000, 710000, concurrentFingerprint),
+        notifyShop(t1 + 120000, 710000, concurrentFingerprint),
+      ]);
+      assert.equal(concurrent.filter((result) => result.duplicate).length, 1);
+      const shopAfter = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, shopId).first();
+      assert.equal(Number(shopAfter.balance), 710000);
+      assert.equal(Number(shopAfter.total_received), 230000);
+
+      for (const [index, appFirst] of [true, false].entries()) {
+        const reference = `VPBTEST${crypto.randomBytes(8).toString("hex")}`;
+        const notify = () => processVpbankAppNotification({
+          accountMask: shopAccNum, direction: "in", amount: 10001, balance: 730000 + index,
+          bankReference: reference, receivedAt: t1 + (index + 3) * 60000,
+        });
+        const sepay = () => processPaymentWebhook({
+          id: reference, gateway: "VPBank", accountNumber: shopAccNum, referenceCode: reference,
+          transferAmount: 10001, transferType: "in", transactionDate: "2026-12-03",
+        });
+        const first = await (appFirst ? notify() : sepay());
+        const second = await (appFirst ? sepay() : notify());
+        assert.equal(String(first.receiptId), String(second.receiptId));
+        const receipts = await db(TABLES.PAYMENT_RECEIPT).where({ financial_account_id: shopId, reference_code: reference });
+        assert.equal(receipts.length, 1);
+        const ledgers = await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where({ receipt_id: first.receiptId });
+        assert.equal(ledgers.length, 1);
+        const account = await db(TABLES.FINANCIAL_ACCOUNTS).where({ id: shopId }).first();
+        assert.equal(Number(account.balance), 730000 + index);
+        assert.equal(Number(account.total_received), 230000 + 10001 * (index + 1));
+      }
 
       // 5. Không khớp tài khoản -> ACCOUNT_NOT_FOUND
       const unmapped = await processVpbankAppNotification({
@@ -172,6 +245,9 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(ambiguous.reason, "AMBIGUOUS_ACCOUNT");
     } finally {
       if (createdAccountIds.length > 0) {
+        const receiptIds = await db(TABLES.PAYMENT_RECEIPT)
+          .whereIn(COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID, createdAccountIds)
+          .pluck(COLS.PAYMENT_RECEIPT.ID);
         await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).whereIn("financial_account_id", createdAccountIds).del();
         await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).whereIn("financial_account_id", createdAccountIds).del();
         await db(TABLES.DOMAIN_EVENT_STORE)
@@ -182,6 +258,11 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           .where("aggregate_type", "FINANCE_PERSONAL_DEBIT")
           .whereRaw("payload->>'financialAccountId' = ANY(?)", [createdAccountIds.map(String)])
           .del();
+        await db(TABLES.DOMAIN_EVENT_STORE)
+          .where("aggregate_type", "PAYMENT_RECEIPT")
+          .whereIn("aggregate_id", receiptIds.map(String))
+          .del();
+        await db(TABLES.PAYMENT_RECEIPT).whereIn(COLS.PAYMENT_RECEIPT.ID, receiptIds).del();
         await db(TABLES.FINANCIAL_ACCOUNTS).whereIn("id", createdAccountIds).del();
       }
     }

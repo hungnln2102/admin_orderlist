@@ -25,3 +25,29 @@
 - Trang quản trị hiển thị các gói chưa liên kết ở chế độ chỉ xem. Các gói này chỉ tăng tổng số gói. API mặc định vẫn chỉ trả gói có slot.
 - 218 unit test backend đạt. Build frontend và Playwright với dữ liệu giả lập đạt trên desktop và mobile, gồm bộ đếm, lọc, tìm kiếm và xem chi tiết.
 - Nút Xuất Excel hiện chỉ hiện thông báo. Bản sửa tại workspace chưa triển khai lên production.
+
+## Gói 13 · Khôi phục dịch vụ GoogleOne
+
+- Đã tạo slot GoogleOne mới `86` trên tài khoản gốc `shghcmt03@gmail.com` và liên kết vào gói 13 trong một transaction. Giữ danh mục `GoogleOne`, tài khoản dung lượng `peterjanos174@gmail.com`, 2.000 GB và 4 vị trí.
+- Slot mới không sao chép mật khẩu, 2FA hoặc hạn từ dịch vụ trên tài khoản dung lượng. Tag biến thể để trống theo yêu cầu giữ trong GoogleOne.
+- Đã ghi event `WAREHOUSE_STOCK_UPDATED` và `PACKAGE_PRODUCT_UPDATED` vào Outbox. Xác minh sau commit cho thấy gói 13 trả về `warehouseSlotId=86`, danh mục GoogleOne và hai gói trùng 11, 12 vẫn nguyên trạng.
+
+## Android & Backend · Nguồn biến động VPBank và Biên lai
+
+- Android hiển thị nguyên văn mẫu VPBank, tiếp tục loại thông báo xác thực và chỉ phân tích cấu trúc tiêu đề có dấu cộng/trừ cùng các dòng Tài khoản, Số dư và nội dung.
+- PostgreSQL test xác nhận tài khoản cá nhân/SHOP ghi Biên lai, ledger, số dư quan sát và Outbox. Android và SePay dùng chung Biên lai khi có cùng mã tham chiếu, kể cả khi đến theo thứ tự ngược.
+- Tín dụng/thấu chi dùng log riêng. Log thấu chi nhận diện khoản trừ lãi tháng. Provider trả số dư quan sát kèm thời điểm, chờ xác minh ngữ nghĩa dòng Số dư trước khi dùng làm hạn mức khả dụng.
+- Backend 220/220 unit, hai bài tích hợp Android/sản phẩm và hai bài IMAP liên quan đạt. Ba bài sao kê tín dụng trả MANUAL_REVIEW cả trên HEAD và mã hiện tại. Kotlin 7/7 và Gradle assembleDebug đạt. Chưa cài APK hoặc mở ghi trên production.
+- Repo thiếu scripts/scan_text_errors.py. Kiểm tra UTF-8, BOM và git diff --check trên phạm vi file đã sửa.
+
+## GoogleOne · Liên kết các gói còn lại trên production
+
+- Đã tạo dịch vụ GoogleOne trên tài khoản gốc và liên kết gói `1, 5, 6, 7, 8, 9, 10, 11` lần lượt với slot `87–94`. Xóa bản trùng `12` sau khi xác nhận giống gói `11` ngoài ID và không có bản ghi phụ thuộc.
+- PostgreSQL và service danh sách xác nhận 14 gói GoogleOne, 0 gói chưa liên kết. Gói 7 giữ 5.000 GB đã lưu, gói 13 giữ slot 86.
+- Giao dịch ghi 17 sự kiện Outbox ID `2307–2323`.
+
+## Kho Hàng · Chuyển đăng nhập sang Windows
+
+- Đã triển khai helper Windows và gỡ cloud viewer, tuyến Nginx /vnc và Playwright trên production. Giữ dữ liệu profile cũ.
+- Backend unit 207/207, frontend build, health, ZIP và kiểm tra API từ chối request không hợp lệ đều đạt. Integration thiếu TEST_DATABASE_URL.
+- Đã đăng ký helper trên Windows hiện tại. Chưa xác minh đăng nhập Google và mở lại phiên bằng tài khoản thực tế.

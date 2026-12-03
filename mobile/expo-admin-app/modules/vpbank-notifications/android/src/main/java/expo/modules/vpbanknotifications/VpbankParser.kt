@@ -23,120 +23,42 @@ internal data class ParsedTransaction(
 
 internal object VpbankParser {
   private val diacritics = Regex("\\p{M}+")
-  private val ignored = Regex("\\b(otp|ma xac thuc|verification code)\\b")
-  private val balanceLabel = Regex("\\b(so du( kha dung| hien tai| con lai| sau giao dich)?|sdu|sd|(available )?balance)\\b\\s*[:=]?\\s*")
-  private val amountLabel = Regex("\\b(so tien( giao dich)?|(transaction )?amount|bien dong( so du)?)\\b\\s*[:=]?\\s*")
-  private val incoming = Regex("\\b(nhan tien|tien vao|ghi co|cong tien|da nhan|credited|credit amount|incoming transfer)\\b")
-  private val outgoing = Regex("\\b(chuyen tien|tien ra|ghi no|tru tien|da chuyen|debited|debit amount|outgoing transfer)\\b")
-  private val accountLineLabel = Regex("^(?:so tai khoan|tai khoan|stk|tk|so the|the|account(?: number)?|card(?: number)?)\\s*[:=]\\s*(.+)$")
-  private val currency = Regex("(?<![\\d.,])([+-]?)\\s*(\\d+(?:[., ]\\d+)*)(?:\\s*)(?:vnd\\b|d\\b|₫)")
+  private val accountLabel = Regex("^tai khoan\\s*:")
+  private val balanceLabel = Regex("^so du\\s*:")
+  private val currency = "(?:vnd|d|\u20ab)"
+  private val amountPattern = "(\\d+(?:[., ]\\d+)*)\\s*$currency"
+  private val titleAmount = Regex("([+-])\\s*$amountPattern")
+  private val balanceAmount = Regex("([+-]?)\\s*$amountPattern")
+  private val lineBreak = Regex("\\r?\\n")
+  private val accountSpacing = Regex("\\s+")
   private val grouped = Regex("\\d{1,3}([., ])\\d{3}(?:\\1\\d{3})*")
   private val plain = Regex("\\d+")
 
   fun parse(title: String, body: String, receivedAt: Long): ParsedTransaction? {
-    val heading = normalize(title)
-    val text = normalize(body)
-    if (ignored.containsMatchIn(heading) || ignored.containsMatchIn(text)) return null
+    if (VpbankSample.containsAuthentication(sequenceOf(title, body))) return null
+    val heading = titleAmount.matchEntire(normalize(title).trim()) ?: return null
+    val amount = parseVnd(heading.groupValues[2])?.takeIf { it > 0 } ?: return null
+    val lines = body.trimStart().split(lineBreak, limit = 3)
+    if (lines.size != 3 || lines[2].isBlank()) return null
 
-    val rawLines = body.split(Regex("\\r?\\n"))
-    val accountMask = extractAccountMask(rawLines)
+    if (!accountLabel.containsMatchIn(normalize(lines[0]))) return null
+    val accountMask = lines[0].substringAfter(':').replace(accountSpacing, "")
+    if (accountMask.isEmpty()) return null
 
-    val balanceLineIndex = findBalanceLineIndex(rawLines)
-    val balanceMatch = balanceLabel.findAll(text).mapNotNull { label ->
-      currency.matchAt(text, label.range.last + 1)?.let { label.range.first to it }
-    }.firstOrNull()
-
-    val balance = balanceMatch?.second?.let {
-      parseVnd(it.groupValues[2])?.let { value -> if (it.groupValues[1] == "-") -value else value }
-    }
-
-    val content = if (balanceLineIndex != null && balanceLineIndex + 1 < rawLines.size) {
-      rawLines.subList(balanceLineIndex + 1, rawLines.size)
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .joinToString("\n")
-        .takeIf { it.isNotEmpty() }
-    } else {
-      null
-    }
-
-    val beforeBalanceText = balanceMatch?.let { text.substring(0, it.first) } ?: text
-    val context = "$heading $beforeBalanceText"
-    val isIncoming = incoming.containsMatchIn(context)
-    val isOutgoing = outgoing.containsMatchIn(context)
-    if (isIncoming && isOutgoing) return null
-
-    val hasAccountOrBalanceContext = accountMask != null || balanceMatch != null
-    val hasTransactionContext = amountLabel.containsMatchIn(context) ||
-      hasAccountOrBalanceContext || isIncoming || isOutgoing
-
-    // 1. Ưu tiên đọc biến động cộng/trừ từ title (cấu trúc thật của VPBank NEO)
-    val headingCandidates = currency.findAll(heading).toList()
-    val headingMatch = headingCandidates.singleOrNull()?.takeIf { match ->
-      hasAccountOrBalanceContext && (match.groupValues[1].isNotEmpty() || isIncoming || isOutgoing)
-    }
-
-    val match = if (headingMatch != null) {
-      headingMatch
-    } else {
-      // 2. Fallback cho các mẫu biến động nằm trong body trước dòng Số dư
-      val labeled = amountLabel.findAll(beforeBalanceText).mapNotNull {
-        currency.matchAt(beforeBalanceText, it.range.last + 1)
-      }.firstOrNull()
-      val candidates = currency.findAll(beforeBalanceText).toList()
-      val signed = candidates.filter { it.groupValues[1].isNotEmpty() }
-      labeled
-        ?: signed.singleOrNull()?.takeIf { hasTransactionContext }
-        ?: candidates.singleOrNull()?.takeIf { isIncoming || isOutgoing }
-        ?: return null
-    }
-
-    val amount = parseVnd(match.groupValues[2])?.takeIf { it > 0 } ?: return null
-    val direction = when (match.groupValues[1]) {
-      "+" -> if (isOutgoing) return null else "in"
-      "-" -> if (isIncoming) return null else "out"
-      else -> when {
-        isIncoming -> "in"
-        isOutgoing -> "out"
-        else -> return null
-      }
-    }
+    val balanceLine = normalize(lines[1]).trim()
+    val balancePrefix = balanceLabel.find(balanceLine) ?: return null
+    val balanceMatch = balanceAmount.matchEntire(balanceLine.substring(balancePrefix.range.last + 1).trim()) ?: return null
+    val balanceValue = parseVnd(balanceMatch.groupValues[2]) ?: return null
+    val balance = if (balanceMatch.groupValues[1] == "-") -balanceValue else balanceValue
 
     return ParsedTransaction(
       accountMask = accountMask,
-      direction = direction,
+      direction = if (heading.groupValues[1] == "-") "out" else "in",
       amount = amount,
       balance = balance,
-      content = content,
+      content = lines[2],
       receivedAt = receivedAt
     )
-  }
-
-  private fun extractAccountMask(rawLines: List<String>): String? {
-    for (line in rawLines) {
-      val trimmed = line.trim()
-      if (trimmed.isEmpty()) continue
-      val colonIndex = trimmed.indexOf(':')
-      val eqIndex = trimmed.indexOf('=')
-      val sepIndex = listOf(colonIndex, eqIndex).filter { it > 0 }.minOrNull() ?: continue
-      val labelNormalized = normalize(trimmed.substring(0, sepIndex))
-      val valueRaw = trimmed.substring(sepIndex + 1).replace("\\s+".toRegex(), "")
-      if (accountLineLabel.matches("$labelNormalized: $valueRaw") && valueRaw.isNotEmpty()) {
-        return valueRaw
-      }
-    }
-    return null
-  }
-
-  private fun findBalanceLineIndex(rawLines: List<String>): Int? {
-    for ((index, line) in rawLines.withIndex()) {
-      val norm = normalize(line)
-      val matched = balanceLabel.findAll(norm).any { label ->
-        currency.matchAt(norm, label.range.last + 1) != null
-      }
-      if (matched) return index
-    }
-    return null
   }
 
   private fun normalize(value: String): String = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)

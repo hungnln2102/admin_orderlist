@@ -77,7 +77,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       }, { mailboxAlias: "test.vpbank@gmail.com" });
       assert.equal(wrongAccount.failureCode, "UNMAPPED_BANK_INSTRUMENT");
       const debitAccountAfter = await db(TABLES.FINANCIAL_ACCOUNTS).where("id", accountId).first();
-      assert.equal(Number(debitAccountAfter.balance), 7000000);
+      assert.equal(Number(debitAccountAfter.balance), 10000000,
+        "VPBank email ingestion must preserve the bank account balance owned by Android notifications");
 
       const [ambiguousMapping] = await db(TABLES.BANK_INSTRUMENT_MAPPINGS).insert({
         provider: "VPBANK", instrument_kind: "DEBIT_CARD", masked_suffix: `*${debitSuffix}`, linked_financial_account_id: accountId, status: "ACTIVE",

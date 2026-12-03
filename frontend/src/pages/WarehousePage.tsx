@@ -88,7 +88,6 @@ export const WarehousePage: React.FC = () => {
     expandedAccountIds,
     showPasswordMap,
     copiedKeyMap,
-    loggedSlotsMap,
     openingSlotId,
     filteredAccounts,
     availableCategories,
@@ -174,7 +173,14 @@ export const WarehousePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <a
+            href="/warehouse-browser-helper.zip"
+            download
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-all"
+          >
+            Tải công cụ mở profile cho Windows
+          </a>
           <button
             type="button"
             onClick={loadWarehouseData}
@@ -322,7 +328,6 @@ export const WarehousePage: React.FC = () => {
             })
           }
           onOpenBrowser={openBrowserForSlot}
-          loggedSlotsMap={loggedSlotsMap}
           openingSlotId={openingSlotId}
         />
       )}

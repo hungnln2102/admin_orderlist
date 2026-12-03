@@ -45,6 +45,10 @@ async function processInboundReceiptInTrx({
     note: noteContent || `Webhook Tiền vào #${receiptId}`,
   });
   const receivingAccountId = creditRes?.accountId || null;
+  if (creditRes?.awaitingBankNotification) {
+    await getReceiptTable(trx).where(COLS.PAYMENT_RECEIPT.ID, receiptId)
+      .update({ [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: receivingAccountId });
+  }
 
   const batchColumns = COLS.BATCH_PAYMENT_REQUESTS;
   const batchCode = String(noteContent).match(/MBP-[A-Z0-9-]+/i)?.[0].toUpperCase();

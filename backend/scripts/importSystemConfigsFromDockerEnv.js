@@ -233,13 +233,6 @@ async function syncSystemConfigs(trx, envDocker) {
 
     // --- 5. AUTOMATION & WAREHOUSE (AUTOMATION & WAREHOUSE) ---
     {
-      key: 'PLAYWRIGHT_HEADLESS',
-      val: envDocker.PLAYWRIGHT_HEADLESS ?? 'true',
-      type: 'BOOLEAN',
-      desc: 'Chế độ chạy ẩn (headless) của trình duyệt Playwright mở kho',
-      group: 'WAREHOUSE',
-    },
-    {
       key: 'ADOBE_OTP_MAIL_MAX_AGE_MINUTES',
       val: envDocker.ADOBE_OTP_MAIL_MAX_AGE_MINUTES || '0',
       type: 'NUMBER',

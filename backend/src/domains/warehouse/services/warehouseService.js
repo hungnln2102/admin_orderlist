@@ -3,7 +3,6 @@ const { TABLES, COLS } = require("@/db/tables");
 const SS = COLS.ACCOUNT_SLOTS;
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
-const warehouseAutomationService = require("./warehouseAutomationService");
 const warehouseSlotService = require("./warehouseSlotService");
 const { slotProviderSettings } = require("./slotProviderSettings");
 const { getPackageProducts } = require("@/domains/products/services/packageProductService");
@@ -50,8 +49,6 @@ const listWarehouseAccounts = async () => {
       "ss.expired_at as expires_at",
       "ss.status",
       "ss.service_note as note",
-      "ss.session_is_authenticated",
-      "ss.session_checked_at",
       "ss.created_at",
       "ss.updated_at"
     )
@@ -95,8 +92,6 @@ const listWarehouseAccounts = async () => {
         ? "IN_USE" : (srv.status || "AVAILABLE"),
       package_usage: packageUsage,
       note: srv.note || "",
-      is_authenticated: srv.session_is_authenticated === true,
-      session_checked_at: srv.session_checked_at ? new Date(srv.session_checked_at).toISOString() : null,
     });
   });
 
@@ -604,11 +599,6 @@ const deleteCatalogItem = async (id) => {
   });
 };
 
-/**
- * Mở trình duyệt Profile độc lập cho tài khoản kho
- */const openAccountBrowser = (...args) => warehouseAutomationService.openAccountBrowser(...args);
-const closeAllBrowserContexts = () => warehouseAutomationService.closeAllBrowserContexts();
-
 const updateWarehouseServiceSlot = (...args) => warehouseSlotService.updateWarehouseServiceSlot(...args);
 
 const getSystemProducts = async () => {
@@ -750,8 +740,6 @@ module.exports = {
   createCatalogItem,
   updateCatalogItem,
   deleteCatalogItem,
-  openAccountBrowser,
-  closeAllBrowserContexts,
   getSystemProducts,
   renameCatalogTag,
   deleteCatalogTag,

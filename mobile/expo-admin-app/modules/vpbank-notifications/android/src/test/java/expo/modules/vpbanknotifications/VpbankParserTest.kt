@@ -22,7 +22,7 @@ class VpbankParserTest {
         content = "CASHIN SAMPLE TRANSFER ABC123",
         receivedAt = 42
       ),
-      VpbankParser.parse("- 50,000 ₫", body, 42)
+      VpbankParser.parse("- 50,000 \u0111", body, 42)
     )
   }
 
@@ -49,37 +49,30 @@ class VpbankParserTest {
   }
 
   @Test
-  fun parsesSignedIncomingVndAndBalance() {
+  fun preservesContentExactlyAndHandlesUnicodeMinus() {
+    val content = "  ABC123 Nhan tien  \r\n\r\nChi tiet  "
     assertEquals(
-      ParsedTransaction(null, "in", 1_250_000, 13_005_407, null, 42),
-      VpbankParser.parse("Biến động số dư", "TK 123*** +1.250.000 VND. Số dư: 13.005.407 VND.", 42)
+      ParsedTransaction("88****99", "out", 275_000, -33_000, content, 42),
+      VpbankParser.parse("\u2212275,000 VN\u0110", "T\u00e0i kho\u1ea3n: 88****99\r\nS\u1ed1 d\u01b0: -33,000 VN\u0110\r\n$content", 42)
     )
   }
 
   @Test
-  fun parsesOutgoingWithUnicodeMinusAndNegativeBalance() {
-    assertEquals(
-      ParsedTransaction(null, "out", 275_000, -33_000, null, 42),
-      VpbankParser.parse("Biến động số dư", "−275,000 VNĐ. Số dư khả dụng: -33,000 VNĐ.", 42)
-    )
-  }
-
-  @Test
-  fun parsesLabeledUnsignedOutgoingWithoutBalance() {
-    assertEquals(
-      ParsedTransaction(null, "out", 25_000, null, null, 42),
-      VpbankParser.parse("Chuyển tiền thành công", "Số tiền giao dịch: 25 000 ₫.", 42)
-    )
-  }
-
-  @Test
-  fun rejectsAmbiguousOrUnrelatedMessages() {
-    assertNull(VpbankParser.parse("OTP", "Mã xác thực: 228588. Số tiền: +1.000 VND.", 42))
-    assertNull(VpbankParser.parse("Khuyến mãi", "Nhận ưu đãi +100.000 VND.", 42))
-    assertNull(VpbankParser.parse("- 50,000 ₫", "Khuyến mãi giảm giá ngay hôm nay", 42))
-    assertNull(VpbankParser.parse("Biến động số dư", "+125,50 VND", 42))
-    assertNull(VpbankParser.parse("Nhận tiền", "Số tiền: -25.000 VND.", 42))
-    assertNull(VpbankParser.parse("Biến động số dư", "Số dư hiện tại: 99.000 VND.", 42))
-    assertNull(VpbankParser.parse("Chuyển tiền", "Số tiền: 250 USD.", 42))
+  fun rejectsNotificationsOutsideTheVpbankNeoTransactionFormat() {
+    val account = "T\u00e0i kho\u1ea3n: 03****63"
+    val balance = "S\u1ed1 d\u01b0: 1,200,000 VND"
+    val body = "$account\n$balance\nABC123"
+    assertNull(VpbankParser.parse("OTP - 50,000 VND", body, 42))
+    assertNull(VpbankParser.parse("- 50,000 VND", "$account\n$balance\nM\u00e3 \u0111\u0103ng nh\u1eadp: 123456", 42))
+    assertNull(VpbankParser.parse("- 50,000 VND", "$account\n$balance\n  ", 42))
+    assertNull(VpbankParser.parse("- 50,000 VND", "$balance\n$account\nABC123", 42))
+    assertNull(VpbankParser.parse("- 50,000 VND", "$account\nS\u1ed1 d\u01b0: 12,34 VND\nABC123", 42))
+    assertNull(VpbankParser.parse("- 50,000 VND", "$account\nABC123", 42))
+    assertNull(VpbankParser.parse("50,000 VND", body, 42))
+    assertNull(VpbankParser.parse("- 50,000 VND - VPBank", body, 42))
+    assertNull(VpbankParser.parse("- 50,00 VND", body, 42))
+    assertNull(VpbankParser.parse("+0 VND", body, 42))
+    assertNull(VpbankParser.parse("- 50,000 USD", body, 42))
+    assertNull(VpbankParser.parse("Chuyen tien", "$account\n- 50,000 VND\n$balance\nABC123", 42))
   }
 }

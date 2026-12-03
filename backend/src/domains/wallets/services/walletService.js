@@ -4,6 +4,7 @@
  */
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
+const { usesVpbankNotificationBalance } = require("@/domains/finance/services/vpbankBalanceSource");
 
 const BANK_TABLE = TABLES.SHOP_BANK_ACCOUNTS;
 const USDT_TABLE = TABLES.USDT_WALLETS;
@@ -195,7 +196,7 @@ async function createBankAccount(payload) {
 async function updateBankAccount(id, payload) {
   const numericId = Number(id);
   return withTransaction(async (trx) => {
-    const beforeState = await trx(BANK_TABLE).where("id", numericId).first();
+    const beforeState = await trx(BANK_TABLE).where("id", numericId).forUpdate().first();
     if (!beforeState) throw new Error("Không tìm thấy tài khoản ngân hàng");
     if (payload.accountNumber !== undefined || payload.bankShortCode !== undefined || payload.bankBin !== undefined) {
       const currentAcc = await trx(BANK_TABLE).where("id", numericId).first();
@@ -241,7 +242,14 @@ async function updateBankAccount(id, payload) {
     if (payload.accountScope !== undefined) updateData.account_scope = payload.accountScope;
     if (payload.isDefault !== undefined) updateData.is_default = Boolean(payload.isDefault);
     if (payload.isActive !== undefined) updateData.is_active = Boolean(payload.isActive);
-    if (payload.balance !== undefined) updateData.balance = toNumber(payload.balance);
+    if (payload.balance !== undefined
+      && toNumber(payload.balance) !== toNumber(beforeState.balance)) {
+      if (await usesVpbankNotificationBalance(trx, { ...beforeState, ...updateData })
+        || await usesVpbankNotificationBalance(trx, beforeState)) {
+        throw new Error("Số dư tài khoản VPBank được cập nhật từ thông báo ngân hàng.");
+      }
+      updateData.balance = toNumber(payload.balance);
+    }
     if (payload.cardLastDigits !== undefined) updateData.card_last_digits = payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null;
 
     await trx(BANK_TABLE).where("account_type", "bank").where("id", numericId).update(updateData);
@@ -303,8 +311,11 @@ async function recordBankWithdrawal(id, amount, note = "") {
   if (numAmount <= 0) throw new Error("Số tiền rút phải lớn hơn 0");
 
   return withTransaction(async (trx) => {
-    const account = await trx(BANK_TABLE).where("account_type", "bank").where("id", id).first();
+    const account = await trx(BANK_TABLE).where("account_type", "bank").where("id", id).forUpdate().first();
     if (!account) throw new Error("Không tìm thấy tài khoản ngân hàng");
+    if (await usesVpbankNotificationBalance(trx, account)) {
+      throw new Error("Số dư tài khoản VPBank được cập nhật từ thông báo ngân hàng.");
+    }
 
     const newBalance = toNumber(account.balance) - numAmount;
     const newWithdrawn = toNumber(account.total_withdrawn) + numAmount;
@@ -673,6 +684,10 @@ async function creditFinancialAccount(trxContext, {
       .forUpdate()
       .first();
 
+    if (await usesVpbankNotificationBalance(trx, lockedAccount)) {
+      return { success: true, accountId: lockedAccount.id, balanceAfter: Number(lockedAccount.balance), awaitingBankNotification: true };
+    }
+
     // Chống ghi trùng qua sổ cái (Idempotency)
     if (receiptId != null || (sourceKind && sourceId)) {
       const ledger = trx(BANK_LEDGER_TABLE);
@@ -776,6 +791,10 @@ async function debitFinancialAccount(trxContext, {
       .where({ id: account.id })
       .forUpdate()
       .first();
+
+    if (await usesVpbankNotificationBalance(trx, lockedAccount)) {
+      return { success: true, accountId: lockedAccount.id, balanceAfter: Number(lockedAccount.balance), awaitingBankNotification: true };
+    }
 
     // Chống ghi trùng qua sổ cái (Idempotency)
     if (receiptId != null || (sourceKind && sourceId)) {

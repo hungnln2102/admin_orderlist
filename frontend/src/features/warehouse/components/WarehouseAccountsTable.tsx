@@ -25,7 +25,6 @@ export interface WarehouseAccountsTableProps {
   onDeleteSlot?: (account: WarehouseAccountItem, slot: WarehouseServiceSlot) => void;
   onDeleteAccount: (acc: WarehouseAccountItem) => void;
   onOpenBrowser?: (account: WarehouseAccountItem, service: WarehouseServiceSlot) => void;
-  loggedSlotsMap?: Record<number, boolean>;
   openingSlotId?: number | null;
 }
 
@@ -43,7 +42,6 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
   onDeleteSlot,
   onDeleteAccount,
   onOpenBrowser,
-  loggedSlotsMap,
   openingSlotId,
 }) => {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
@@ -296,7 +294,6 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                           onDeleteSlot={onDeleteSlot}
                           onDeleteAccount={onDeleteAccount}
                           onOpenBrowser={onOpenBrowser}
-                          loggedSlotsMap={loggedSlotsMap}
                           openingSlotId={openingSlotId}
                         />
                       </td>
@@ -343,7 +340,6 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
               onDeleteSlot={onDeleteSlot}
               onDeleteAccount={onDeleteAccount}
               onOpenBrowser={onOpenBrowser}
-              loggedSlotsMap={loggedSlotsMap}
               openingSlotId={openingSlotId}
             />
           );

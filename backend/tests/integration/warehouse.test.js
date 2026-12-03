@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 require("module-alias/register");
 
 const warehouseService = require("@/domains/warehouse/services/warehouseService");
+const { issueLaunchTicket, redeemLaunchTicket } = require("@/domains/warehouse/services/localBrowserLaunchService");
 const productApiService = require("@/domains/system/services/productApiService");
 const { db } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
@@ -13,7 +14,6 @@ const { ensureYoutubeLoginUrl } = require("../fixtures/trustFlowFixtures");
 test("Warehouse Integration Tests (V2)", async (t) => {
   const cleanupYoutubeLoginUrl = await ensureYoutubeLoginUrl(db, TABLES.PRODUCT_NAMES);
   t.after(async () => {
-    await warehouseService.closeAllBrowserContexts();
     await cleanupYoutubeLoginUrl();
     await db.destroy();
   });
@@ -112,32 +112,21 @@ test("Warehouse Integration Tests (V2)", async (t) => {
     assert.equal(checkItem, undefined, "Deleted empty catalog service must no longer exist");
   });
 
-  await t.test("5. openAccountBrowser launches dedicated browser profile with login_url", async () => {
-    // 5.1. Verify catalog has loginUrl
-    const catalog = await warehouseService.listCatalogItems();
-    const ytItem = catalog.find((c) => c.name.toLowerCase().includes("youtube"));
-    assert.ok(ytItem, "Youtube item should exist in catalog");
-    assert.equal(ytItem.loginUrl, "https://accounts.google.com");
-
-    // 5.2. Create test account
-    const testAccount = await warehouseService.createWarehouseAccount({
-      account: `browser_test_${Date.now()}@test.com`,
+  await t.test("5. warehouse launch ticket resolves the assigned slot's catalog URL", async (slotTest) => {
+    const account = await warehouseService.createWarehouseAccount({
+      account: `launch_ticket_${Date.now()}@test.com`,
       serviceName: "Youtube Premium",
       password: "TestPassword123!",
     });
-    assert.ok(testAccount.id);
-
-    // 5.3. Test openAccountBrowser
-    const launchResult = await warehouseService.openAccountBrowser(testAccount.id, {
-      serviceName: "Youtube Premium",
+    slotTest.after(() => warehouseService.deleteWarehouseAccount(account.id));
+    const accounts = await warehouseService.listWarehouseAccounts();
+    const result = accounts.find(({ id }) => Number(id) === Number(account.id));
+    assert.equal(result.services.length, 1);
+    const { ticket } = await issueLaunchTicket(account.id, result.services[0].id);
+    assert.deepEqual(redeemLaunchTicket(ticket), {
+      accountId: Number(account.id),
+      url: "https://accounts.google.com/",
     });
-
-    assert.equal(launchResult.success, true);
-    assert.ok(launchResult.data.profileDir.includes(`account_${testAccount.id}`));
-    assert.equal(launchResult.data.targetUrl, "https://accounts.google.com");
-
-    // Cleanup account
-    await warehouseService.deleteWarehouseAccount(testAccount.id);
   });
 
   await t.test("6. updateWarehouseServiceSlot updates credentials, 2fa, and account username", async () => {

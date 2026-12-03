@@ -440,7 +440,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       instrumentMask: parsed.sourceAccountNumber ? `VPBank ${parsed.sourceAccountNumber}` : `VPBank *${parsed.maskedSuffix}`,
       note: parsed.referenceCode ? `Ref: ${parsed.referenceCode}` : null,
     });
-    personalDebitLogId = res.transaction.id;
+    personalDebitLogId = res.transaction?.id ?? null;
   } else {
     throw new Error("Mapped bank instrument has no valid target");
   }

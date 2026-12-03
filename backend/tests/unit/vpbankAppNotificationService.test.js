@@ -58,9 +58,28 @@ test("validateAndNormalizePayload normalizes VPBank app payload and rejects inva
   assert.throws(() => validateAndNormalizePayload({ accountMask: "03****63", direction: "in", amount: 0 }), {
     status: 400,
   });
-  assert.throws(() => validateAndNormalizePayload({ accountMask: "••****••", direction: "in", amount: 1000 }), {
+  assert.throws(() => validateAndNormalizePayload({ accountMask: "••****••", direction: "in", amount: 1000, balance: 0 }), {
     status: 400,
   });
+});
+
+test("validateAndNormalizePayload requires a whole VND observed balance and accepts zero and overdraft", () => {
+  const transaction = { accountMask: "03****63", direction: "out", amount: 1000, receivedAt: 1796262248000 };
+  for (const balance of [undefined, null, "", " ", false, [], "0x10", 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => validateAndNormalizePayload({ ...transaction, balance }), { status: 400 });
+  }
+  assert.equal(validateAndNormalizePayload({ ...transaction, balance: 0 }).balance, 0);
+  assert.equal(validateAndNormalizePayload({ ...transaction, balance: "-1000" }).balance, -1000);
+});
+
+test("validateAndNormalizePayload requires whole VND amounts and a timestamp and reads labeled bank references", () => {
+  const transaction = { accountMask: "03****63", direction: "out", amount: 1000, balance: 0 };
+  assert.throws(() => validateAndNormalizePayload(transaction), { status: 400 });
+  const timed = { ...transaction, receivedAt: 1796262248000 };
+  assert.throws(() => validateAndNormalizePayload({ ...timed, amount: 1000.5 }), { status: 400 });
+  assert.equal(validateAndNormalizePayload({ ...timed, content: "Mã tham chiếu: VPB1000 [ID]" }).bankReference, "VPB1000");
+  assert.equal(validateAndNormalizePayload({ ...timed, content: "Mã giao dịch: [ID]" }).bankReference, null);
+  assert.equal(validateAndNormalizePayload({ ...timed, bankReference: "BANK_1000" }).bankReference, "BANK_1000");
 });
 
 test("requireVpbankMobileIngestKey enforces configured API key with timing-safe comparison", () => {

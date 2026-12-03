@@ -8,6 +8,7 @@ const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStora
  */
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { syncReceiptProfit, coverReceiptObligation } = require("@/domains/finance/services/receiptProfitService");
+const { usesVpbankNotificationBalance } = require("@/domains/finance/services/vpbankBalanceSource");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
@@ -427,7 +428,7 @@ async function createInvoice(payload) {
         .forUpdate()
         .first();
 
-      if (account) {
+      if (account && !await usesVpbankNotificationBalance(trx, account)) {
         const currentBalance = Number(account.balance || 0);
         const isIncome = transfer_type !== "out";
         const newBalance = isIncome ? currentBalance + numAmount : currentBalance - numAmount;
@@ -566,7 +567,7 @@ async function completeBatchPayment({ orderCodes = [], financialAccountId, gatew
         .forUpdate()
         .first();
 
-      if (account) {
+      if (account && !await usesVpbankNotificationBalance(trx, account)) {
         const currentBalance = Number(account.balance || 0);
         const newBalance = currentBalance + totalAmount;
 

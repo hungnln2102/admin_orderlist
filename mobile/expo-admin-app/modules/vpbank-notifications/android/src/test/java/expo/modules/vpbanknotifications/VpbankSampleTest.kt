@@ -6,7 +6,7 @@ import org.junit.Test
 
 class VpbankSampleTest {
   @Test
-  fun capturesUnknownFormatWithDistinctMaskedFields() {
+  fun capturesUnknownFormatWithOriginalFields() {
     val sample = VpbankSample(
       42,
       "Thông báo mới",
@@ -16,20 +16,11 @@ class VpbankSampleTest {
     )
 
     assertNull(VpbankParser.parse(sample.title.orEmpty(), sample.bigText.orEmpty(), sample.receivedAt))
-    assertEquals(
-      VpbankSample(
-        42,
-        "Thông báo mới",
-        "TK: •••••• +•.•••.••• VND\nLiên hệ: [EMAIL]",
-        "Mẫu chưa hỗ trợ | ••• ••• ••••",
-        listOf("Ref: •••••••••", "Chi tiết tại [URL]")
-      ),
-      sample.sanitized()
-    )
+    assertEquals(sample, sample.sanitized())
   }
 
   @Test
-  fun rejectsAuthenticationMarkersInEveryFieldBeforeTruncating() {
+  fun rejectsAuthenticationMarkersInEveryField() {
     val sample = VpbankSample(42, "Tin mới", "Có biến động số dư", null, null)
     assertNull(sample.copy(title = "SmartOTP").sanitized())
     assertNull(sample.copy(text = "Mã đăng nhập: 123456").sanitized())
@@ -39,13 +30,10 @@ class VpbankSampleTest {
   }
 
   @Test
-  fun boundsStoredFieldsAndPreservesMissingFields() {
+  fun preservesLongAndMissingFields() {
     val sample = VpbankSample(42, null, null, "x".repeat(2048), List(10) { "Mẫu" })
 
-    assertEquals(
-      VpbankSample(42, null, null, "x".repeat(1024), List(8) { "Mẫu" }),
-      sample.sanitized()
-    )
+    assertEquals(sample, sample.sanitized())
     assertNull(VpbankSample(42, " ", null, "", emptyList()).sanitized())
   }
 }
