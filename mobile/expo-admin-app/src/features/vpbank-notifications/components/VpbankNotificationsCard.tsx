@@ -1,18 +1,32 @@
 import { useEffect, useState } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
-import native from "../../../../modules/vpbank-notifications/src";
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import native, { type SyncStatus } from "../../../../modules/vpbank-notifications/src";
+import { API_BASE_URL } from "../../../config/env";
+
 const formatVnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+
+const SYNC_STATUS_LABEL: Record<SyncStatus, string> = {
+  SYNCED: "Đã đồng bộ financial_accounts",
+  PENDING: "Đang chờ đồng bộ",
+  UNMAPPED: "Chưa khớp tài khoản trên hệ thống",
+  FAILED: "Đồng bộ thất bại",
+  UNCONFIGURED: "Chưa cấu hình mã xác thực",
+};
 
 export function VpbankNotificationsCard() {
   const [snapshot, setSnapshot] = useState(() => native?.getSnapshot());
   const [settingsError, setSettingsError] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
+  const [ingestKeyInput, setIngestKeyInput] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const reader = native;
     if (!reader) return;
     const refresh = () => setSnapshot(reader.getSnapshot());
+    void reader.configureSync(API_BASE_URL, null).then(refresh).catch(() => {});
     const transactionSubscription = reader.addListener("onTransaction", refresh);
     const sampleSubscription = reader.addListener("onSample", refresh);
     const appStateSubscription = AppState.addEventListener("change", (state) => {
@@ -26,7 +40,11 @@ export function VpbankNotificationsCard() {
     };
   }, []);
 
-  const transaction = snapshot?.transaction;
+  const accounts = snapshot?.accounts?.length
+    ? snapshot.accounts
+    : snapshot?.transaction
+      ? [snapshot.transaction]
+      : [];
   const sample = snapshot?.sample;
   const sampleFields = sample ? [
     ["title", sample.title],
@@ -49,6 +67,44 @@ export function VpbankNotificationsCard() {
       setCaptureBusy(false);
     }
   }
+
+  async function saveIngestKey() {
+    if (!native) return;
+    const trimmed = ingestKeyInput.trim();
+    if (!trimmed) {
+      setSyncMessage("Vui lòng nhập mã xác thực thiết bị.");
+      return;
+    }
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      await native.configureSync(API_BASE_URL, trimmed);
+      setIngestKeyInput("");
+      await native.syncPending();
+      setSnapshot(native.getSnapshot());
+      setSyncMessage("Đã lưu mã xác thực và kiểm tra đồng bộ.");
+    } catch {
+      setSyncMessage("Không lưu được mã xác thực thiết bị.");
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function runSyncPending() {
+    if (!native) return;
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const syncedCount = await native.syncPending();
+      setSnapshot(native.getSnapshot());
+      setSyncMessage(syncedCount > 0 ? `Đã đồng bộ ${syncedCount} giao dịch.` : "Đã kiểm tra hàng đợi đồng bộ.");
+    } catch {
+      setSyncMessage("Không đồng bộ được tới máy chủ.");
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Biến động số dư VPBank</Text>
@@ -74,6 +130,74 @@ export function VpbankNotificationsCard() {
             <Text style={styles.buttonText}>Mở cài đặt quyền thông báo</Text>
           </Pressable>
           {settingsError && <Text accessibilityRole="alert">Không mở được cài đặt quyền thông báo.</Text>}
+
+          <View style={styles.capture}>
+            <Text style={styles.amount}>Đồng bộ financial_accounts</Text>
+            <Text>
+              {snapshot.hasIngestKey ? "Đã lưu mã xác thực thiết bị." : "Chưa cấu hình mã xác thực thiết bị."}
+              {snapshot.pendingCount > 0 ? ` · ${snapshot.pendingCount} mục chờ đồng bộ` : ""}
+            </Text>
+            <TextInput
+              value={ingestKeyInput}
+              onChangeText={setIngestKeyInput}
+              placeholder={snapshot.hasIngestKey ? "Nhập mã mới để thay thế..." : "Nhập VPBANK_MOBILE_INGEST_KEY"}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.input}
+            />
+            <View style={styles.rowActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={syncBusy}
+                style={[styles.button, styles.flexButton, syncBusy && styles.disabled]}
+                onPress={saveIngestKey}
+              >
+                <Text style={styles.buttonText}>Lưu khóa</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={syncBusy || snapshot.pendingCount === 0}
+                style={[styles.button, styles.flexButton, (syncBusy || snapshot.pendingCount === 0) && styles.disabled]}
+                onPress={runSyncPending}
+              >
+                <Text style={styles.buttonText}>Đồng bộ lại</Text>
+              </Pressable>
+            </View>
+            {syncMessage && <Text accessibilityLiveRegion="polite">{syncMessage}</Text>}
+          </View>
+
+          <View accessibilityLiveRegion="polite" style={styles.capture}>
+            <Text style={styles.amount}>Tài khoản đã nhận diện ({accounts.length})</Text>
+            {accounts.length > 0 ? (
+              accounts.map((item) => (
+                <View key={item.accountKey} style={styles.accountCard}>
+                  <Text style={styles.fieldLabel}>
+                    {item.accountLabel
+                      ? `${item.accountLabel} (${item.accountMask ?? item.accountKey})`
+                      : `Tài khoản: ${item.accountMask ?? "Chưa rõ mask"}`}
+                  </Text>
+                  <Text style={styles.amount}>
+                    {item.direction === "in" ? "+" : "-"} {formatVnd.format(item.amount)}
+                  </Text>
+                  {item.balance != null && (
+                    <Text>Số dư thực tế: {formatVnd.format(item.balance)}</Text>
+                  )}
+                  {item.content != null && (
+                    <Text selectable>Nội dung: {item.content}</Text>
+                  )}
+                  <Text>Nhận lúc {new Date(item.receivedAt).toLocaleString("vi-VN")}</Text>
+                  <Text style={styles.syncLabel}>
+                    {SYNC_STATUS_LABEL[item.syncStatus]}
+                    {item.syncError ? ` · ${item.syncError}` : ""}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text>Chưa nhận diện được thông báo biến động số dư.</Text>
+            )}
+          </View>
+
           <View style={styles.capture}>
             <Text style={styles.amount}>Mẫu thông báo VPBank</Text>
             <Text accessibilityLiveRegion="polite">
@@ -110,19 +234,6 @@ export function VpbankNotificationsCard() {
             )}
             {captureError && <Text accessibilityRole="alert">{captureError}</Text>}
           </View>
-          <View accessibilityLiveRegion="polite" style={styles.details}>
-            {transaction ? (
-              <>
-                <Text style={styles.amount}>
-                  {transaction.direction === "in" ? "Tiền vào" : "Tiền ra"} · {formatVnd.format(transaction.amount)}
-                </Text>
-                <Text>Nhận lúc {new Date(transaction.receivedAt).toLocaleString("vi-VN")}</Text>
-                {transaction.balance != null && <Text>Số dư {formatVnd.format(transaction.balance)}</Text>}
-              </>
-            ) : (
-              <Text>Chưa nhận diện được thông báo biến động số dư.</Text>
-            )}
-          </View>
         </>
       )}
     </View>
@@ -145,11 +256,32 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 12,
     backgroundColor: "#2563eb",
+    paddingHorizontal: 12,
+  },
+  flexButton: { flex: 1 },
+  rowActions: { flexDirection: "row", gap: 8 },
+  input: {
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: "#0f172a",
+    backgroundColor: "#f8fafc",
   },
   buttonText: { color: "#ffffff", fontWeight: "600" },
   disabled: { backgroundColor: "#64748b" },
   capture: { gap: 8, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#cbd5e1" },
+  accountCard: {
+    gap: 4,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: "#f8fafc",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#cbd5e1",
+  },
   fieldLabel: { color: "#334155", fontWeight: "600" },
+  syncLabel: { color: "#1d4ed8", fontSize: 13, fontWeight: "500" },
   clearButton: { color: "#1d4ed8", fontWeight: "600", paddingVertical: 10 },
   details: { gap: 4 },
   amount: { fontSize: 16, fontWeight: "600", color: "#0f172a" },

@@ -14,12 +14,26 @@ class VpbankNotificationsModule : Module() {
     Function("getSnapshot") {
       val context = requireContext()
       val (captureArmed, sample) = VpbankStore.captureSnapshot(context)
+      val accounts = VpbankStore.readAll(context)
+      val syncConfig = VpbankStore.readSyncConfig(context)
       mapOf(
         "permissionGranted" to VpbankNotificationListener.isEnabled(context),
-        "transaction" to VpbankStore.read(context)?.toMap(),
+        "transaction" to accounts.firstOrNull()?.toMap(),
+        "accounts" to accounts.map { it.toMap() },
+        "pendingCount" to VpbankStore.readPending(context).size,
+        "hasIngestKey" to !syncConfig.ingestKey.isNullOrEmpty(),
+        "apiBaseUrl" to syncConfig.apiBaseUrl,
         "captureArmed" to captureArmed,
         "sample" to sample?.toMap()
       )
+    }
+
+    AsyncFunction("configureSync") { apiBaseUrl: String?, ingestKey: String? ->
+      VpbankStore.saveSyncConfig(requireContext(), apiBaseUrl, ingestKey)
+    }
+
+    AsyncFunction("syncPending") {
+      VpbankSyncClient.syncPendingBlocking(requireContext())
     }
 
     AsyncFunction("startCapture") {

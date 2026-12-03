@@ -8,8 +8,8 @@ const getIncomingApiKey = (req) => {
   return directApiKey || (apiKeyMatch ? apiKeyMatch[1].trim() : authorization);
 };
 
-const isValidSepayApiKey = (req) => {
-  const expectedApiKey = String(process.env.SEPAY_API_KEY || "").trim();
+const isValidTimingSafeApiKey = (req, expectedValue) => {
+  const expectedApiKey = String(expectedValue || "").trim();
   const incomingApiKey = getIncomingApiKey(req);
 
   if (!expectedApiKey || !incomingApiKey) return false;
@@ -20,9 +20,24 @@ const isValidSepayApiKey = (req) => {
     && crypto.timingSafeEqual(expectedBuffer, incomingBuffer);
 };
 
+const isValidSepayApiKey = (req) => isValidTimingSafeApiKey(req, process.env.SEPAY_API_KEY);
+
+const isValidVpbankMobileIngestKey = (req) =>
+  isValidTimingSafeApiKey(req, process.env.VPBANK_MOBILE_INGEST_KEY);
+
 function requireSepayApiKey(req, res, next) {
   if (isValidSepayApiKey(req)) return next();
   return res.status(401).json({ error: "Unauthorized webhook" });
 }
 
-module.exports = { requireSepayApiKey, isValidSepayApiKey };
+function requireVpbankMobileIngestKey(req, res, next) {
+  if (isValidVpbankMobileIngestKey(req)) return next();
+  return res.status(401).json({ error: "Unauthorized webhook" });
+}
+
+module.exports = {
+  requireSepayApiKey,
+  isValidSepayApiKey,
+  requireVpbankMobileIngestKey,
+  isValidVpbankMobileIngestKey,
+};

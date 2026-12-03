@@ -35,12 +35,20 @@ class VpbankNotificationListener : NotificationListenerService() {
     val body = bigText?.takeIf { it.isNotBlank() } ?: text ?: return
     val transaction = VpbankParser.parse(title.orEmpty(), body, sbn.postTime) ?: return
     val identity = "${sbn.key}\u0000${sbn.notification.`when`}\u0000" +
-      "${transaction.direction}\u0000${transaction.amount}\u0000${transaction.balance}"
+      "${transaction.accountMask.orEmpty()}\u0000${transaction.direction}\u0000" +
+      "${transaction.amount}\u0000${transaction.balance}\u0000${transaction.content.orEmpty()}"
     val fingerprint = MessageDigest.getInstance("SHA-256")
       .digest(identity.toByteArray(Charsets.UTF_8))
       .joinToString("") { "%02x".format(it) }
-    if (VpbankStore.save(this, transaction, fingerprint)) {
-      VpbankNotificationsModule.activeModule?.sendEvent("onTransaction", transaction.toMap())
+
+    val saved = VpbankStore.save(this, transaction, fingerprint)
+    if (saved != null) {
+      VpbankNotificationsModule.activeModule?.sendEvent("onTransaction", saved.toMap())
+      VpbankSyncClient.syncPendingAsync(this) {
+        VpbankStore.read(this)?.let { latest ->
+          VpbankNotificationsModule.activeModule?.sendEvent("onTransaction", latest.toMap())
+        }
+      }
     }
   }
 

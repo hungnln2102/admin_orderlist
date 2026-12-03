@@ -214,11 +214,16 @@ async function recordPersonalDebitTransactionInTrx(trx, payload) {
   const hasObservedBalance = payload.observedBalanceAfter !== undefined && payload.observedBalanceAfter !== null && payload.observedBalanceAfter !== "";
   const observedBalance = hasObservedBalance ? toNumber(payload.observedBalanceAfter) : null;
   const balanceAfter = hasObservedBalance ? observedBalance : expectedBalance;
-  if (balanceAfter < 0) throw new Error("Số dư tài khoản không thể âm");
+  if (balanceAfter < 0 && !(payload.allowNegativeObservedBalance && hasObservedBalance)) {
+    throw new Error("Số dư tài khoản không thể âm");
+  }
   const reconciliationDelta = hasObservedBalance ? observedBalance - expectedBalance : 0;
-  const projectionStatus = hasObservedBalance
-    ? (reconciliationDelta === 0 ? "OBSERVED_APPLIED" : "RECONCILIATION_ADJUSTED")
-    : "PROJECTED_APPLIED";
+  const skipAccountBalanceUpdate = Boolean(payload.skipAccountBalanceUpdate);
+  const projectionStatus = skipAccountBalanceUpdate
+    ? "LATE_ALREADY_COVERED"
+    : hasObservedBalance
+      ? (reconciliationDelta === 0 ? "OBSERVED_APPLIED" : "RECONCILIATION_ADJUSTED")
+      : "PROJECTED_APPLIED";
 
   const [log] = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
     .insert({
@@ -239,12 +244,15 @@ async function recordPersonalDebitTransactionInTrx(trx, payload) {
     })
     .returning("*");
 
-  await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, financialAccountId).update({
-    [A.BALANCE]: balanceAfter,
+  const accountUpdates = {
     [A.TOTAL_RECEIVED]: toNumber(account[A.TOTAL_RECEIVED]) + (direction === "INFLOW" ? amount : 0),
     [A.TOTAL_WITHDRAWN]: toNumber(account[A.TOTAL_WITHDRAWN]) + (direction === "OUTFLOW" ? amount : 0),
     [A.UPDATED_AT]: trx.fn.now(),
-  });
+  };
+  if (!skipAccountBalanceUpdate) {
+    accountUpdates[A.BALANCE] = balanceAfter;
+  }
+  await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, financialAccountId).update(accountUpdates);
 
   const [ledger] = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
     .insert({

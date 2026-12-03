@@ -1,4 +1,5 @@
 const { handleIncomingWebhook } = require("../services/webhookService");
+const { processVpbankAppNotification } = require("@/domains/finance/services/vpbankAppNotificationService");
 const { getClientErrorMessage } = require("@/utils/clientError");
 
 /**
@@ -34,6 +35,34 @@ async function handleSePayWebhook(req, res) {
   }
 }
 
+/**
+ * Controller tiếp nhận thông báo biến động VPBank NEO từ ứng dụng Android
+ */
+async function handleVpbankAppNotificationWebhook(req, res) {
+  try {
+    const result = await processVpbankAppNotification(req.body || {});
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    if (err?.status === 400) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid VPBank notification payload",
+        message: err.message,
+      });
+    }
+    console.error("❌ [WebhookController] Lỗi xử lý thông báo VPBank App:", err);
+    return res.status(500).json({
+      success: false,
+      error: "Internal Server Error",
+      message: getClientErrorMessage(err, "Không thể xử lý thông báo VPBank, vui lòng thử lại sau."),
+    });
+  }
+}
+
 module.exports = {
   handleSePayWebhook,
+  handleVpbankAppNotificationWebhook,
 };
