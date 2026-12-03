@@ -62,7 +62,7 @@ export const PackageManagementPage: React.FC = () => {
     setLoading(true);
     try {
       const [pkgRes, catRes, catalogRes, whRes] = await Promise.all([
-        fetch("/api/products/packages"),
+        fetch("/api/products/packages?includeUnlinked=true"),
         fetch("/api/products/packages/categories"),
         fetch("/api/products/packages/catalog-names"),
         fetch("/api/warehouse"),
@@ -120,8 +120,9 @@ export const PackageManagementPage: React.FC = () => {
     return categories.map((cat) => {
       const catItems = packageItems.filter((item) => item.category.toLowerCase() === cat.toLowerCase());
       const total = catItems.length;
-      const low = catItems.filter((i) => i.status === "warning" || (i.totalSlots - i.usedSlots) <= 1).length;
-      const out = catItems.filter((i) => i.status === "expired" || i.usedSlots >= i.totalSlots).length;
+      const linkedItems = catItems.filter((i) => i.status !== "unlinked");
+      const low = linkedItems.filter((i) => i.status === "warning" || (i.totalSlots - i.usedSlots) <= 1).length;
+      const out = linkedItems.filter((i) => i.status === "expired" || i.usedSlots >= i.totalSlots).length;
       const catObj = categoriesList.find((c) => c.name.toLowerCase() === cat.toLowerCase());
       return { name: cat, total, low, out, requiresStorage: catObj?.requiresStorage };
     });
@@ -140,10 +141,7 @@ export const PackageManagementPage: React.FC = () => {
         (item.storageAccountInfo && item.storageAccountInfo.toLowerCase().includes(searchQuery.toLowerCase())) ||
         item.supplier.toLowerCase().includes(searchQuery.toLowerCase());
 
-      let matchStatus = true;
-      if (statusFilter === "active") matchStatus = item.status === "active";
-      else if (statusFilter === "warning") matchStatus = item.status === "warning";
-      else if (statusFilter === "expired") matchStatus = item.status === "expired";
+      const matchStatus = statusFilter === "all" || item.status === statusFilter;
 
       return matchCat && matchSearch && matchStatus;
     });
@@ -246,6 +244,7 @@ export const PackageManagementPage: React.FC = () => {
   };
 
   const handleOpenEditItem = (item: PackageItem) => {
+    if (item.status === "unlinked") return;
     setEditingItem(item);
     setItemFormData({
       name: item.name,
@@ -256,7 +255,7 @@ export const PackageManagementPage: React.FC = () => {
       totalSlots: item.totalSlots,
       supplier: item.supplier,
       costPrice: item.costPrice,
-      expiredAt: item.expiredAt,
+      expiredAt: item.expiredAt ?? "",
       providerBySlot: item.providerBySlot ?? {},
       note: item.note,
       matchRule: item.matchRule || "information",

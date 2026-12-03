@@ -13,9 +13,9 @@ const getProductPrices = async (req, res) => {
   }
 };
 
-const getPackageProducts = async (_req, res) => {
+const getPackageProducts = async (req, res) => {
   try {
-    const data = await productService.getPackageProducts();
+    const data = await productService.getPackageProducts({ includeUnlinked: req.query.includeUnlinked === "true" });
     res.json({ data });
   } catch (error) {
     console.error("Lỗi getPackageProducts:", error);

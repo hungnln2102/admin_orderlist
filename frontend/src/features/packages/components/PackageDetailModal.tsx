@@ -17,7 +17,7 @@ import {
   Layers,
   Zap,
 } from "lucide-react";
-import { PackageItem } from "../types";
+import { PackageItem, UNLINKED_PACKAGE_LABEL } from "../types";
 
 interface PackageDetailModalProps {
   item: PackageItem | null;
@@ -45,9 +45,16 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
     both: "Khớp cả hai (Tài Khoản & Slot)",
   }[item.matchRule || "information"] || "Khớp theo Tài Khoản";
 
-  const percentUsed = item.totalSlots > 0 ? Math.round((item.usedSlots / item.totalSlots) * 100) : 0;
 
   const statusBadge = (() => {
+    if (item.status === "unlinked") {
+      return (
+        <span className="text-[11px] px-2.5 py-1 rounded-full font-bold bg-slate-800 text-slate-200 border border-slate-700">
+          {UNLINKED_PACKAGE_LABEL}
+        </span>
+      );
+    }
+    const percentUsed = item.totalSlots > 0 ? Math.round((item.usedSlots / item.totalSlots) * 100) : 0;
     if (item.status === "expired" || item.usedSlots >= item.totalSlots) {
       return (
         <span className="text-[11px] px-2.5 py-1 rounded-full font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
@@ -373,7 +380,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
               <span className="text-slate-500 text-[11px] flex items-center gap-1 mb-1">
                 <ShieldCheck className="w-3 h-3 text-cyan-400" /> Quy tắc khớp đơn
               </span>
-              <p className="font-semibold text-cyan-300 text-xs">{matchRuleLabel}</p>
+              <p className="font-semibold text-cyan-300 text-xs">{item.status === "unlinked" ? "?" : matchRuleLabel}</p>
             </div>
 
 

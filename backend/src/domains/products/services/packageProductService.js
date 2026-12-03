@@ -42,13 +42,14 @@ async function requirePackageSlot(trx, accountId, nameId, slotId) {
  * Service lấy danh sách Kho Gói Sản Phẩm từ bảng warehouse.package_products
  * Kết hợp với warehouse.product_names và warehouse.accounts (Tài khoản gốc & Tài khoản liên kết)
  */
-const getPackageProducts = async ({ connection = db, productNameId = null, usageOnly = false } = {}) => {
+const getPackageProducts = async ({ connection = db, productNameId = null, usageOnly = false, includeUnlinked = false } = {}) => {
   const slot = COLS.ACCOUNT_SLOTS;
   const pack = COLS.PACKAGE_PRODUCT;
+  const slotJoin = includeUnlinked && !usageOnly ? "LEFT JOIN" : "JOIN";
   const query = `
     SELECT
       pp.id,
-      pp.${pack.ACCOUNT_SLOT_ID} AS warehouse_slot_id,
+      acc_slot.${slot.ID} AS warehouse_slot_id,
       pp.product_name_id,
       pn.name AS product_name,
       pn.product_id AS category_product_id,
@@ -76,7 +77,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
     FROM ${TABLES.PACKAGE_PRODUCT} pp
     LEFT JOIN ${TABLES.PRODUCT_NAMES} pn ON pn.id = pp.product_name_id
     LEFT JOIN ${TABLES.PRODUCT_KEYS} acc ON acc.id = pp.account_id
-    JOIN ${TABLES.ACCOUNT_SLOTS} acc_slot ON acc_slot.${slot.ID} = pp.${pack.ACCOUNT_SLOT_ID}
+    ${slotJoin} ${TABLES.ACCOUNT_SLOTS} acc_slot ON acc_slot.${slot.ID} = pp.${pack.ACCOUNT_SLOT_ID}
     LEFT JOIN ${TABLES.PRODUCT_KEYS} storage_acc ON storage_acc.id = pp.storage_account_id
     LEFT JOIN LATERAL (
       SELECT password, two_fa, backup_email
@@ -92,10 +93,11 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   const result = await connection.raw(query, productNameId === null ? [] : [productNameId]);
   const rows = result.rows || [];
   if (rows.length === 0) return [];
+  const linkedRows = rows.filter((row) => row.warehouse_slot_id != null);
 
   const key = COLS.ACTIVATION_KEYS;
-  const allocations = await connection(TABLES.ACTIVATION_KEYS)
-    .whereIn(key.PACKAGE_PRODUCT_ID, rows.map((row) => row.id))
+  const allocations = linkedRows.length === 0 ? [] : await connection(TABLES.ACTIVATION_KEYS)
+    .whereIn(key.PACKAGE_PRODUCT_ID, linkedRows.map((row) => row.id))
     .whereNotNull(key.ACTIVATED_AT)
     .where((query) => {
       query.where((standalone) => {
@@ -127,7 +129,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   // Lọc chỉ các từ khóa tài khoản thực sự tồn tại trong danh sách gói để truy vấn có mục tiêu
   const targetAccounts = Array.from(
     new Set(
-      rows
+      linkedRows
         .map((r) => r.account_info && String(r.account_info).trim().toLowerCase())
         .filter((acc) => Boolean(acc) && !acc.startsWith("tài khoản kho #"))
     )
@@ -175,7 +177,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   };
 
   const todayStr = getVietnamDateString();
-  const pkgIds = rows.map((r) => Number(r.id)).filter(Boolean);
+  const pkgIds = linkedRows.map((r) => Number(r.id)).filter(Boolean);
 
   let accumulatedMap = new Map();
   let todayLogMap = new Map();
@@ -249,6 +251,28 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   }
 
   return rows.map((r) => {
+    if (r.warehouse_slot_id == null) {
+      return {
+        id: r.id,
+        productName: r.product_name || "",
+        productNameId: Number(r.product_name_id),
+        category: r.category,
+        requiresStorage: Boolean(r.category_requires_storage),
+        name: r.product_name || `${r.category} #${r.id}`,
+        accountInfo: r.account_info,
+        storageAccountInfo: r.storage_account_info || null,
+        storageTotal: r.storage_total || null,
+        warehouseSlotId: null,
+        usedSlots: null,
+        totalSlots: Number(r.total_slots),
+        supplier: r.supplier,
+        costPrice: Number(r.cost_price),
+        expiredAt: null,
+        note: r.package_note || "",
+        status: "unlinked",
+      };
+    }
+
     const matchingOrders = ordersList.filter((o) => {
       if (!r.account_info) return false;
 

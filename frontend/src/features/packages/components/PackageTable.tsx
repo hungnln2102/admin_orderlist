@@ -9,11 +9,13 @@ import {
   Zap,
   HardDrive,
 } from "lucide-react";
-import { PackageItem } from "../types";
+import { PackageItem, UNLINKED_PACKAGE_LABEL } from "../types";
 import { getServiceBrandStyle } from "../../warehouse/components/warehouseRowUtils";
 
 function PackageNameBadge({ item }: { item: PackageItem }) {
-  const brand = getServiceBrandStyle(item.name, item.status !== "expired" && item.usedSlots < item.totalSlots);
+  const brand = item.status === "unlinked"
+    ? { badgeClass: "border-slate-700 bg-slate-800 text-slate-200", dotClass: "bg-slate-400" }
+    : getServiceBrandStyle(item.name, item.status !== "expired" && item.usedSlots < item.totalSlots);
 
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${brand.badgeClass}`}>
@@ -93,26 +95,27 @@ export const PackageTable: React.FC<PackageTableProps> = ({
               </tr>
             ) : (
               filteredItems.map((item) => {
-                const availSlots = Math.max(0, item.totalSlots - item.usedSlots);
-                const percentUsed = Math.min(100, Math.round((item.usedSlots / item.totalSlots) * 100));
-                const isExpanded = expandedRowId === item.id;
+                const availSlots = item.usedSlots == null ? null : Math.max(0, item.totalSlots - item.usedSlots);
+                const isUnlinked = item.status === "unlinked";
+                const percentUsed = isUnlinked ? null : Math.min(100, Math.round((item.usedSlots / item.totalSlots) * 100));
+                const isExpanded = !isUnlinked && expandedRowId === item.id;
 
                 return (
                   <React.Fragment key={item.id}>
                     <tr
-                      onClick={() => onToggleExpandRow(item.id)}
-                      className={`hover:bg-slate-800/60 transition-colors group cursor-pointer select-none ${
+                      onClick={isUnlinked ? undefined : () => onToggleExpandRow(item.id)}
+                      className={`hover:bg-slate-800/60 transition-colors group select-none ${isUnlinked ? "" : "cursor-pointer"} ${
                         isExpanded ? "bg-slate-800/50" : ""
                       }`}
                     >
                       {/* Tên gói */}
                       <td className="py-3.5 px-4 font-bold text-white group-hover:text-cyan-300 transition-colors">
                         <div className="flex items-center gap-2">
-                          {isExpanded ? (
+                          {!isUnlinked && (isExpanded ? (
                             <ChevronDown className="w-4 h-4 text-cyan-400 shrink-0" />
                           ) : (
                             <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0" />
-                          )}
+                          ))}
                           <PackageNameBadge item={item} />
                         </div>
                       </td>
@@ -144,51 +147,55 @@ export const PackageTable: React.FC<PackageTableProps> = ({
 
                       {/* Số lượng + Slot Progress bar */}
                       <td className="py-3.5 px-4 min-w-[170px]">
-                        <div className="space-y-1.5">
-                          {/* Slot progress */}
-                          <div className="space-y-0.5">
-                            <div className="flex items-center justify-between text-[11px] font-bold">
-                              <span className="text-white font-mono">
-                                {item.usedSlots} / {item.totalSlots} Vị trí
-                              </span>
-                            </div>
-                            <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${
-                                percentUsed >= 100
-                                  ? "bg-rose-500"
-                                  : percentUsed >= 50
-                                  ? "bg-amber-400"
-                                    : "bg-emerald-400"
-                                }`}
-                                style={{ width: `${percentUsed}%` }}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Dung lượng progress (nếu có giới hạn dung lượng) */}
-                          {item.capacityLimit && item.capacityLimit > 0 && (() => {
-                            const capPercent = Math.min(100, Math.round(((item.capacityUsed || 0) / item.capacityLimit) * 100));
-                            return (
-                              <div className="space-y-0.5 pt-0.5">
-                                <div className="flex items-center justify-between text-[10px] font-mono">
-                                  <span className="text-purple-300 font-bold">
-                                    {item.capacityUsed || 0} / {item.capacityLimit} GB
-                                  </span>
-                                  <span className="text-slate-400 text-[9px]">
-                                    Trống: {item.remainingCapacity || 0} GB
-                                  </span>
-                                </div>
-                                <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                                  <div
-                                    className="h-full rounded-full transition-all duration-300 bg-purple-500 shadow-[0_0_6px_rgba(168,85,247,0.4)]"
-                                    style={{ width: `${capPercent}%` }}
-                                  />
-                                </div>
+                        {percentUsed === null ? (
+                          <span className="text-amber-300">{UNLINKED_PACKAGE_LABEL}</span>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {/* Slot progress */}
+                            <div className="space-y-0.5">
+                              <div className="flex items-center justify-between text-[11px] font-bold">
+                                <span className="text-white font-mono">
+                                  {item.usedSlots} / {item.totalSlots} Vị trí
+                                </span>
                               </div>
-                            );
-                          })()}
-                        </div>
+                              <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                  percentUsed >= 100
+                                    ? "bg-rose-500"
+                                    : percentUsed >= 50
+                                    ? "bg-amber-400"
+                                      : "bg-emerald-400"
+                                  }`}
+                                  style={{ width: `${percentUsed}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Dung lượng progress (nếu có giới hạn dung lượng) */}
+                            {item.capacityLimit && item.capacityLimit > 0 && (() => {
+                              const capPercent = Math.min(100, Math.round(((item.capacityUsed || 0) / item.capacityLimit) * 100));
+                              return (
+                                <div className="space-y-0.5 pt-0.5">
+                                  <div className="flex items-center justify-between text-[10px] font-mono">
+                                    <span className="text-purple-300 font-bold">
+                                      {item.capacityUsed || 0} / {item.capacityLimit} GB
+                                    </span>
+                                    <span className="text-slate-400 text-[9px]">
+                                      Trống: {item.remainingCapacity || 0} GB
+                                    </span>
+                                  </div>
+                                  <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
+                                    <div
+                                      className="h-full rounded-full transition-all duration-300 bg-purple-500 shadow-[0_0_6px_rgba(168,85,247,0.4)]"
+                                      style={{ width: `${capPercent}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
                       </td>
 
                       {/* NCC */}
@@ -203,7 +210,7 @@ export const PackageTable: React.FC<PackageTableProps> = ({
 
                       {/* Ngày hết hạn */}
                       <td className="py-3.5 px-4 text-center font-mono text-slate-300">
-                        {item.expiredAt}
+                        {item.expiredAt || "?"}
                       </td>
 
                       {/* Ghi chú */}
@@ -214,13 +221,15 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                       {/* Thao tác */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={() => onEditItem(item)}
-                            className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                            title="Sửa thông tin gói"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!isUnlinked && (
+                            <button
+                              onClick={() => onEditItem(item)}
+                              className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                              title="Sửa thông tin gói"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             onClick={() => onViewItem(item)}
                             className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
@@ -228,13 +237,15 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => onDeleteItem(item.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                            title="Xóa gói"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!isUnlinked && (
+                            <button
+                              onClick={() => onDeleteItem(item.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                              title="Xóa gói"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -291,7 +302,7 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                               {Array.from({ length: item.totalSlots }, (_, idx) => {
                                 const slotNum = idx + 1;
                                 const assignment = item.slotAssignments?.[idx];
-                                const isUsed = Boolean(assignment) || slotNum <= item.usedSlots;
+                                const isUsed = Boolean(assignment) || (item.usedSlots != null && slotNum <= item.usedSlots);
 
                                 return (
                                   <div
@@ -392,8 +403,8 @@ export const PackageTable: React.FC<PackageTableProps> = ({
           </div>
         ) : (
           filteredItems.map((item) => {
-            const availSlots = Math.max(0, item.totalSlots - item.usedSlots);
-            const percentUsed = Math.min(100, Math.round((item.usedSlots / item.totalSlots) * 100));
+            const isUnlinked = item.status === "unlinked";
+            const percentUsed = isUnlinked ? null : Math.min(100, Math.round((item.usedSlots / item.totalSlots) * 100));
 
             return (
               <div key={item.id} className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-3 shadow-md mt-3 first:mt-0 relative overflow-hidden">
@@ -402,13 +413,15 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                     <PackageNameBadge item={item} />
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => onEditItem(item)}
-                      className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer bg-slate-800/50"
-                      title="Sửa thông tin gói"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isUnlinked && (
+                      <button
+                        onClick={() => onEditItem(item)}
+                        className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer bg-slate-800/50"
+                        title="Sửa thông tin gói"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       onClick={() => onViewItem(item)}
                       className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer bg-slate-800/50"
@@ -441,26 +454,30 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-bold">
-                    <span className="text-white font-mono">
-                      {item.usedSlots} / {item.totalSlots} Vị trí
-                    </span>
+                {percentUsed === null ? (
+                  <p className="text-xs text-amber-300">{UNLINKED_PACKAGE_LABEL}</p>
+                ) : (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-white font-mono">
+                        {item.usedSlots} / {item.totalSlots} Vị trí
+                      </span>
+                    </div>
+                    {/* Progress bar */}
+                    <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          percentUsed >= 100
+                            ? "bg-rose-500"
+                            : percentUsed >= 50
+                            ? "bg-amber-400"
+                            : "bg-emerald-400"
+                        }`}
+                        style={{ width: `${percentUsed}%` }}
+                      />
+                    </div>
                   </div>
-                  {/* Progress bar */}
-                  <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        percentUsed >= 100
-                          ? "bg-rose-500"
-                          : percentUsed >= 50
-                          ? "bg-amber-400"
-                          : "bg-emerald-400"
-                      }`}
-                      style={{ width: `${percentUsed}%` }}
-                    />
-                  </div>
-                </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="space-y-1">
@@ -469,7 +486,7 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                   </div>
                   <div className="space-y-1">
                     <span className="text-slate-500 block">Ngày hết hạn</span>
-                    <span className="text-slate-300 font-mono block">{item.expiredAt}</span>
+                    <span className="text-slate-300 font-mono block">{item.expiredAt || "?"}</span>
                   </div>
                 </div>
                 

@@ -7,7 +7,7 @@ export interface SlotAssignment {
   capacity?: number | null;
 }
 
-export interface PackageItem {
+interface PackageItemFields {
   id: number;
   category: string;
   name: string;
@@ -22,19 +22,17 @@ export interface PackageItem {
   storageBackupEmail?: string | null;
   storageTotal?: string | null;
   requiresStorage?: boolean;
-  usedSlots: number;
   totalSlots: number;
   capacityLimit?: number | null;
   capacityUsed?: number | null;
   remainingCapacity?: number | null;
   supplier: string;
   costPrice: number;
-  expiredAt: string;
+  expiredAt: string | null;
   providerKey?: string | null;
   providerBySlot?: Record<string, string> | null;
   note: string;
   matchRule?: "information" | "slot" | "both";
-  status: "active" | "warning" | "expired";
   slotAssignments?: SlotAssignment[];
   costPerSlotDay?: number;
   vacantSlots?: number;
@@ -42,6 +40,13 @@ export interface PackageItem {
   totalAccumulatedVacantCost?: number;
   importOrderCode?: string | null;
 }
+
+export const UNLINKED_PACKAGE_LABEL = "Chưa liên kết dịch vụ";
+
+export type PackageItem = PackageItemFields & (
+  | { status: "active" | "warning" | "expired"; usedSlots: number; warehouseSlotId?: number }
+  | { status: "unlinked"; usedSlots: null; warehouseSlotId: null; expiredAt: null }
+);
 
 export interface CategorySummary {
   name: string;

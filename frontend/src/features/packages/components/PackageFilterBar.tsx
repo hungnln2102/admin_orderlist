@@ -1,6 +1,7 @@
 import React from "react";
 import { Search, Filter, Plus, Download } from "lucide-react";
 import { CustomSelect } from "@/shared/components";
+import { UNLINKED_PACKAGE_LABEL } from "../types";
 
 interface PackageFilterBarProps {
   selectedCategory: string;
@@ -56,6 +57,7 @@ export const PackageFilterBar: React.FC<PackageFilterBarProps> = ({
               { value: "active", label: "Còn sẵn slot" },
               { value: "warning", label: "Sắp hết slot" },
               { value: "expired", label: "Đã hết / Khóa" },
+              { value: "unlinked", label: UNLINKED_PACKAGE_LABEL },
             ]}
           />
         </div>
