@@ -17,6 +17,7 @@ const appendAuditNote = (currentNote, auditNote) =>
   [String(currentNote || "").trim(), auditNote].filter(Boolean).join(" | ");
 
 async function settleSupplierDebtTransaction({
+  hasBankTransferNotification = false,
   trx,
   supplierId,
   receiptId,
@@ -146,6 +147,7 @@ async function settleSupplierDebtTransaction({
       suffixAmount,
       receiptId: numericReceiptId,
       summary: `Đã thanh toán công nợ NCC "${supplier[SUPPLIER_COLS.SUPPLIER_NAME]}" (${paidAmount.toLocaleString("vi-VN")} đ; NCC${numericSupplierId})`,
+      hasBankTransferNotification,
     },
   });
 

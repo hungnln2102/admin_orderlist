@@ -13,6 +13,7 @@ const { db, TABLES, COLS } = require("@/db");
 const { rawPostToTelegram, preparePayload } = require("@/domains/notifications/telegram/core/telegramClient");
 const { ADOBE_MISSING_SUBSCRIPTION, TELEGRAM_CHAT_ID } = require("@/domains/notifications/telegram/core/constants");
 const systemConfigService = require("@/domains/system/services/systemConfigService");
+const { WEBHOOK_MONEY_IN, WEBHOOK_MONEY_OUT } = require("@/events/eventTypes");
 
 const O = COLS.NOTIFICATIONS_OUTBOX;
 const RATE_LIMIT_MS = 1500; // Giãn cách 1.5 giây giữa mỗi tin nhắn
@@ -73,7 +74,8 @@ async function processOutboxItem(item) {
 
   const threadId = item.recipient ? Number(item.recipient) : NaN;
   const isThreadValid = Number.isFinite(threadId);
-  const requiresDedicatedTopic = item[O.EVENT_TYPE] === ADOBE_MISSING_SUBSCRIPTION;
+  const requiresDedicatedTopic = [ADOBE_MISSING_SUBSCRIPTION, WEBHOOK_MONEY_IN, WEBHOOK_MONEY_OUT]
+    .includes(item[O.EVENT_TYPE]);
   if (requiresDedicatedTopic && (!/^\d+$/.test(String(item[O.RECIPIENT])) || !Number.isSafeInteger(threadId) || threadId < 1)) {
     const reason = "TOPIC_NOT_CONFIGURED";
     await db(TABLES.NOTIFICATIONS_OUTBOX)

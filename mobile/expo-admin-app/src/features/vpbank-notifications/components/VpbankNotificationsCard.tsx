@@ -175,13 +175,13 @@ export function VpbankNotificationsCard() {
                   <Text style={styles.fieldLabel}>
                     {item.accountLabel
                       ? `${item.accountLabel} (${item.accountMask ?? item.accountKey})`
-                      : `Tài khoản: ${item.accountMask ?? "Chưa rõ mask"}`}
+                      : `${item.instrumentKind === "CARD" ? "Thẻ" : "Tài khoản"}: ${item.accountMask ?? "Chưa rõ số"}`}
                   </Text>
                   <Text style={styles.amount}>
                     {item.direction === "in" ? "+" : "-"} {formatVnd.format(item.amount)}
                   </Text>
                   {item.balance != null && (
-                    <Text>Số dư thực tế: {formatVnd.format(item.balance)}</Text>
+                    <Text>{item.instrumentKind === "CARD" ? "Giá trị VPBank báo" : "Số dư thực tế"}: {formatVnd.format(item.balance)}</Text>
                   )}
                   {item.content != null && (
                     <Text selectable>Nội dung: {item.content}</Text>

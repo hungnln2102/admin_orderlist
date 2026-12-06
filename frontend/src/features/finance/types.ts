@@ -48,6 +48,17 @@ export type ProfitDestination = "REINVEST" | "CASH_BANK" | "SHOP_BALANCE" | "OTH
 
 export type DebtRepaymentFrequency = "DAILY" | "MONTHLY";
 export type DebtKind = "PERSONAL_EXTERNAL" | "CREDIT_CARD" | "OVERDRAFT";
+export type VpbankInstrumentTargetKind = "PERSONAL_BANK_ACCOUNT" | "CREDIT_CARD" | "OVERDRAFT";
+
+export interface VpbankInstrumentConfig {
+  accountNumber: string | null;
+  cardNumber: string | null;
+}
+
+export interface VpbankAppBalanceObservation {
+  amount: number;
+  observedAt: string;
+}
 
 export interface VpbankCreditObservation {
   availableLimit: number | null;
@@ -94,6 +105,7 @@ export interface PersonalAsset {
   debtKind?: DebtKind | null;
   debtInitialLimit?: number | null;
   vpbankCredit?: VpbankCreditObservation | null;
+  vpbankOverdraft?: { appBalanceObservation: VpbankAppBalanceObservation } | null;
   debtAccountNumber?: string | null;
   cardLastDigits?: string | null;
   bankName?: string | null;

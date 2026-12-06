@@ -9,7 +9,8 @@ internal data class ParsedTransaction(
   val amount: Long,
   val balance: Long?,
   val content: String?,
-  val receivedAt: Long
+  val receivedAt: Long,
+  val instrumentKind: String = "BANK_ACCOUNT"
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
     "accountMask" to accountMask,
@@ -17,13 +18,15 @@ internal data class ParsedTransaction(
     "amount" to amount,
     "balance" to balance,
     "content" to content,
-    "receivedAt" to receivedAt
+    "receivedAt" to receivedAt,
+    "instrumentKind" to instrumentKind
   )
 }
 
 internal object VpbankParser {
   private val diacritics = Regex("\\p{M}+")
   private val accountLabel = Regex("^tai khoan\\s*:")
+  private val cardLabel = Regex("^the\\s*:")
   private val balanceLabel = Regex("^so du\\s*:")
   private val currency = "(?:vnd|d|\u20ab)"
   private val amountPattern = "(\\d+(?:[., ]\\d+)*)\\s*$currency"
@@ -41,7 +44,12 @@ internal object VpbankParser {
     val lines = body.trimStart().split(lineBreak, limit = 3)
     if (lines.size != 3 || lines[2].isBlank()) return null
 
-    if (!accountLabel.containsMatchIn(normalize(lines[0]))) return null
+    val instrumentLabel = normalize(lines[0]).trim()
+    val instrumentKind = when {
+      accountLabel.containsMatchIn(instrumentLabel) -> "BANK_ACCOUNT"
+      cardLabel.containsMatchIn(instrumentLabel) -> "CARD"
+      else -> return null
+    }
     val accountMask = lines[0].substringAfter(':').replace(accountSpacing, "")
     if (accountMask.isEmpty()) return null
 
@@ -57,7 +65,8 @@ internal object VpbankParser {
       amount = amount,
       balance = balance,
       content = lines[2],
-      receivedAt = receivedAt
+      receivedAt = receivedAt,
+      instrumentKind = instrumentKind
     )
   }
 

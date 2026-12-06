@@ -33,7 +33,10 @@ class VpbankNotificationsModule : Module() {
     }
 
     AsyncFunction("syncPending") {
-      VpbankSyncClient.syncPendingBlocking(requireContext())
+      val context = requireContext()
+      val syncedCount = VpbankSyncClient.syncPendingBlocking(context)
+      VpbankSyncWorker.enqueue(context)
+      syncedCount
     }
 
     AsyncFunction("startCapture") {
@@ -54,7 +57,10 @@ class VpbankNotificationsModule : Module() {
       )
     }
 
-    OnCreate { activeModule = this@VpbankNotificationsModule }
+    OnCreate {
+      activeModule = this@VpbankNotificationsModule
+      appContext.reactContext?.let(VpbankSyncWorker::enqueue)
+    }
     OnDestroy {
       if (activeModule === this@VpbankNotificationsModule) activeModule = null
     }

@@ -11,6 +11,11 @@ import android.service.notification.StatusBarNotification
 import java.security.MessageDigest
 
 class VpbankNotificationListener : NotificationListenerService() {
+  override fun onListenerConnected() {
+    super.onListenerConnected()
+    VpbankSyncWorker.enqueue(this)
+  }
+
   override fun onNotificationPosted(sbn: StatusBarNotification) {
     if (sbn.packageName != VPBANK_PACKAGE) return
     if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -35,6 +40,7 @@ class VpbankNotificationListener : NotificationListenerService() {
     val body = bigText?.takeIf { it.isNotBlank() } ?: text ?: return
     val transaction = VpbankParser.parse(title.orEmpty(), body, sbn.postTime) ?: return
     val identity = "${sbn.key}\u0000${sbn.notification.`when`}\u0000" +
+      (if (transaction.instrumentKind == "CARD") "CARD\u0000" else "") +
       "${transaction.accountMask.orEmpty()}\u0000${transaction.direction}\u0000" +
       "${transaction.amount}\u0000${transaction.balance}\u0000${transaction.content.orEmpty()}"
     val fingerprint = MessageDigest.getInstance("SHA-256")
@@ -43,12 +49,8 @@ class VpbankNotificationListener : NotificationListenerService() {
 
     val saved = VpbankStore.save(this, transaction, fingerprint)
     if (saved != null) {
+      VpbankSyncWorker.enqueue(this)
       VpbankNotificationsModule.activeModule?.sendEvent("onTransaction", saved.toMap())
-      VpbankSyncClient.syncPendingAsync(this) {
-        VpbankStore.read(this)?.let { latest ->
-          VpbankNotificationsModule.activeModule?.sendEvent("onTransaction", latest.toMap())
-        }
-      }
     }
   }
 

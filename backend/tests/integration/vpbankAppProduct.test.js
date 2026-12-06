@@ -18,7 +18,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
 
   test.after(() => db.destroy());
 
-  test("VPBank app observations remain separate from debt and available limit", async () => {
+  test("VPBank app observations expose the latest credit limit without posting debt", async () => {
     const rollbackFixture = new Error("Rollback VPBank app observation test fixture");
     await assert.rejects(withTransaction(async (trx) => {
       const [asset] = await trx(TABLES.PERSONAL_ASSETS).insert({
@@ -72,6 +72,15 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         const duplicate = await recordVpbankCreditObservationInTrx(trx, resolved, observation);
         assert.equal(duplicate.duplicate, true);
         assert.equal(duplicate.creditObservationId, first.creditObservationId);
+        const email = await recordVpbankCreditObservationInTrx(trx, resolved, {
+          ...observation,
+          businessKey: `VPBANK_APP:REF:EMAIL${product.suffix}`,
+          bankReference: `EMAIL${product.suffix}`,
+          fromEmail: true,
+          occurredAt: new Date(observation.occurredAt.getTime() - 1000),
+        });
+        assert.equal(email.duplicate, true);
+        assert.equal(email.creditObservationId, first.creditObservationId);
         const row = await trx(TABLES.CREDIT_RECONCILIATION_RECORDS).where("id", first.creditObservationId).first();
         assert.equal(Number(row.observed_amount), observation.amount);
         assert.equal(row.evidence.observationKind, product.kind === "OVERDRAFT" ? "OVERDRAFT_INTEREST_DEBIT" : "BALANCE_NOTIFICATION");
@@ -87,7 +96,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       }
 
       const profile = (await getVpbankCreditHistory([asset], 50, trx)).profiles.get(Number(asset.id));
-      assert.equal(profile.availableLimit, null);
+      assert.equal(profile.availableLimit, 950000);
+      assert.equal(profile.availableLimitObservedAt, "2026-12-03T02:00:00.000Z");
       assert.deepEqual(profile.appBalanceObservation, { amount: 950000, observedAt: "2026-12-03T02:00:00.000Z" });
       const overdraftProfile = (await getVpbankOverdraftProfiles([overdraftAsset], trx)).get(Number(overdraftAsset.id));
       assert.deepEqual(overdraftProfile.appBalanceObservation, { amount: 950000, observedAt: "2026-12-03T02:00:00.000Z" });

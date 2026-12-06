@@ -7,6 +7,7 @@ const {
   validateAndNormalizePayload,
 } = require("@/domains/finance/services/vpbankAppNotificationService");
 const { requireVpbankMobileIngestKey } = require("@/domains/webhooks/services/sepayAuth");
+const { resolveVpbankProductMappingInTrx } = require("@/domains/finance/services/vpbankAppProductService");
 
 test("parseAccountMask parses prefix-suffix, suffix-only and exact account masks", () => {
   assert.deepEqual(parseAccountMask("03****63"), {
@@ -33,6 +34,25 @@ test("parseAccountMask parses prefix-suffix, suffix-only and exact account masks
   });
   assert.equal(parseAccountMask("••****••"), null);
   assert.equal(parseAccountMask(""), null);
+});
+
+test("VPBank identifies account and card aliases by kind, prefix and suffix", async () => {
+  const rows = [
+    { instrument_kind: "BANK_ACCOUNT", account_number: "00389002340", linked_financial_account_id: 1 },
+    { instrument_kind: "DEBIT_CARD", masked_suffix: "4786*2340", linked_financial_account_id: 1 },
+    { instrument_kind: "DEBIT_CARD", masked_suffix: "4211*2340", linked_financial_account_id: 2 },
+  ];
+  const trx = () => ({
+    where() { return this; },
+    select() { return rows; },
+  });
+  const route = (instrumentKind, mask) => resolveVpbankProductMappingInTrx(trx, {
+    instrumentKind, parsedMask: parseAccountMask(mask),
+  });
+  assert.equal((await route("BANK_ACCOUNT", "00389\u20262340")).mapping.linked_financial_account_id, 1);
+  assert.equal((await route("CARD", "4786\u20262340")).mapping.linked_financial_account_id, 1);
+  assert.equal((await route("CARD", "*2340")).status, "AMBIGUOUS");
+  assert.equal((await route("BANK_ACCOUNT", "4786\u20262340")).status, "UNMAPPED");
 });
 
 test("validateAndNormalizePayload normalizes VPBank app payload and rejects invalid inputs", () => {

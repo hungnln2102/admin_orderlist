@@ -8,6 +8,7 @@ const financeHubController = require("../controllers/financeHubController");
 const creditLedgerController = require("../credit/creditLedgerController");
 const personalDebitTransactionController = require("../controllers/personalDebitTransactionController");
 const vpbankMailboxController = require("../controllers/vpbankMailboxController");
+const vpbankInstrumentConfigController = require("../controllers/vpbankInstrumentConfigController");
 
 // Tổng quan hòa vốn, KPI, dòng tiền tháng
 router.get("/summary", financeHubController.getSummary);
@@ -46,6 +47,8 @@ router.post("/credit-accounts/overdraft/close", creditLedgerController.closeOver
 router.get("/vpbank/mailbox-config", vpbankMailboxController.getMailboxConfigHandler);
 router.post("/vpbank/mailbox-config", vpbankMailboxController.updateMailboxConfigHandler);
 router.post("/vpbank/mailbox-config/test-connection", vpbankMailboxController.testConnectionHandler);
+router.get("/vpbank/instrument-config/:targetKind/:targetId", vpbankInstrumentConfigController.get);
+router.put("/vpbank/instrument-config/:targetKind/:targetId", vpbankInstrumentConfigController.put);
 
 // Tài sản & Nợ cá nhân (Personal assets)
 router.post("/personal-assets", financeHubController.createPersonalAsset);

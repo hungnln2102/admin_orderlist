@@ -22,6 +22,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
     let accountId;
     let mappingId;
     let ambiguousMappingId;
+    let ambiguousAccountId;
     let creditDebtAssetId;
     let replayDebtAssetId;
     const debitSuffix = String(Date.now()).slice(-4);
@@ -80,8 +81,13 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(Number(debitAccountAfter.balance), 10000000,
         "VPBank email ingestion must preserve the bank account balance owned by Android notifications");
 
+      const [otherAccount] = await db(TABLES.FINANCIAL_ACCOUNTS).insert({
+        label: "VPBank competing debit account", account_type: "bank", account_scope: "PERSONAL",
+        account_number: `88884541${debitSuffix}`, bank_short_code: "VPBANK",
+      }).returning("id");
+      ambiguousAccountId = otherAccount.id;
       const [ambiguousMapping] = await db(TABLES.BANK_INSTRUMENT_MAPPINGS).insert({
-        provider: "VPBANK", instrument_kind: "DEBIT_CARD", masked_suffix: `*${debitSuffix}`, linked_financial_account_id: accountId, status: "ACTIVE",
+        provider: "VPBANK", instrument_kind: "DEBIT_CARD", masked_suffix: `*${debitSuffix}`, linked_financial_account_id: ambiguousAccountId, status: "ACTIVE",
       }).returning("id");
       ambiguousMappingId = ambiguousMapping.id || ambiguousMapping;
       const ambiguous = await ingestEmailMessage({ ...email, uid: 99907 }, { mailboxAlias: "test.vpbank@gmail.com" });
@@ -189,6 +195,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       if (replayDebtAssetId) await db(TABLES.PERSONAL_ASSETS).where("id", replayDebtAssetId).del();
       if (mappingId) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("id", mappingId).del();
       if (ambiguousMappingId) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("id", ambiguousMappingId).del();
+      if (ambiguousAccountId) await db(TABLES.FINANCIAL_ACCOUNTS).where("id", ambiguousAccountId).del();
       if (accountId) {
         await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("financial_account_id", accountId).del();
         await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", accountId).del();

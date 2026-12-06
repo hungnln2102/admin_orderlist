@@ -6,6 +6,8 @@ import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
 import {
   CatalogProductOption,
   PricingItem,
+  PricingGroup,
+  QuickAddVariantPayload,
   SupplierCostItem,
   Supplier,
   EditingSupplierCostState,
@@ -13,6 +15,7 @@ import {
   PricingFilterBar,
   PricingTable,
   PricingCreateEditModal,
+  QuickAddVariantModal,
   SupplierCostModal,
   PricingDeleteModal,
   PricingStatusTab,
@@ -31,7 +34,9 @@ export const PricingPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<PricingStatusTab>("all");
   const [counts, setCounts] = useState<PricingCounts>({ total: 0, active: 0, inactive: 0 });
 
-  // Expandable Row state for Supplier Prices
+  // Expandable Row state for Grouped Products & Supplier Prices
+  const [expandedGroupKey, setExpandedGroupKey] = useState<string | null>(null);
+  const [highlightedVariantId, setHighlightedVariantId] = useState<number | null>(null);
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
   const [supplierCosts, setSupplierCosts] = useState<Record<number, SupplierCostItem[]>>({});
   const [loadingSuppliers, setLoadingSuppliers] = useState<Record<number, boolean>>({});
@@ -42,6 +47,7 @@ export const PricingPage: React.FC = () => {
 
   // Modal States
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  const [quickAddGroup, setQuickAddGroup] = useState<PricingGroup | null>(null);
   const [editingItem, setEditingItem] = useState<PricingItem | null>(null);
   const [deletingItem, setDeletingItem] = useState<PricingItem | null>(null);
   const [addSupplierProductId, setAddSupplierProductId] = useState<number | null>(null);
@@ -83,7 +89,7 @@ export const PricingPage: React.FC = () => {
     setLoading(true);
     try {
       const res = await apiClient(
-        `/api/products/prices?page=${page}&limit=${pageSize}&search=${encodeURIComponent(search)}&status=${activeTab}`
+        `/api/products/prices?page=${page}&limit=${pageSize}&search=${encodeURIComponent(search)}&status=${activeTab}&grouped=true`
       );
       const data = await res.json();
       if (res.ok) {
@@ -163,6 +169,66 @@ export const PricingPage: React.FC = () => {
     fetchAllSuppliers();
     fetchCatalogProducts();
   }, [fetchAllSuppliers, fetchCatalogProducts]);
+
+  const toggleExpandGroup = (groupKey: string) => {
+    setExpandedGroupKey((prev) => {
+      if (prev === groupKey) {
+        setHighlightedVariantId(null);
+        return null;
+      }
+      return groupKey;
+    });
+  };
+
+  const handleSelectDurationTag = (groupKey: string, variantId: number) => {
+    setExpandedGroupKey(groupKey);
+    setHighlightedVariantId(variantId);
+    if (expandedGroupKey === groupKey && highlightedVariantId === variantId) {
+      toggleExpandRow(variantId);
+    }
+  };
+
+  const handleQuickAddSubmit = async (payload: QuickAddVariantPayload) => {
+    setSubmitting(true);
+    try {
+      const res = await apiClient("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          product_id: payload.group.productId,
+          product_name: payload.group.parentPackageName || payload.group.groupLabel,
+          category: payload.group.category,
+          variant_name: payload.variant_name,
+          display_name: payload.display_name,
+          san_pham: payload.display_name,
+          package_product: payload.variant_name,
+          base_price: payload.base_price,
+          ctv_price: payload.ctv_price,
+          retail_price: payload.retail_price,
+          student_price: payload.student_price,
+          promo_price: payload.promo_price,
+          is_active: true,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify.success(
+          `Đã thêm mốc ${payload.months} tháng (${payload.display_name}) vào ${payload.group.groupLabel}!`,
+          "Thành Công"
+        );
+        setExpandedGroupKey(payload.group.groupKey);
+        setQuickAddGroup(null);
+        fetchPricingData();
+        fetchCatalogProducts();
+      } else {
+        notify.error(data.error || "Thêm mốc mới thất bại", "Lỗi Dữ Liệu");
+      }
+    } catch (err) {
+      notify.error("Lỗi khi kết nối máy chủ", "Lỗi Hệ Thống");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const toggleExpandRow = (productId: number) => {
     if (expandedRowId === productId) {
@@ -465,6 +531,11 @@ export const PricingPage: React.FC = () => {
           loading={loading}
           expandedRowId={expandedRowId}
           toggleExpandRow={toggleExpandRow}
+          expandedGroupKey={expandedGroupKey}
+          highlightedVariantId={highlightedVariantId}
+          onToggleGroup={toggleExpandGroup}
+          onSelectDurationTag={handleSelectDurationTag}
+          onOpenQuickAddModal={(group) => setQuickAddGroup(group)}
           supplierCosts={supplierCosts}
           loadingSuppliers={loadingSuppliers}
           allSuppliers={allSuppliers}
@@ -508,6 +579,13 @@ export const PricingPage: React.FC = () => {
         existingVariants={items}
         allSuppliers={allSuppliers}
         onSubmit={editingItem ? handleEditSubmit : handleCreateSubmit}
+        submitting={submitting}
+      />
+
+      <QuickAddVariantModal
+        group={quickAddGroup}
+        onClose={() => setQuickAddGroup(null)}
+        onSubmit={handleQuickAddSubmit}
         submitting={submitting}
       />
 

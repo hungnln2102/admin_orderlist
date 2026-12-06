@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import React, { useState } from "react";
+import { matchPath, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+import { MobileRightDrawer } from "./MobileRightDrawer";
+import { isMobileWebView } from "@/routes/mobileWebView";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -14,8 +16,21 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
     return localStorage.getItem("v2_sidebar_collapsed") === "true";
   });
 
-  if (location.pathname === "/login") {
+  const mobile = isMobileWebView();
+  if (location.pathname === "/login" || (mobile && matchPath("/login", location.pathname))) {
     return <>{children}</>;
+  }
+
+  if (mobile) {
+    return (
+      <div
+        className="min-h-screen overflow-x-clip bg-[#0b0f19] text-slate-100"
+        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+      >
+        <MobileRightDrawer />
+        <main className="min-w-0 p-2.5 sm:p-4">{children}</main>
+      </div>
+    );
   }
 
   const handleToggleCollapse = () => {

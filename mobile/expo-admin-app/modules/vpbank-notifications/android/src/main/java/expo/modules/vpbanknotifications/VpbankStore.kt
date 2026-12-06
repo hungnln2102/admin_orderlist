@@ -21,7 +21,8 @@ internal data class StoredTransaction(
   val syncStatus: String,
   val syncError: String?,
   val accountLabel: String?,
-  val syncedAt: Long?
+  val syncedAt: Long?,
+  val instrumentKind: String? = null
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
     "accountKey" to accountKey,
@@ -35,12 +36,14 @@ internal data class StoredTransaction(
     "syncStatus" to syncStatus,
     "syncError" to syncError,
     "accountLabel" to accountLabel,
-    "syncedAt" to syncedAt
+    "syncedAt" to syncedAt,
+    "instrumentKind" to instrumentKind
   )
 
   fun toJson(): JSONObject = JSONObject()
     .put("accountKey", accountKey)
     .put("accountMask", accountMask ?: JSONObject.NULL)
+    .put("instrumentKind", instrumentKind ?: JSONObject.NULL)
     .put("direction", direction)
     .put("amount", amount)
     .put("balance", balance ?: JSONObject.NULL)
@@ -60,7 +63,7 @@ internal data class SyncConfig(
 
 internal object VpbankStore {
   private const val MAX_FINGERPRINTS = 64
-  private const val MAX_PENDING = 20
+  private const val MAX_MANUAL_REVIEW = 20
   private const val DEFAULT_API_BASE_URL = "https://admin.mavrykpremium.com"
   private var captureArmed = false
 
@@ -166,14 +169,26 @@ internal object VpbankStore {
   }
 
   @Synchronized
+  fun readRetryable(context: Context): List<StoredTransaction> =
+    readPending(context).filter { isRetryable(it.syncStatus) }
+
+  @Synchronized
   fun save(context: Context, transaction: ParsedTransaction, fingerprint: String): StoredTransaction? {
     val root = readJson(file(context)) ?: JSONObject()
     val previousFingerprints = root.optJSONArray("fingerprints") ?: JSONArray()
-    if ((0 until previousFingerprints.length()).any { previousFingerprints.optString(it) == fingerprint }) {
+    val pendingArr = root.optJSONArray("pending") ?: JSONArray()
+    if ((0 until previousFingerprints.length()).any { previousFingerprints.optString(it) == fingerprint } ||
+      (0 until pendingArr.length()).any { pendingArr.optJSONObject(it)?.optString("fingerprint") == fingerprint }
+    ) {
       return null
     }
 
-    val accountKey = transaction.accountMask?.trim()?.takeIf { it.isNotEmpty() } ?: "DEFAULT"
+    val accountMask = transaction.accountMask?.trim()?.takeIf { it.isNotEmpty() }
+    val accountKey = when {
+      accountMask == null -> "DEFAULT"
+      transaction.instrumentKind == "CARD" -> "CARD:$accountMask"
+      else -> accountMask
+    }
     val stored = StoredTransaction(
       accountKey = accountKey,
       accountMask = transaction.accountMask,
@@ -186,7 +201,8 @@ internal object VpbankStore {
       syncStatus = "PENDING",
       syncError = null,
       accountLabel = null,
-      syncedAt = null
+      syncedAt = null,
+      instrumentKind = transaction.instrumentKind
     )
 
     val accountsObj = root.optJSONObject("accounts") ?: JSONObject()
@@ -195,16 +211,11 @@ internal object VpbankStore {
       accountsObj.put(accountKey, stored.toJson())
     }
 
-    val pendingArr = root.optJSONArray("pending") ?: JSONArray()
     val pendingList = mutableListOf<JSONObject>()
     for (i in 0 until pendingArr.length()) {
       pendingArr.optJSONObject(i)?.let(pendingList::add)
     }
     pendingList.add(stored.toJson())
-    val trimmedPending = JSONArray()
-    for (item in pendingList.takeLast(MAX_PENDING)) {
-      trimmedPending.put(item)
-    }
 
     val fingerprints = JSONArray()
     for (index in maxOf(0, previousFingerprints.length() - MAX_FINGERPRINTS + 1) until previousFingerprints.length()) {
@@ -214,7 +225,7 @@ internal object VpbankStore {
 
     val nextRoot = JSONObject()
       .put("accounts", accountsObj)
-      .put("pending", trimmedPending)
+      .put("pending", retainPending(pendingList))
       .put("fingerprints", fingerprints)
     return if (writeJson(file(context), nextRoot)) stored else null
   }
@@ -227,10 +238,9 @@ internal object VpbankStore {
     syncError: String?,
     accountLabel: String?,
     syncedAt: Long?
-  ): StoredTransaction? {
-    val root = readJson(file(context)) ?: return null
-    val accountsObj = root.optJSONObject("accounts") ?: return null
-    var updatedCard: StoredTransaction? = null
+  ): Boolean {
+    val root = readJson(file(context)) ?: return false
+    val accountsObj = root.optJSONObject("accounts") ?: return false
 
     val keys = accountsObj.keys()
     while (keys.hasNext()) {
@@ -244,12 +254,11 @@ internal object VpbankStore {
           syncedAt = syncedAt ?: existing.syncedAt
         )
         accountsObj.put(key, next.toJson())
-        updatedCard = next
       }
     }
 
     val pendingArr = root.optJSONArray("pending") ?: JSONArray()
-    val nextPending = JSONArray()
+    val nextPending = mutableListOf<JSONObject>()
     for (i in 0 until pendingArr.length()) {
       val obj = pendingArr.optJSONObject(i) ?: continue
       val item = parseStoredTransaction(obj) ?: continue
@@ -257,7 +266,7 @@ internal object VpbankStore {
         if (syncStatus == "SYNCED") {
           continue
         }
-        nextPending.put(
+        nextPending.add(
           item.copy(
             syncStatus = syncStatus,
             syncError = syncError,
@@ -266,16 +275,23 @@ internal object VpbankStore {
           ).toJson()
         )
       } else {
-        nextPending.put(obj)
+        nextPending.add(obj)
       }
     }
 
     val nextRoot = JSONObject()
       .put("accounts", accountsObj)
-      .put("pending", nextPending)
+      .put("pending", retainPending(nextPending))
       .put("fingerprints", root.optJSONArray("fingerprints") ?: JSONArray())
-    writeJson(file(context), nextRoot)
-    return updatedCard
+    return writeJson(file(context), nextRoot)
+  }
+
+  private fun isRetryable(status: String): Boolean = status == "PENDING"
+
+  private fun retainPending(pending: List<JSONObject>): JSONArray {
+    val manualReview = pending.filterNot { isRetryable(it.optString("syncStatus", "PENDING")) }
+    val discarded = manualReview.dropLast(MAX_MANUAL_REVIEW).toSet()
+    return JSONArray(pending.filterNot { it in discarded })
   }
 
   private fun parseStoredTransaction(json: JSONObject): StoredTransaction? {
@@ -296,7 +312,8 @@ internal object VpbankStore {
       syncStatus = json.nullableString("syncStatus") ?: "PENDING",
       syncError = json.nullableString("syncError"),
       accountLabel = json.nullableString("accountLabel"),
-      syncedAt = if (json.isNull("syncedAt")) null else json.optLong("syncedAt")
+      syncedAt = if (json.isNull("syncedAt")) null else json.optLong("syncedAt"),
+      instrumentKind = json.nullableString("instrumentKind")
     )
   }
 

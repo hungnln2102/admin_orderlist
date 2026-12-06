@@ -102,6 +102,12 @@ function extractCardSuffix(text) {
   return match ? match[1] : null;
 }
 
+function extractCardMask(text) {
+  return String(text || "").match(
+    /(?:^|[\s(])(?:s\u1ed1\s+th\u1ebb|th\u1ebb|card(?:\s+number)?|visa|mastercard|jcb)(?:[ \t]+(?:t\u00edn d\u1ee5ng|ghi n\u1ee3|credit|debit))?[ \t]*[:#-]?[ \t]*((?:\d{12,19}|\d{0,8}[*xX.\u2026\u2022]+\d{4}))(?!\d)/im
+  )?.[1] || null;
+}
+
 function extractSenderAddress(sender) {
   if (!sender) return "";
   if (typeof sender === "object") return String(sender.value?.[0]?.address || sender.text || "").trim().toLowerCase();
@@ -237,6 +243,7 @@ function parseVpbankEmail(email) {
   const isStatement = /sao ke|statement/.test(normalizedSubject) || /thong bao sao ke|ky sao ke/.test(normalizedContent);
   if (isStatement) {
     const maskedSuffix = extractCardSuffix(fullContent);
+    const cardMask = extractCardMask(fullContent);
     const isCredit = /the tin dung|credit/.test(normalizedContent);
     const statementLines = htmlCells.length ? htmlCells : lines;
     const cycle = extractStatementDateRange(isCredit ? `${subject}\n${statementLines.join("\n")}` : "");
@@ -244,6 +251,7 @@ function parseVpbankEmail(email) {
       documentKind: isCredit ? "CREDIT_CARD_STATEMENT" : "DEBIT_ACCOUNT_STATEMENT",
       instrumentKind: isCredit ? "CREDIT_CARD" : "DEBIT_CARD",
       maskedSuffix,
+      cardMask,
       ...(isCredit && {
         statementClosingBalance: extractStatementAmount(statementLines, /^(?:(?:du no cuoi ky|so du cuoi ky)(?:\s*\/\s*outstanding balance)?|closing balance|outstanding balance at statement date)\b/),
         statementCycleStartDate: cycle.start,
@@ -278,8 +286,9 @@ function parseVpbankEmail(email) {
   }
   const merchant = extractMerchant(lines, isCreditCard, isPaymentToCard).replace(/\s+/g, " ").trim();
   const maskedSuffix = extractCardSuffix(fullContent);
+  const cardMask = extractCardMask(fullContent);
   const rawAvailable = extractAdjacentAmount(lines, /han muc kha dung sau thanh toan|han muc kha dung con lai|han muc sau thanh toan|han muc con lai|han muc kha dung|so du kha dung sau giao dich|so du kha dung con lai|so du kha dung|so du con lai|so du tai khoan|available limit|available balance/);
-  const observedBalance = parseVNDAmount(rawAvailable);
+  const observedBalance = parseSignedVNDAmount(rawAvailable?.replace(/\s*(?:VND|\u0111|\u20ab)\s*$/i, ""));
 
   if (/\bthanh toan lai thau chi\b/.test(normalizedContent)) {
     const collectionAmount = parseSignedVNDAmount(rawAmount?.replace(/\s*(?:VND|\u0111)\s*$/i, ""));
@@ -310,12 +319,13 @@ function parseVpbankEmail(email) {
   const occurredAt = transactionTimestamp || (email.date ? new Date(email.date).toISOString() : new Date().toISOString());
   if (isCreditCard) {
     const availableLimitObserved = parseSignedVNDAmount(rawAvailable?.replace(/\s*(?:VND|\u0111)\s*$/i, ""));
-    return { documentKind: "CREDIT_CARD_TRANSACTION", instrumentKind: "CREDIT_CARD", maskedSuffix, sourceAccountNumber, transactionKind: isPaymentToCard ? "CARD_PAYMENT" : "CARD_SPEND", amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, availableLimitObserved, observedBalanceAfter: null, confidence: amount && (maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };
+    const direction = isPaymentToCard || /^\s*\+/.test(rawAmount || "") ? "INFLOW" : "OUTFLOW";
+    return { documentKind: "CREDIT_CARD_TRANSACTION", instrumentKind: "CREDIT_CARD", maskedSuffix, cardMask, sourceAccountNumber, transactionKind: isPaymentToCard ? "CARD_PAYMENT" : "CARD_SPEND", direction, amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, availableLimitObserved, observedBalanceAfter: null, confidence: amount && (cardMask || maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };
   }
 
   const isOutflow = /-\s*[\d.,]+/.test(rawAmount || "") || /rut tien|thanh toan|chuyen tien di|chi tieu/.test(normalizedContent);
   const direction = hasDebitAmount || /trich no/.test(normalizedContent) || isOutflow ? "OUTFLOW" : "INFLOW";
-  return { documentKind: "DEBIT_CARD_TRANSACTION", instrumentKind: maskedSuffix || sourceAccountNumber ? "DEBIT_CARD" : "UNKNOWN", maskedSuffix, sourceAccountNumber, transactionKind: direction, direction, amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, observedBalanceAfter: observedBalance, availableLimitObserved: null, confidence: amount && (maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };
+  return { documentKind: "DEBIT_CARD_TRANSACTION", instrumentKind: cardMask || maskedSuffix || sourceAccountNumber ? "DEBIT_CARD" : "UNKNOWN", maskedSuffix, cardMask, sourceAccountNumber, transactionKind: direction, direction, amount, occurredAt, merchantNormalized: merchant, referenceCode: referenceCode || null, observedBalanceAfter: observedBalance, availableLimitObserved: null, confidence: amount && (cardMask || maskedSuffix || sourceAccountNumber) ? "HIGH" : "MEDIUM", senderValid, isFinancial: Boolean(amount && amount > 0) };
 }
 
 module.exports = { TRUSTED_SENDER_ADDRESSES, extractCardSuffix, extractSenderAddress, isSenderValid, normalizeHtmlToLines, parseDateTimeVN, parseVNDAmount, parseVpbankEmail };

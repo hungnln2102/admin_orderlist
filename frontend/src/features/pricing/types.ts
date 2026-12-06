@@ -22,6 +22,14 @@ export interface PricingItem {
   san_pham: string;
   package_product: string;
   parent_package_name?: string;
+  group_key?: string;
+  group_label?: string;
+  group_prefix?: string;
+  duration_label?: string;
+  duration_tag?: string;
+  duration_months?: number | null;
+  duration_suffix?: string;
+  suffix_location?: "display" | "variant" | null;
   category?: string;
   description?: string;
   editorial_status?: string | null;
@@ -40,6 +48,37 @@ export interface PricingItem {
   count?: number;
   is_active: boolean;
   updated_at: string;
+}
+
+export interface PricingGroup {
+  groupKey: string;
+  groupLabel: string;
+  groupPrefix: string;
+  productId: number | null;
+  parentPackageName: string;
+  category: string;
+  variants: PricingItem[];
+  totalOrders: number;
+  activeCount: number;
+  minCtvPrice: number;
+  minRetailPrice: number;
+  minMarginPct: number;
+  maxMarginPct: number;
+  minProfitAmount: number;
+  maxProfitAmount: number;
+  existingMonths: number[];
+}
+
+export interface QuickAddVariantPayload {
+  group: PricingGroup;
+  months: number;
+  base_price: number;
+  ctv_price: number;
+  retail_price: number;
+  student_price: number;
+  promo_price: number;
+  variant_name: string;
+  display_name: string;
 }
 
 export interface SupplierCostItem {

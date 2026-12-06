@@ -16,7 +16,6 @@ function vietnamDate(instant) {
 function isVpbankCreditAsset(asset) {
   return asset[ASSETS.TYPE] === "DEBT_PAYABLE"
     && asset[ASSETS.DEBT_KIND] === "CREDIT_CARD"
-    && asset[ASSETS.CARD_LAST_DIGITS] === CARD_SUFFIX
     && /^vpbank$/i.test(String(asset[ASSETS.BANK_NAME] || "").trim())
     && Number(asset[ASSETS.DEBT_INITIAL_LIMIT]) > 0;
 }
@@ -27,16 +26,17 @@ function providerReceipts(connection) {
     .whereRaw("?? ->> 'financeProvider' = ?", [RECEIPTS.METADATA, PROVIDER]);
 }
 
-async function recordVpbankCreditEmail(trx, { parsed, subject, receiptId, receivedAt, existingReceipt }) {
+async function recordVpbankCreditEmail(trx, { parsed, subject, receiptId, receivedAt, existingReceipt, linkedPersonalAssetId }) {
   const isStatement = parsed.documentKind === "CREDIT_CARD_STATEMENT";
   const isMovement = parsed.documentKind === "CREDIT_CARD_TRANSACTION";
   const matchesStatementProduct = isStatement
     && /\bVISA Super Shopee Platinum Credit\b/i.test(subject);
-  if (!(isStatement || isMovement) || !parsed.senderValid
-    || (parsed.maskedSuffix ? parsed.maskedSuffix !== CARD_SUFFIX : !matchesStatementProduct)) return null;
+  if (!(isStatement || isMovement) || !parsed.senderValid) return null;
+  if (!linkedPersonalAssetId && (parsed.maskedSuffix ? parsed.maskedSuffix !== CARD_SUFFIX : !matchesStatementProduct)) return null;
 
   const candidates = await trx(TABLES.PERSONAL_ASSETS)
-    .where(ASSETS.CARD_LAST_DIGITS, CARD_SUFFIX).where(ASSETS.TYPE, "DEBT_PAYABLE")
+    .where(linkedPersonalAssetId ? ASSETS.ID : ASSETS.CARD_LAST_DIGITS, linkedPersonalAssetId || CARD_SUFFIX)
+    .where(ASSETS.TYPE, "DEBT_PAYABLE")
     .whereILike(ASSETS.BANK_NAME, "VPBank").forUpdate();
   if (candidates.length > 1) return { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" };
   const [asset] = candidates;
@@ -128,8 +128,12 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
           : date;
         return { date: effectiveDate, amount: Number(payment[DEBT_LOGS.AMOUNT]) };
       });
-    const latest = movements[0]?.[RECEIPTS.METADATA];
+    const latestEmailMovement = movements[0]?.[RECEIPTS.METADATA];
     const latestAppObservation = appObservationByAsset.get(id);
+    const appObservedAt = Date.parse(latestAppObservation?.occurredAt);
+    const useAppLimit = Number.isFinite(latestAppObservation?.observedBalanceAfter)
+      && Number.isFinite(appObservedAt)
+      && (!latestEmailMovement || appObservedAt > Date.parse(latestEmailMovement.effectiveAt));
     const history = statements.map((row, index) => {
       const snapshot = row[RECEIPTS.METADATA];
       const prior = statements[index + 1]?.[RECEIPTS.METADATA];
@@ -180,8 +184,8 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
       };
     });
     profiles.set(id, {
-      availableLimit: latest?.availableLimit ?? null,
-      availableLimitObservedAt: latest?.effectiveAt ?? null,
+      availableLimit: useAppLimit ? latestAppObservation.observedBalanceAfter : latestEmailMovement?.availableLimit ?? null,
+      availableLimitObservedAt: useAppLimit ? latestAppObservation.occurredAt : latestEmailMovement?.effectiveAt ?? null,
       appBalanceObservation: latestAppObservation ? {
         amount: latestAppObservation.observedBalanceAfter,
         observedAt: latestAppObservation.occurredAt,
@@ -197,7 +201,7 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
       amount: snapshot.limitDifference ?? 0,
       paymentDate: snapshot.cycleCloseDate,
       createdAt: snapshot.effectiveAt,
-      cardLastDigits: CARD_SUFFIX,
+      cardLastDigits: asset[ASSETS.CARD_LAST_DIGITS],
       bankName: asset[ASSETS.BANK_NAME],
       statement: snapshot,
       note: "",
@@ -214,7 +218,7 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
           amount: Number(row[RECEIPTS.AMOUNT]),
           paymentDate: vietnamDate(data.effectiveAt),
           createdAt: data.effectiveAt,
-          cardLastDigits: CARD_SUFFIX,
+          cardLastDigits: asset[ASSETS.CARD_LAST_DIGITS],
           bankName: asset[ASSETS.BANK_NAME],
           referenceCode: data.referenceCode,
           merchantName: data.merchantName,

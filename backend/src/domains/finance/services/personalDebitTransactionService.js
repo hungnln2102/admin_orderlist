@@ -180,7 +180,7 @@ async function getTransactionById(id, connection = db) {
   return mapTransaction(row);
 }
 
-async function recordPersonalDebitTransactionInTrx(trx, payload) {
+async function recordPersonalDebitTransactionInTrx(trx, payload, { vpbankEmailFallback = false } = {}) {
   const financialAccountId = asId(payload.financialAccountId, "financialAccountId");
   const amount = toNumber(payload.amount);
   if (amount <= 0) throw new Error("Số tiền phải lớn hơn 0");
@@ -208,7 +208,7 @@ async function recordPersonalDebitTransactionInTrx(trx, payload) {
     .first();
   if (existing) return { transaction: await getTransactionById(existing.id, trx), alreadyProcessed: true };
 
-  if (payload.source !== VPBANK_APP_SOURCE && await usesVpbankNotificationBalance(trx, account)) {
+  if (payload.source !== VPBANK_APP_SOURCE && !vpbankEmailFallback && await usesVpbankNotificationBalance(trx, account)) {
     if (payload.source === "VPBANK_EMAIL_SYNC") return { transaction: null, alreadyProcessed: false };
     throw new Error("Số dư tài khoản VPBank được cập nhật từ thông báo ngân hàng.");
   }
@@ -290,7 +290,7 @@ async function recordPersonalDebitTransactionInTrx(trx, payload) {
 }
 
 async function createPersonalDebitTransaction(payload) {
-  return withTransaction((trx) => recordPersonalDebitTransactionInTrx(trx, payload));
+  return withTransaction((trx) => recordPersonalDebitTransactionInTrx(trx, { ...payload, source: "MANUAL" }));
 }
 
 async function updateTransactionCategory(transactionId, categoryId) {

@@ -90,19 +90,14 @@ function registerDailySummaryListeners() {
         dashboard_orders_count: 1,
       });
 
-      // Sau khi DB đã cập nhật xong -> Bắn thông báo Telegram Biến Động Tháng
-      const isWebhook = data.action === "WEBHOOK_PAYMENT_MATCH";
-      const context = isWebhook
-        ? (isRenewal ? `webhook.orderRenewed:${data.id_order}` : `webhook.orderPaid:${data.id_order}`)
-        : (isRenewal ? `renewal.orderRenewed:${data.id_order}` : `order.completed:${data.id_order}`);
-      const bankDelta = isWebhook ? (data.revenueAmount == null ? amount : Number(data.amount)) : 0;
+      if (data.action === "WEBHOOK_PAYMENT_MATCH") return;
+      const context = isRenewal ? `renewal.orderRenewed:${data.id_order}` : `order.completed:${data.id_order}`;
 
       await financeNotifier.notifyFinanceMonthlyDelta({
         monthKey: getVietnamMonthString(dateStr),
         revenueDelta: amount,
         importDelta: cost, // 0 nếu là Mavryk -> Nhập hàng không tăng!
         profitDelta: amount - cost, // = amount nếu là Mavryk -> Cộng thẳng toàn bộ doanh thu vào lợi nhuận!
-        bankBalanceDelta: bankDelta,
         context,
       });
     } catch (err) {
@@ -115,7 +110,6 @@ function registerDailySummaryListeners() {
     try {
       const totalAmount = Number(data.transferAmount || data.totalRevenue || data.total_amount || data.totalAmount || 0);
       const totalCost = Number(data.totalCost || 0);
-      const profit = totalAmount - totalCost;
       const dateStr = getVietnamDateString(data.transactionDate || data.updated_at || new Date());
       const orderCount = Array.isArray(data.orders) ? data.orders.length : Number(data.ordersCount || 1);
 
@@ -125,21 +119,6 @@ function registerDailySummaryListeners() {
         earned_revenue: totalAmount,
         total_shop_cost: totalCost,
         dashboard_orders_count: orderCount,
-      });
-
-      const subOrderCodes = Array.isArray(data.orders)
-        ? data.orders.map((o) => o.id_order || o.orderCode).filter(Boolean).join(", ")
-        : (data.orderCodes || "");
-
-      // Bắn DUY NHẤT 1 thông báo Telegram Biến Động Tháng cho toàn bộ đợt gộp
-      // Số dư bank shop tăng đúng bằng số tiền Webhook SePay (transferAmount)
-      await financeNotifier.notifyFinanceMonthlyDelta({
-        monthKey: getVietnamMonthString(dateStr),
-        revenueDelta: totalAmount,
-        importDelta: totalCost,
-        profitDelta: profit,
-        bankBalanceDelta: totalAmount,
-        context: `webhook.batchPayment:${data.batchCode}${subOrderCodes ? ` (${subOrderCodes})` : ""}`,
       });
     } catch (err) {
       console.error("[DailySummary] Lỗi xử lý BATCH_PAYMENT_COMPLETED:", err.message);
@@ -156,6 +135,7 @@ function registerDailySummaryListeners() {
   // Thanh toán công nợ NCC chỉ làm giảm số dư ngân hàng; giá vốn đã ghi nhận khi đơn được thanh toán.
   eventBus.on(EVENTS.SUPPLIER_DEBT_PAID, async (data) => {
     try {
+      if (data.hasBankTransferNotification) return;
       const amount = Number(data.amount || 0);
       const date = getVietnamDateString();
       console.log(`📊 [DailySummary] Nhận SUPPLIER_DEBT_PAID: -${amount} ₫ số dư ngân hàng, không ghi thêm chi phí nhập hàng (Ngày: ${date})`);

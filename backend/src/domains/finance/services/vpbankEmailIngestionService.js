@@ -8,8 +8,12 @@
 const crypto = require("crypto");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { parseVpbankEmail } = require("./vpbankEmailParser");
+const { resolveVpbankProductMappingInTrx } = require("./vpbankAppProductService");
 const { recordPrincipalInTrx, recordPaymentInTrx } = require("../credit/creditLedgerService");
 const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
+const { applyVpbankBankMovementInTrx, validateAndNormalizePayload } = require("./vpbankAppNotificationService");
+const { usesVpbankNotificationBalance } = require("./vpbankBalanceSource");
+const { recordVpbankCreditObservationInTrx } = require("./vpbankAppProductService");
 const { borrowPersonalAssetInTrx } = require("./financeHubService");
 const { recordVpbankCreditEmail } = require("./vpbankCreditProvider");
 const { KIND: OVERDRAFT_COLLECTION, recordVpbankOverdraftEmail } = require("./vpbankOverdraftProvider");
@@ -57,8 +61,33 @@ function normalizeAccountNumber(value) {
   return digits || null;
 }
 
-async function resolveInstrumentMappingInTrx(trx, { instrumentKind, maskedSuffix, sourceAccountNumber }) {
+async function resolveInstrumentMappingInTrx(trx, { instrumentKind, maskedSuffix, sourceAccountNumber, cardMask }) {
   const accountNumber = normalizeAccountNumber(sourceAccountNumber);
+  const card = cardMask?.replace(/[*xX.\u2026\u2022]+/g, "*");
+  const fragments = card?.match(/^(\d*)\*(\d+)$/);
+  const parsedCard = fragments
+    ? (fragments[1] ? { kind: "PREFIX_SUFFIX", prefix: fragments[1], suffix: fragments[2] }
+      : { kind: "SUFFIX", suffix: fragments[2] })
+    : card ? { kind: "EXACT", digits: card } : maskedSuffix ? { kind: "SUFFIX", suffix: maskedSuffix } : null;
+  const isCard = instrumentKind === "DEBIT_CARD" || instrumentKind === "CREDIT_CARD";
+  const cardResult = isCard && parsedCard && (cardMask || !accountNumber || instrumentKind === "CREDIT_CARD")
+    ? await resolveVpbankProductMappingInTrx(trx, { instrumentKind, parsedMask: parsedCard }) : null;
+  // The account debited for a credit card payment is a counterparty, not the credit profile.
+  const accountResult = accountNumber && (instrumentKind !== "CREDIT_CARD" || !parsedCard)
+    ? await resolveVpbankProductMappingInTrx(trx, {
+      instrumentKind: "BANK_ACCOUNT", parsedMask: { kind: "EXACT", digits: accountNumber },
+    }) : null;
+  const results = [cardResult, accountResult].filter(Boolean);
+  if (results.some(({ status }) => status === "AMBIGUOUS" || status === "INVALID_TARGET")) return { ambiguous: true };
+  const matched = results.filter(({ status }) => status === "RESOLVED");
+  if (matched.length) {
+    const [first] = matched;
+    if ((matched.length !== results.length && cardMask && accountNumber)
+      || matched.some(({ mapping }) => [C_MAP.LINKED_CREDIT_ACCOUNT_ID, C_MAP.LINKED_FINANCIAL_ACCOUNT_ID]
+        .some((field) => String(mapping[field]) !== String(first.mapping[field])))) return { ambiguous: true };
+    return first;
+  }
+  if (cardMask && accountResult && cardResult) return { ambiguous: true };
   const baseQuery = trx(TABLES.BANK_INSTRUMENT_MAPPINGS).where({
     [C_MAP.PROVIDER]: "VPBANK",
     [C_MAP.STATUS]: "ACTIVE",
@@ -237,23 +266,53 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     return { status, receiptId, alreadyProcessed: result.duplicate, failureCode: result.failureCode, ledgerId: result.ledgerId };
   }
 
-  const vpbankCredit = await recordVpbankCreditEmail(trx, {
+  const configured = await resolveInstrumentMappingInTrx(trx, parsed);
+  const vpbankCredit = parsed.instrumentKind === "CREDIT_CARD" && configured.ambiguous
+    ? { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" }
+    : await recordVpbankCreditEmail(trx, {
     parsed, subject, receiptId, existingReceipt,
+    linkedPersonalAssetId: configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID],
     receivedAt: emailData.receivedAt || existingReceipt?.[C_REC.RECEIVED_AT] || emailData.date || Date.now(),
   });
   if (vpbankCredit) {
-    const status = vpbankCredit.failureCode ? "MANUAL_REVIEW" : "APPLIED";
+    let failureCode = vpbankCredit.failureCode || null;
+    let creditObservationId = null;
+    const creditMask = parsed.cardMask || (parsed.maskedSuffix ? `*${parsed.maskedSuffix}` : null);
+    if (!failureCode && configured.creditAccount && creditMask
+      && parsed.documentKind === "CREDIT_CARD_TRANSACTION" && Number.isSafeInteger(parsed.availableLimitObserved)) {
+      const normalized = validateAndNormalizePayload({
+        accountMask: creditMask,
+        instrumentKind: "CARD",
+        direction: parsed.direction,
+        amount: parsed.amount,
+        balance: parsed.availableLimitObserved,
+        occurredAt: parsed.occurredAt,
+        bankReference: parsed.referenceCode,
+        content: parsed.merchantNormalized,
+      });
+      const observation = await recordVpbankCreditObservationInTrx(trx, {
+        target: "CREDIT_CARD",
+        creditAccount: configured.creditAccount,
+      }, { ...normalized, fromEmail: true, emailReceiptId: receiptId });
+      creditObservationId = observation.creditObservationId ?? null;
+      if (!observation.applied) failureCode = observation.reason;
+    }
+    const status = failureCode ? "MANUAL_REVIEW" : "APPLIED";
     await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
       [C_REC.STATUS]: status,
       [C_REC.DOCUMENT_KIND]: parsed.documentKind,
       [C_REC.INSTRUMENT_KIND]: parsed.instrumentKind,
-      [C_REC.INSTRUMENT_MASK]: "*2340",
+      [C_REC.INSTRUMENT_MASK]: parsed.maskedSuffix ? `*${parsed.maskedSuffix}` : null,
+      [C_REC.INSTRUMENT_MAPPING_ID]: configured.mapping?.[C_MAP.ID] ?? null,
       [C_REC.BUSINESS_KEY]: vpbankCredit.businessKey || null,
       [C_REC.TRANSACTION_KIND]: parsed.transactionKind || "VPBANK_CREDIT_STATEMENT",
       [C_REC.AMOUNT]: vpbankCredit.amount ?? existingReceipt?.[C_REC.AMOUNT] ?? null,
-      [C_REC.FAILURE_CODE]: vpbankCredit.failureCode || null,
+      [C_REC.FAILURE_CODE]: failureCode,
       [C_REC.FAILURE_MESSAGE]: null,
-      [C_REC.METADATA]: vpbankCredit.metadata || existingReceipt?.[C_REC.METADATA] || {},
+      [C_REC.METADATA]: {
+        ...(vpbankCredit.metadata || existingReceipt?.[C_REC.METADATA] || {}),
+        ...(creditObservationId ? { creditObservationId } : {}),
+      },
       [C_REC.TERMINAL_AT]: trx.fn.now(),
       [C_REC.UPDATED_AT]: trx.fn.now(),
     });
@@ -263,7 +322,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
         [C_CHK.UPDATED_AT]: trx.fn.now(),
       });
     }
-    return { status, receiptId, alreadyProcessed: vpbankCredit.duplicate, failureCode: vpbankCredit.failureCode };
+    return { status, receiptId, alreadyProcessed: vpbankCredit.duplicate, failureCode };
   }
   if (options.reprocessVpbankCredit) throw new Error("Email does not match the configured VPBank credit card");
 
@@ -296,11 +355,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     && !["CREDIT_CARD", "OVERDRAFT"].includes(resolvedDebtAsset[C_ASSET.DEBT_KIND])
     ? resolvedDebtAsset
     : null;
-  const { mapping: configuredMapping, ambiguous: ambiguousMapping } = await resolveInstrumentMappingInTrx(trx, {
-    instrumentKind: parsed.instrumentKind,
-    maskedSuffix: parsed.maskedSuffix,
-    sourceAccountNumber: parsed.sourceAccountNumber,
-  });
+  const { mapping: configuredMapping, ambiguous: ambiguousMapping } = configured;
   let mapping = configuredMapping;
   let failureCode = ambiguousDebtAsset || ambiguousMapping ? "AMBIGUOUS_BANK_INSTRUMENT" : null;
   if (resolvedDebtAsset && !personalDebtAsset) {
@@ -377,6 +432,8 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
   let ledgerId = null;
   let personalDebitLogId = null;
   let personalDebtPaymentLogId = null;
+  let bankMovementReceiptId = null;
+  let overdraftObservationId = null;
 
   // 8. Hạch toán theo Loại Dụng Cụ (Credit Card vs Debit Card)
   if (existingDebtLog) {
@@ -407,40 +464,110 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       .where(COLS.CREDIT_ACCOUNTS.ID, creditAccountId)
       .first();
     if (!creditAccount) throw new Error("Mapped credit account không tồn tại");
-    const isPayment = parsed.transactionKind === "CARD_PAYMENT" || parsed.direction === "INFLOW";
-    const res = isPayment
-      ? await recordPaymentInTrx(trx, creditAccountId, {
-        amount: parsed.amount,
-        effectiveAt: parsed.occurredAt,
-        sourceReference: parsed.referenceCode || `VPB_EMAIL_${emailUid}`,
-        idempotencyKey: businessKey,
-        note: `VPBank Email: ${parsed.merchantNormalized}`,
-      })
-      : await recordPrincipalInTrx(trx, creditAccountId, {
-        amount: parsed.amount,
-        eventType: creditAccount.product_kind === "OVERDRAFT" ? "OVERDRAFT_DRAW" : "CARD_SPEND",
-        effectiveAt: parsed.occurredAt,
-        sourceReference: parsed.referenceCode || `VPB_EMAIL_${emailUid}`,
-        idempotencyKey: businessKey,
-        metadata: { merchant: parsed.merchantNormalized, emailUid, receiptId, sourceAccountNumber: parsed.sourceAccountNumber || null },
-      });
-    ledgerId = res.ledger?.id || res.ledgerId || null;
+    if (creditAccount[COLS.CREDIT_ACCOUNTS.PRODUCT_KIND] === "OVERDRAFT") {
+      const hasEvidence = Number.isSafeInteger(parsed.observedBalanceAfter) && parsed.occurredAt
+        && (parsed.direction === "INFLOW" || parsed.direction === "OUTFLOW");
+      let result;
+      if (hasEvidence) {
+        const normalized = validateAndNormalizePayload({
+          accountMask: parsed.sourceAccountNumber || `*${parsed.maskedSuffix}`,
+          direction: parsed.direction,
+          amount: parsed.amount,
+          balance: parsed.observedBalanceAfter,
+          occurredAt: parsed.occurredAt,
+          bankReference: parsed.referenceCode,
+          content: parsed.merchantNormalized,
+        });
+        result = await recordVpbankCreditObservationInTrx(trx, { target: "OVERDRAFT", creditAccount },
+          { ...normalized, fromEmail: true, emailReceiptId: receiptId });
+      }
+      if (!result?.applied) {
+        const failureCode = result?.reason || "VPBANK_OVERDRAFT_EVIDENCE_INCOMPLETE";
+        await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
+          [C_REC.STATUS]: "MANUAL_REVIEW",
+          [C_REC.INSTRUMENT_MAPPING_ID]: mapping[C_MAP.ID],
+          [C_REC.FAILURE_CODE]: failureCode,
+          [C_REC.TERMINAL_AT]: trx.fn.now(),
+          [C_REC.UPDATED_AT]: trx.fn.now(),
+        });
+        if (emailUid > Number(checkpoint[C_CHK.LAST_TERMINAL_UID])) {
+          await trx(TABLES.EMAIL_SYNC_CHECKPOINTS).where(C_CHK.ID, checkpoint[C_CHK.ID]).update({
+            [C_CHK.LAST_TERMINAL_UID]: emailUid,
+            [C_CHK.UPDATED_AT]: trx.fn.now(),
+          });
+        }
+        return { status: "MANUAL_REVIEW", failureCode, receiptId };
+      }
+      overdraftObservationId = result.creditObservationId;
+    } else {
+      const isPayment = parsed.transactionKind === "CARD_PAYMENT";
+      const res = isPayment
+        ? await recordPaymentInTrx(trx, creditAccountId, {
+          amount: parsed.amount,
+          effectiveAt: parsed.occurredAt,
+          sourceReference: parsed.referenceCode || `VPB_EMAIL_${emailUid}`,
+          idempotencyKey: businessKey,
+          note: `VPBank Email: ${parsed.merchantNormalized}`,
+        })
+        : await recordPrincipalInTrx(trx, creditAccountId, {
+          amount: parsed.amount,
+          eventType: "CARD_SPEND",
+          effectiveAt: parsed.occurredAt,
+          sourceReference: parsed.referenceCode || `VPB_EMAIL_${emailUid}`,
+          idempotencyKey: businessKey,
+          metadata: { merchant: parsed.merchantNormalized, emailUid, receiptId, sourceAccountNumber: parsed.sourceAccountNumber || null },
+        });
+      ledgerId = res.ledger?.id || res.ledgerId || null;
+    }
 
   } else if (mapping?.linked_financial_account_id) {
     const financialAccountId = Number(mapping.linked_financial_account_id);
-    const res = await recordPersonalDebitTransactionInTrx(trx, {
-      financialAccountId,
-      direction: parsed.direction,
-      amount: parsed.amount,
-      merchantNormalized: parsed.merchantNormalized,
-      occurredAt: parsed.occurredAt,
-      observedBalanceAfter: parsed.observedBalanceAfter,
-      businessKey,
-      source: "VPBANK_EMAIL_SYNC",
-      instrumentMask: parsed.sourceAccountNumber ? `VPBank ${parsed.sourceAccountNumber}` : `VPBank *${parsed.maskedSuffix}`,
-      note: parsed.referenceCode ? `Ref: ${parsed.referenceCode}` : null,
-    });
-    personalDebitLogId = res.transaction?.id ?? null;
+    const account = await trx(TABLES.FINANCIAL_ACCOUNTS).where(C_FA.ID, financialAccountId).first();
+    if (account && await usesVpbankNotificationBalance(trx, account)
+      && Number.isSafeInteger(parsed.observedBalanceAfter)) {
+      const normalized = validateAndNormalizePayload({
+        accountMask: parsed.sourceAccountNumber || `*${parsed.maskedSuffix}`,
+        direction: parsed.direction,
+        amount: parsed.amount,
+        balance: parsed.observedBalanceAfter,
+        occurredAt: parsed.occurredAt,
+        bankReference: parsed.referenceCode,
+        content: parsed.merchantNormalized,
+      });
+      const result = await applyVpbankBankMovementInTrx(trx, financialAccountId, { ...normalized, fromEmail: true });
+      if (!result.applied) {
+        await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
+          [C_REC.STATUS]: "MANUAL_REVIEW",
+          [C_REC.INSTRUMENT_MAPPING_ID]: mapping[C_MAP.ID],
+          [C_REC.FAILURE_CODE]: result.reason,
+          [C_REC.TERMINAL_AT]: trx.fn.now(),
+          [C_REC.UPDATED_AT]: trx.fn.now(),
+        });
+        if (emailUid > Number(checkpoint[C_CHK.LAST_TERMINAL_UID])) {
+          await trx(TABLES.EMAIL_SYNC_CHECKPOINTS).where(C_CHK.ID, checkpoint[C_CHK.ID]).update({
+            [C_CHK.LAST_TERMINAL_UID]: emailUid,
+            [C_CHK.UPDATED_AT]: trx.fn.now(),
+          });
+        }
+        return { status: "MANUAL_REVIEW", failureCode: result.reason, receiptId };
+      }
+      personalDebitLogId = result.transactionId ?? null;
+      bankMovementReceiptId = result.receiptId ?? null;
+    } else {
+      const res = await recordPersonalDebitTransactionInTrx(trx, {
+        financialAccountId,
+        direction: parsed.direction,
+        amount: parsed.amount,
+        merchantNormalized: parsed.merchantNormalized,
+        occurredAt: parsed.occurredAt,
+        observedBalanceAfter: parsed.observedBalanceAfter,
+        businessKey,
+        source: "VPBANK_EMAIL_SYNC",
+        instrumentMask: parsed.sourceAccountNumber ? `VPBank ${parsed.sourceAccountNumber}` : `VPBank *${parsed.maskedSuffix}`,
+        note: parsed.referenceCode ? `Ref: ${parsed.referenceCode}` : null,
+      });
+      personalDebitLogId = res.transaction?.id ?? null;
+    }
   } else {
     throw new Error("Mapped bank instrument has no valid target");
   }
@@ -458,8 +585,10 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       [C_REC.FAILURE_CODE]: null,
       [C_REC.FAILURE_MESSAGE]: null,
       [C_REC.METADATA]: {
-        availableLimitObserved: parsed.availableLimitObserved || null,
-        observedBalanceAfter: parsed.observedBalanceAfter || null,
+        availableLimitObserved: parsed.availableLimitObserved ?? null,
+        observedBalanceAfter: parsed.observedBalanceAfter ?? null,
+        ...(bankMovementReceiptId ? { bankMovementReceiptId } : {}),
+        ...(overdraftObservationId ? { overdraftObservationId } : {}),
       },
       [C_REC.TERMINAL_AT]: trx.fn.now(),
       [C_REC.UPDATED_AT]: trx.fn.now(),

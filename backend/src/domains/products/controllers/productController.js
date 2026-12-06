@@ -3,9 +3,19 @@ const { getClientErrorMessage } = require("@/utils/clientError");
 
 const getProductPrices = async (req, res) => {
   try {
-    const { page, limit, search, activeOnly, status, editorialStatus, category } = req.query;
+    const { page, limit, search, activeOnly, status, editorialStatus, category, grouped } = req.query;
     const isActiveOnly = activeOnly === "true" || activeOnly === "1";
-    const result = await productService.getProductPrices({ page, limit, search, activeOnly: isActiveOnly, status, editorialStatus, category });
+    const isGrouped = grouped === "true" || grouped === "1";
+    const result = await productService.getProductPrices({
+      page,
+      limit,
+      search,
+      activeOnly: isActiveOnly,
+      status,
+      editorialStatus,
+      category,
+      grouped: isGrouped,
+    });
     res.json(result);
   } catch (error) {
     console.error("Lỗi getProductPrices:", error);

@@ -1,7 +1,8 @@
 import React, { Suspense } from "react";
-import { Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/shared/context/AuthContext";
 import { routeLoaders } from "./routeLoaders";
+import { getDefaultAdminRoute, isMobileAdminRoute, isMobileWebView } from "./mobileWebView";
 
 // Code-splitting bằng React.lazy giúp tối ưu tải trang và giảm bundle size ban đầu
 const DashboardPage = React.lazy(routeLoaders["/dashboard"]);
@@ -36,6 +37,7 @@ const PageLoadingSpinner = () => (
 
 const ProtectedRoute: React.FC = () => {
   const { isAuthenticated, loading } = useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return (
@@ -52,6 +54,10 @@ const ProtectedRoute: React.FC = () => {
     return <Navigate to="/login" replace />;
   }
 
+  if (isMobileWebView() && !isMobileAdminRoute(pathname)) {
+    return <Navigate to={getDefaultAdminRoute()} replace />;
+  }
+
   return <Outlet />;
 };
 
@@ -63,7 +69,7 @@ const PublicOnlyRoute: React.FC = () => {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={getDefaultAdminRoute()} replace />;
   }
 
   return <Outlet />;
@@ -78,7 +84,7 @@ export const AppRoutes: React.FC = () => {
         </Route>
 
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Navigate to={getDefaultAdminRoute()} replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
 
           {/* 1. Tổng quan & Báo cáo */}
@@ -112,9 +118,10 @@ export const AppRoutes: React.FC = () => {
           <Route path="/payment-accounts" element={<Navigate to="/shop-bank-accounts" replace />} />
           <Route path="/usdt-wallets" element={<Navigate to="/shop-bank-accounts" replace />} />
           <Route path="/external-api-config" element={<ExternalApiConfigPage />} />
+          {isMobileWebView() && <Route path="*" element={<Navigate to={getDefaultAdminRoute()} replace />} />}
         </Route>
 
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to={getDefaultAdminRoute()} replace />} />
       </Routes>
     </Suspense>
   );

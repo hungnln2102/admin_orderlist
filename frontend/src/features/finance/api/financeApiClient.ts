@@ -1,4 +1,5 @@
 import { apiClient } from "@/shared/api/apiClient";
+import type { VpbankInstrumentConfig, VpbankInstrumentTargetKind } from "../types";
 
 async function ensureSuccess(response: Response, fallbackMessage: string): Promise<Response> {
   if (response.ok) return response;
@@ -45,4 +46,19 @@ export async function updatePersonalAsset(path: string, body: unknown): Promise<
 }
 export async function deletePersonalAsset(path: string): Promise<Response> {
   return ensureSuccess(await apiClient(path, { method: "DELETE" }), "Xóa tài sản thất bại");
+}
+
+export async function fetchVpbankInstrumentConfig(targetKind: VpbankInstrumentTargetKind, targetId: number): Promise<VpbankInstrumentConfig> {
+  const response = await ensureSuccess(
+    await apiClient(`/api/finance/vpbank/instrument-config/${targetKind}/${targetId}`),
+    "Không thể tải cấu hình VPBank",
+  );
+  return response.json();
+}
+
+export async function saveVpbankInstrumentConfig(targetKind: VpbankInstrumentTargetKind, targetId: number, body: VpbankInstrumentConfig): Promise<void> {
+  await ensureSuccess(
+    await apiClient(`/api/finance/vpbank/instrument-config/${targetKind}/${targetId}`, { method: "PUT", body }),
+    "Không thể lưu cấu hình VPBank",
+  );
 }

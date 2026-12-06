@@ -103,6 +103,7 @@ type TabType = "orders" | "other" | "unlisted";
 
 export const ReceiptsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>("orders");
+  const [showMobileStats, setShowMobileStats] = useState(false);
   const [receipts, setReceipts] = useState<InvoiceReceipt[]>([]);
   const [tabCounts, setTabCounts] = useState<TabCounts>({
     orders: 0,
@@ -208,22 +209,22 @@ export const ReceiptsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 sm:space-y-6">
       {/* 1. Header Title & Top Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/60 p-6 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-slate-900/60 p-3.5 sm:p-6 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
         <div>
-          <div className="flex items-center gap-2 text-cyan-400 text-xs font-bold uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-cyan-400 text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-1">
             <span>Bán Hàng & Đơn Hàng</span>
             <span>•</span>
             <span className="bg-cyan-500/10 text-cyan-300 px-2 py-0.5 rounded-md border border-cyan-500/20">
               Đang Hoạt Động
             </span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2.5">
-            <Receipt className="w-7 h-7 text-cyan-400" />
-            Biên Lai Thanh Toán & Đối Soát
+          <h1 className="text-lg sm:text-2xl font-bold text-slate-100 flex items-center gap-2">
+            <Receipt className="w-5 h-5 sm:w-7 sm:h-7 text-cyan-400 shrink-0" />
+            <span>Biên Lai Thanh Toán & Đối Soát</span>
           </h1>
-          <p className="text-slate-400 text-xs mt-1">
+          <p className="hidden sm:block text-slate-400 text-xs mt-1">
             Toàn bộ biên lai ngân hàng, phân loại tự động và đối soát tài chính
           </p>
         </div>
@@ -231,7 +232,7 @@ export const ReceiptsPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <button
             onClick={() => setIsPendingBatchesOpen(true)}
-            className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-cyan-300 text-xs font-semibold rounded-xl border border-cyan-500/30 hover:border-cyan-500/60 transition-all shadow-sm active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-cyan-300 text-xs font-semibold rounded-xl border border-cyan-500/30 hover:border-cyan-500/60 transition-all shadow-sm active:scale-95 cursor-pointer"
             title="Xem danh sách các đợt gộp đơn đang chờ khách chuyển tiền"
           >
             <Layers className="w-4 h-4 text-cyan-400" />
@@ -240,14 +241,14 @@ export const ReceiptsPage: React.FC = () => {
 
           <button
             onClick={fetchInvoices}
-            className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 text-xs font-medium rounded-xl border border-slate-700/60 transition-all shadow-sm active:scale-95"
+            className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 text-xs font-medium rounded-xl border border-slate-700/60 transition-all shadow-sm active:scale-95"
           >
             <RefreshCw className={`w-4 h-4 text-cyan-400 ${loading ? "animate-spin" : ""}`} />
             <span>Làm mới</span>
           </button>
 
           <button
-            className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 text-xs font-medium rounded-xl border border-slate-700/60 transition-all shadow-sm active:scale-95"
+            className="hidden sm:flex items-center gap-2 px-3.5 py-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 text-xs font-medium rounded-xl border border-slate-700/60 transition-all shadow-sm active:scale-95"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
             <span>Xuất Excel</span>
@@ -255,7 +256,7 @@ export const ReceiptsPage: React.FC = () => {
 
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-cyan-600/25 transition-all active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-xl shadow-lg shadow-cyan-600/25 transition-all active:scale-95 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Tạo Mới</span>
@@ -263,8 +264,81 @@ export const ReceiptsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Mobile Collapsible Overview + Compact 3-Tab Switcher (< 768px) */}
+      <div className="space-y-2.5 md:hidden">
+        <button
+          type="button"
+          onClick={() => setShowMobileStats((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/75 px-3 py-2 text-left text-xs transition active:scale-[0.99]"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+              Tổng quan
+            </span>
+            <span className="truncate font-mono text-[11px] text-slate-200">
+              Đơn: {formatNumber(tabCounts.orders)} · Chưa gán: {formatNumber(tabCounts.unlisted)} · Khác: {formatNumber(tabCounts.other)}
+            </span>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-cyan-300">
+            {showMobileStats ? (
+              <>
+                Thu gọn <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                Chi tiết <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            )}
+          </span>
+        </button>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              {
+                key: "orders" as TabType,
+                label: "Biên lai đơn",
+                count: tabCounts.orders,
+                activeCls: "border-emerald-500/50 bg-emerald-500/15 text-emerald-300",
+              },
+              {
+                key: "unlisted" as TabType,
+                label: "Chưa liệt kê",
+                count: tabCounts.unlisted,
+                activeCls: "border-cyan-500/50 bg-cyan-500/15 text-cyan-300",
+              },
+              {
+                key: "other" as TabType,
+                label: "Chi phí khác",
+                count: tabCounts.other,
+                activeCls: "border-purple-500/50 bg-purple-500/15 text-purple-300",
+              },
+            ] as const
+          ).map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleTabChange(tab.key)}
+                className={`flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition ${
+                  isActive
+                    ? tab.activeCls
+                    : "border-slate-800/80 bg-slate-900/55 text-slate-300"
+                }`}
+              >
+                <span className="truncate text-[11px] font-bold">{tab.label}</span>
+                <span className="mt-0.5 font-mono text-[10.5px] font-bold opacity-90">
+                  {formatNumber(tab.count)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* 2. Stats Overview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className={`${showMobileStats ? "grid" : "hidden"} md:grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4`}>
         {/* Total Order Receipts */}
         <div
           onClick={() => handleTabChange("orders")}
@@ -348,7 +422,7 @@ export const ReceiptsPage: React.FC = () => {
       </div>
 
       {/* 3. 3-Tab Bar Navigation & Search */}
-      <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl flex flex-col md:flex-row items-center justify-between gap-4">
+      <div className="bg-slate-900/60 p-3 sm:p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
         {/* Search Input */}
         <div className="relative w-full md:w-96">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -357,12 +431,39 @@ export const ReceiptsPage: React.FC = () => {
             value={search}
             onChange={handleSearchChange}
             placeholder="Tìm kiếm thông tin..."
-            className="w-full pl-10 pr-4 py-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/60 transition-colors"
+            className="w-full pl-10 pr-4 py-2 sm:py-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/60 transition-colors"
           />
         </div>
 
-        {/* Transfer Type Filter */}
-        <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+        {/* Mobile Quick Filter Pills (< 640px) */}
+        <div className="grid w-full grid-cols-3 gap-1.5 sm:hidden">
+          {(
+            [
+              { value: "all", label: "Tất cả" },
+              { value: "in", label: "Tiền Vào" },
+              { value: "out", label: "Tiền Ra" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setTypeFilter(opt.value);
+                resetPage();
+              }}
+              className={`rounded-xl border py-1.5 text-xs font-bold transition ${
+                typeFilter === opt.value
+                  ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-300"
+                  : "border-slate-800 bg-slate-950/60 text-slate-400"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Transfer Type Filter (Tablet/Desktop) */}
+        <div className="hidden sm:flex items-center gap-3 w-full md:w-auto justify-end">
           <div className="flex items-center gap-1.5 bg-slate-950/60 px-2.5 py-1 rounded-xl border border-slate-800">
             <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <div className="min-w-[185px]">
@@ -387,9 +488,238 @@ export const ReceiptsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. Receipts Table */}
+      {/* 4. Receipts Table & Mobile Cards */}
       <div className="bg-slate-900/60 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl overflow-hidden">
-        <div className="overflow-x-auto custom-scrollbar min-h-[380px]">
+        {/* Mobile Card View (< 640px) */}
+        <div className="block sm:hidden p-2.5 space-y-2.5">
+          {loading ? (
+            <div className="py-12 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
+              <div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+              <span className="text-xs">Đang tải biên lai thanh toán...</span>
+            </div>
+          ) : receipts.length === 0 ? (
+            <div className="py-12 text-center text-slate-500 flex flex-col items-center justify-center gap-2">
+              <Receipt className="w-9 h-9 text-slate-600 stroke-[1.5]" />
+              <span className="text-xs font-medium">Không tìm thấy biên lai nào</span>
+              <span className="text-[11px] text-slate-600">Thử chọn tab khác hoặc đổi từ khóa</span>
+            </div>
+          ) : (
+            receipts.map((receipt) => {
+              const isOut = receipt.transfer_type === "out";
+              const isExpanded = expandedReceiptId === receipt.id;
+              const unallocatedAmount = Number(receipt.unallocated_amount || 0);
+              const displayAmount =
+                activeTab === "unlisted" && receipt.unallocated_amount !== undefined
+                  ? unallocatedAmount
+                  : receipt.amount;
+
+              const renderMobilePrimaryLabel = () => {
+                if (activeTab === "orders") {
+                  return receipt.id_order ? (
+                    <span className="rounded-md border border-cyan-500/30 bg-cyan-500/12 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300">
+                      {receipt.id_order}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] italic text-slate-500">Chưa gán đơn</span>
+                  );
+                }
+
+                if (activeTab === "other") {
+                  if (receipt.id_order) {
+                    return (
+                      <span className="rounded-md border border-amber-500/30 bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                        {receipt.id_order}
+                      </span>
+                    );
+                  }
+                  const label =
+                    receipt.alloc_note ||
+                    (receipt.allocation_type === "OTHER_INCOME"
+                      ? "Khách Tip / Tặng Thêm"
+                      : receipt.allocation_type === "SUPPLIER"
+                        ? "Chi Trả NCC"
+                        : receipt.allocation_type === "EXTERNAL_IMPORT"
+                          ? "Nhập Ngoài Luồng"
+                          : receipt.allocation_type === "OPERATIONAL_EXPENSE"
+                            ? "Chi Phí Vận Hành"
+                            : !isOut
+                              ? "Tiền Vào Ngân Hàng"
+                              : "Tiền Ra Ngân Hàng");
+                  return (
+                    <span
+                      className={`truncate rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                        !isOut
+                          ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+                          : "border-purple-500/30 bg-purple-500/12 text-purple-300"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  );
+                }
+
+                return (
+                  <span className="rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                    {receipt.sepay_transaction_id || receipt.reference_code || `#REC-${receipt.id}`}
+                  </span>
+                );
+              };
+
+              const primaryParty =
+                activeTab === "orders"
+                  ? receipt.order_customer || receipt.sender || "Khách Hàng Ngân Hàng"
+                  : activeTab === "other"
+                    ? isOut
+                      ? receipt.receiver || "Thanh toán chi phí"
+                      : receipt.sender || "Thu ngoài luồng"
+                    : receipt.sender || "Giao dịch chuyển khoản";
+
+              return (
+                <div
+                  key={`mobile-rec-${receipt.id}`}
+                  className="rounded-xl border border-slate-800/90 bg-slate-900/85 p-3 shadow-md space-y-2"
+                >
+                  {/* Line 1: Code / Category | Amount */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      {renderMobilePrimaryLabel()}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1 font-mono text-xs font-extrabold">
+                      {isOut ? (
+                        <ArrowDownLeft className="h-3.5 w-3.5 text-rose-400" />
+                      ) : (
+                        <ArrowUpRight className="h-3.5 w-3.5 text-emerald-400" />
+                      )}
+                      <span className={isOut ? "text-rose-400" : "text-emerald-400"}>
+                        {formatCurrency(displayAmount)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Line 2: Customer / Partner & Timestamp */}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-semibold text-slate-100">{primaryParty}</span>
+                    <span className="shrink-0 font-mono text-[10.5px] text-slate-400">
+                      {formatDate(receipt.payment_date)}
+                    </span>
+                  </div>
+
+                  {/* Line 3: Status / Note / Source split */}
+                  {activeTab === "unlisted" ? (
+                    <div className="text-[11px] text-slate-300 space-y-1">
+                      {receipt.status === "PARTIALLY_ALLOCATED" ||
+                      (receipt.allocation_count && receipt.allocation_count > 0) ? (
+                        <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[10.5px] text-amber-200">
+                          Phần còn lại (Gốc #{receipt.id}) • Gốc {formatCurrency(receipt.amount)} • Đã gán{" "}
+                          {formatCurrency(receipt.total_allocated || receipt.amount - unallocatedAmount)}
+                        </div>
+                      ) : (
+                        <div className="text-[10.5px] text-emerald-300 font-semibold">
+                          Biên lai gốc mới • Chưa phân bổ
+                        </div>
+                      )}
+                      {receipt.note && (
+                        <p className="break-words font-mono text-[11px] text-slate-400">
+                          {receipt.note}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    (receipt.note || receipt.alloc_note) && (
+                      <p className="break-words font-mono text-[11px] text-slate-400">
+                        {receipt.alloc_note ? `${receipt.alloc_note} · ` : ""}
+                        {receipt.note || ""}
+                      </p>
+                    )
+                  )}
+
+                  {/* Line 4: Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-800/70 pt-2">
+                    <div>
+                      {activeTab !== "unlisted" && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(receipt.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-bold text-slate-200"
+                        >
+                          <span>{receipt.allocation_count || 1} mục</span>
+                          {isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-cyan-400" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {(activeTab === "unlisted" || unallocatedAmount > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => setAllocatingReceipt(receipt)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-bold text-cyan-200"
+                        >
+                          <Link2 className="h-3 w-3" />
+                          <span>Gán Đơn</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReceipt(receipt)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-cyan-300"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>Xem</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Expanded Allocations inside Mobile Card */}
+                  {isExpanded && activeTab !== "unlisted" && (
+                    <div className="mt-1 space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
+                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-300">
+                        <span>Phân bổ Biên lai #{receipt.id}</span>
+                        <span className="font-mono text-emerald-300">
+                          {formatCurrency(receipt.total_allocated || receipt.amount)} / {formatCurrency(receipt.amount)}
+                        </span>
+                      </div>
+                      {!receipt.allocations || receipt.allocations.length === 0 ? (
+                        <div className="py-1 text-center text-[11px] italic text-slate-500">
+                          Chưa có lịch sử phân bổ chi tiết.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {receipt.allocations.map((alloc, aIdx) => (
+                            <div
+                              key={alloc.id}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/80 px-2 py-1.5 text-[11px]"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-mono font-bold text-cyan-300 truncate">
+                                  #{aIdx + 1} · {alloc.supplier_order_code || alloc.target_code || alloc.allocation_type}
+                                </div>
+                                {alloc.note && (
+                                  <div className="truncate text-[10px] text-slate-400">{alloc.note}</div>
+                                )}
+                              </div>
+                              <div className="shrink-0 text-right font-mono">
+                                <div className="font-bold text-emerald-400">{formatCurrency(alloc.amount)}</div>
+                                <div className="text-[10px] text-slate-500">Dư: {formatCurrency(alloc.remaining_balance)}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View (>= 640px) */}
+        <div className="hidden sm:block overflow-x-auto custom-scrollbar min-h-[380px]">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-900/90 border-b border-slate-800 text-[11px] font-bold text-slate-400 uppercase tracking-wider select-none whitespace-nowrap">

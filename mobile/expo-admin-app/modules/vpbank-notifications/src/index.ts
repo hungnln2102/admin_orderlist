@@ -5,6 +5,7 @@ export type SyncStatus = 'PENDING' | 'SYNCED' | 'UNMAPPED' | 'FAILED' | 'UNCONFI
 export type Transaction = {
   accountKey: string;
   accountMask: string | null;
+  instrumentKind: 'BANK_ACCOUNT' | 'CARD' | null;
   direction: 'in' | 'out';
   amount: number;
   balance: number | null;

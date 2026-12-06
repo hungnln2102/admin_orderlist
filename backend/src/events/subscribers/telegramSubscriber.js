@@ -5,7 +5,7 @@
 
 const eventBus = require("@/events/eventBus");
 const eventTypes = require("@/events/eventTypes");
-const { orderNotifier, financeNotifier, systemNotifier } = require("@/domains/notifications/telegram");
+const { orderNotifier, financeNotifier } = require("@/domains/notifications/telegram");
 
 function registerTelegramSubscriber() {
   // 1. Lắng nghe Event Đơn Hàng Mới -> Bắn Telegram
@@ -18,65 +18,9 @@ function registerTelegramSubscriber() {
     }
   });
 
-  // 2. Lắng nghe Event Webhook Tiền Vào (Chuyển khoản bank) -> Bắn Telegram Biến Động Tháng nếu chưa khớp đơn
-  eventBus.on(eventTypes.WEBHOOK_MONEY_IN, async (webhookData) => {
-    try {
-      const isMatched = Boolean(webhookData.payment?.matched);
-      console.log(`[TelegramSubscriber] Nhận WEBHOOK_MONEY_IN cho GD ${webhookData.id || webhookData.referenceCode} (Matched: ${isMatched})`);
-
-      // Nếu đơn ĐÃ KHỚP (Auto-match) -> Đã có ORDER_PAID bắn thông báo đầy đủ Doanh thu, Nhập hàng, Lợi nhuận và Số dư bank.
-      // Do đó, ta BỎ QUA để không bị double thông báo số dư bank!
-      if (isMatched) {
-        return;
-      }
-
-      // Nếu đơn KHÔNG KHỚP (Biên lai UNALLOCATED) -> Chỉ cộng số dư bank shop, doanh thu/lợi nhuận = 0.
-      const amount = Number(webhookData.amount || 0);
-      const receiptId = webhookData.payment?.receiptId || webhookData.id;
-      const content = webhookData.content || "";
-      const { getVietnamMonthString, getVietnamDateString } = require("@/utils/time");
-      const dateStr = getVietnamDateString(webhookData.transactionDate);
-
-      if (typeof financeNotifier.notifyFinanceMonthlyDelta === "function") {
-        await financeNotifier.notifyFinanceMonthlyDelta({
-          monthKey: getVietnamMonthString(dateStr),
-          revenueDelta: 0,
-          importDelta: 0,
-          profitDelta: 0,
-          bankBalanceDelta: amount,
-          context: `webhook.unmatchedReceipt:#${receiptId}${content ? ` (${content})` : ""}`,
-        });
-      }
-    } catch (err) {
-      console.error("[TelegramSubscriber] Lỗi khi xử lý WEBHOOK_MONEY_IN:", err.message);
-    }
-  });
-
-  // 3. Lắng nghe Event Webhook Tiền Ra (Biến động trừ tiền bank) -> Bắn Telegram trừ số dư bank shop
-  eventBus.on(eventTypes.WEBHOOK_MONEY_OUT, async (webhookData) => {
-    try {
-      const amount = Number(webhookData.amount || 0);
-      const receiptId = webhookData.payment?.receiptId || webhookData.id;
-      const content = webhookData.content || "";
-      console.log(`[TelegramSubscriber] Nhận WEBHOOK_MONEY_OUT cho GD ${webhookData.id || webhookData.referenceCode}: -${amount} ₫`);
-
-      const { getVietnamMonthString, getVietnamDateString } = require("@/utils/time");
-      const dateStr = getVietnamDateString(webhookData.transactionDate);
-
-      if (typeof financeNotifier.notifyFinanceMonthlyDelta === "function") {
-        await financeNotifier.notifyFinanceMonthlyDelta({
-          monthKey: getVietnamMonthString(dateStr),
-          revenueDelta: 0,
-          importDelta: 0,
-          profitDelta: 0,
-          bankBalanceDelta: -amount,
-          context: `webhook.moneyOut:#${receiptId}${content ? ` (${content})` : ""}`,
-        });
-      }
-    } catch (err) {
-      console.error("[TelegramSubscriber] Lỗi khi xử lý WEBHOOK_MONEY_OUT:", err.message);
-    }
-  });
+  for (const eventType of [eventTypes.WEBHOOK_MONEY_IN, eventTypes.WEBHOOK_MONEY_OUT]) {
+    eventBus.on(eventType, (webhookData) => financeNotifier.notifyWebhookTransfer(webhookData, eventType));
+  }
 
   // 4. Lắng nghe Event Gia Hạn Thành Công (ORDER_RENEWED) -> Bắn Telegram vào Topic Gia Hạn
   eventBus.on(eventTypes.ORDER_RENEWED, async (renewData) => {

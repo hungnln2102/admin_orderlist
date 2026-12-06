@@ -3,11 +3,13 @@ package expo.modules.vpbanknotifications
 import android.content.Context
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.URL
-import java.util.concurrent.Executors
+import javax.net.ssl.SSLHandshakeException
 
 internal data class SyncOutcome(
   val status: String,
@@ -16,42 +18,25 @@ internal data class SyncOutcome(
 )
 
 internal object VpbankSyncClient {
-  private val executor = Executors.newSingleThreadExecutor()
-
-  fun syncPendingAsync(context: Context, onUpdated: (() -> Unit)? = null) {
+  @Synchronized
+  fun syncPendingBlocking(
+    context: Context,
+    automatic: Boolean = false,
+    shouldStop: () -> Boolean = { false }
+  ): Int {
     val appContext = context.applicationContext
-    executor.execute {
-      val pending = VpbankStore.readPending(appContext)
-      if (pending.isEmpty()) return@execute
-      val config = VpbankStore.readSyncConfig(appContext)
-      var changed = false
-      for (item in pending) {
-        val outcome = postTransaction(config, item)
-        VpbankStore.updateSyncResult(
-          context = appContext,
-          fingerprint = item.fingerprint,
-          syncStatus = outcome.status,
-          syncError = outcome.error,
-          accountLabel = outcome.accountLabel,
-          syncedAt = if (outcome.status == "SYNCED") System.currentTimeMillis() else null
-        )
-        changed = true
-      }
-      if (changed) {
-        onUpdated?.invoke()
-      }
+    val pending = if (automatic) {
+      VpbankStore.readRetryable(appContext).take(20)
+    } else {
+      VpbankStore.readPending(appContext)
     }
-  }
-
-  fun syncPendingBlocking(context: Context): Int {
-    val appContext = context.applicationContext
-    val pending = VpbankStore.readPending(appContext)
     if (pending.isEmpty()) return 0
     val config = VpbankStore.readSyncConfig(appContext)
     var syncedCount = 0
     for (item in pending) {
+      if (shouldStop()) break
       val outcome = postTransaction(config, item)
-      VpbankStore.updateSyncResult(
+      val saved = VpbankStore.updateSyncResult(
         context = appContext,
         fingerprint = item.fingerprint,
         syncStatus = outcome.status,
@@ -59,7 +44,12 @@ internal object VpbankSyncClient {
         accountLabel = outcome.accountLabel,
         syncedAt = if (outcome.status == "SYNCED") System.currentTimeMillis() else null
       )
+      if (!saved) break
       if (outcome.status == "SYNCED") syncedCount += 1
+      if (outcome.status == "PENDING") break
+    }
+    VpbankStore.read(appContext)?.let { latest ->
+      VpbankNotificationsModule.activeModule?.sendEvent("onTransaction", latest.toMap())
     }
     return syncedCount
   }
@@ -77,7 +67,7 @@ internal object VpbankSyncClient {
     val endpoint = "${config.apiBaseUrl.trimEnd('/')}/api/webhooks/vpbank-notifications"
     var connection: HttpURLConnection? = null
     return try {
-      connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+      connection = (URL(endpoint).openConnection() as? HttpURLConnection)?.apply {
         requestMethod = "POST"
         connectTimeout = 10_000
         readTimeout = 15_000
@@ -85,10 +75,11 @@ internal object VpbankSyncClient {
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Accept", "application/json")
         setRequestProperty("X-API-KEY", ingestKey)
-      }
+      } ?: return SyncOutcome("FAILED", "Địa chỉ máy chủ không hợp lệ.", null)
 
       val payload = JSONObject()
         .put("accountMask", accountMask)
+        .put("instrumentKind", item.instrumentKind ?: JSONObject.NULL)
         .put("direction", item.direction)
         .put("amount", item.amount)
         .put("balance", item.balance ?: JSONObject.NULL)
@@ -111,6 +102,8 @@ internal object VpbankSyncClient {
           val label = json.optString("accountLabel").takeIf { it.isNotBlank() }
           SyncOutcome("SYNCED", null, label)
         }
+        code in 200..299 && json?.has("applied") != true ->
+          SyncOutcome("PENDING", "Phản hồi đồng bộ từ máy chủ không hợp lệ.", null)
         code in 200..299 -> {
           val reason = json?.optString("reason")
           val message = when (reason) {
@@ -123,13 +116,20 @@ internal object VpbankSyncClient {
         code == 401 -> SyncOutcome("FAILED", "Sai mã xác thực thiết bị (HTTP 401).", null)
         else -> {
           val msg = json?.optString("message")?.takeIf { it.isNotBlank() } ?: "Lỗi máy chủ HTTP $code."
-          SyncOutcome("FAILED", msg, null)
+          val status = if (isRetryableHttp(code)) "PENDING" else "FAILED"
+          SyncOutcome(status, msg, null)
         }
       }
-    } catch (err: Exception) {
-      SyncOutcome("FAILED", err.message ?: "Lỗi kết nối tới máy chủ.", null)
+    } catch (_: MalformedURLException) {
+      SyncOutcome("FAILED", "Địa chỉ máy chủ không hợp lệ.", null)
+    } catch (_: SSLHandshakeException) {
+      SyncOutcome("FAILED", "Không xác thực được kết nối bảo mật tới máy chủ.", null)
+    } catch (_: IOException) {
+      SyncOutcome("PENDING", "Lỗi kết nối tới máy chủ.", null)
     } finally {
       connection?.disconnect()
     }
   }
+
+  internal fun isRetryableHttp(code: Int): Boolean = code == 408 || code == 429 || code in 500..599
 }

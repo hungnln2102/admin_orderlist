@@ -6,6 +6,15 @@ import org.junit.Test
 
 class VpbankParserTest {
   @Test
+  fun parsesMaskedCardAndReportsItsInstrumentKind() {
+    val body = "Th\u1ebb: 4786 **** **** 2340\nS\u1ed1 d\u01b0: 16,864,033 VND\nGD qua VPBank NEO"
+    assertEquals(
+      ParsedTransaction("4786********2340", "in", 200_000, 16_864_033, "GD qua VPBank NEO", 42, "CARD"),
+      VpbankParser.parse("+ 200,000 VND", body, 42)
+    )
+  }
+
+  @Test
   fun parsesRealVpbankNeoOutgoingWithTitleAmountAccountBalanceAndContent() {
     val body = """
       Tài khoản: 03****63

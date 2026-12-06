@@ -10,6 +10,7 @@ const SC_COLS = COLS.SUPPLIER_COST;
 const S_COLS = COLS.SUPPLIER;
 const P_COLS = COLS.PRODUCT;
 const { orderTable, orderRecord } = require("@/domains/orders/services/orderStorage");
+const { parseVariantDurationInfo } = require("../utils/variantDuration");
 const O_COLS = COLS.ORDER_LIST;
 
 const normalizeDescription = (description) =>
@@ -22,11 +23,118 @@ const assertLegacyDescriptionChangeAllowed = (variant, description) => {
 };
 
 /**
+ * Chuẩn hóa 1 dòng raw từ bảng giá sang cấu trúc PricingItem cho API.
+ */
+const formatPricingRow = (r) => {
+  const retailPrice = parseFloat(r.retail_price || 0);
+  const ctvPrice = parseFloat(r.ctv_price || 0);
+  const studentPrice = parseFloat(r.student_price || 0);
+  const promoPrice = parseFloat(r.promo_price || 0);
+  const basePrice = parseFloat(r.base_price || 0);
+  const supplierMinCost =
+    r.supplier_min_cost !== null && r.supplier_min_cost !== undefined
+      ? parseFloat(r.supplier_min_cost)
+      : 0;
+  const costPrice = supplierMinCost > 0 ? supplierMinCost : (basePrice > 0 ? basePrice : 0);
+
+  let minProfitAmount = 0;
+  let maxProfitAmount = 0;
+  let minMarginPct = 0;
+  let maxMarginPct = 0;
+
+  if (costPrice > 0) {
+    minProfitAmount = ctvPrice > 0 ? ctvPrice - costPrice : 0;
+    maxProfitAmount = retailPrice > 0 ? retailPrice - costPrice : 0;
+    minMarginPct = ctvPrice > 0 ? ((ctvPrice - costPrice) / ctvPrice) * 100 : 0;
+    maxMarginPct = retailPrice > 0 ? ((retailPrice - costPrice) / retailPrice) * 100 : 0;
+  } else {
+    // Khi chưa có giá vốn NCC và base_price = 0, fallback theo margin_ratio định sẵn
+    const ctvRatio =
+      r.ctv_margin_ratio !== null && r.ctv_margin_ratio !== undefined
+        ? parseFloat(r.ctv_margin_ratio)
+        : null;
+    const retailRatio =
+      r.retail_margin_ratio !== null && r.retail_margin_ratio !== undefined
+        ? parseFloat(r.retail_margin_ratio)
+        : null;
+
+    if (ctvRatio !== null) {
+      minMarginPct = ctvRatio * 100;
+    } else if (ctvPrice > 0 && retailPrice > 0) {
+      minMarginPct = ((retailPrice - ctvPrice) / retailPrice) * 100;
+    }
+
+    if (retailRatio !== null) {
+      maxMarginPct = retailRatio * 100;
+    } else {
+      maxMarginPct = minMarginPct;
+    }
+
+    minProfitAmount = ctvPrice > 0 ? ctvPrice * (minMarginPct / 100) : 0;
+    maxProfitAmount = retailPrice > 0 ? retailPrice * (maxMarginPct / 100) : 0;
+  }
+
+  let marginStr = "0.0%";
+  if (minMarginPct !== 0 || maxMarginPct !== 0) {
+    if (Math.abs(minMarginPct - maxMarginPct) < 0.1) {
+      marginStr = `${minMarginPct.toFixed(1)}%`;
+    } else {
+      marginStr = `${minMarginPct.toFixed(1)}% - ${maxMarginPct.toFixed(1)}%`;
+    }
+  }
+
+  const productId = r.product_id ? Number(r.product_id) : null;
+  const sanPham = r.san_pham || r.package_product || "N/A";
+  const packageProduct = r.package_product || "";
+  const parentPackageName = r.parent_package_name || "";
+  const durationInfo = parseVariantDurationInfo(sanPham, packageProduct, parentPackageName);
+  const groupKey = `${productId ? `p:${productId}` : "p:0"}::${durationInfo.variantGroup}`;
+
+  return {
+    id: r.id,
+    product_id: productId,
+    san_pham: sanPham,
+    package_product: packageProduct,
+    parent_package_name: parentPackageName,
+    group_key: groupKey,
+    group_label: durationInfo.groupLabel || sanPham,
+    group_prefix: durationInfo.prefix || packageProduct || sanPham,
+    duration_label: durationInfo.duration,
+    duration_tag: durationInfo.durationTag,
+    duration_months: durationInfo.durationMonths,
+    duration_suffix: durationInfo.suffix,
+    suffix_location: durationInfo.suffixLocation,
+    category: r.category || "Khác",
+    description: r.description || "",
+    editorial_status: r.editorial_status,
+    editorial_version: r.editorial_version,
+    editorial_updated_at: r.editorial_updated_at,
+    published_at: r.published_at,
+    published_version: r.published_version,
+    image_url: r.image_url || null,
+    base_price: basePrice,
+    cost_price: costPrice,
+    retail_price: retailPrice,
+    ctv_price: ctvPrice,
+    student_price: studentPrice,
+    promo_price: promoPrice,
+    min_margin_pct: parseFloat(minMarginPct.toFixed(1)),
+    max_margin_pct: parseFloat(maxMarginPct.toFixed(1)),
+    min_profit_amount: Math.round(minProfitAmount),
+    max_profit_amount: Math.round(maxProfitAmount),
+    margin: marginStr,
+    count: parseInt(r.count || 0, 10),
+    is_active: Boolean(r.is_active),
+    updated_at: r.updated_at,
+  };
+};
+
+/**
  * Service lấy danh sách giá sản phẩm (Bảng giá Niêm yết)
  * Bao gồm Giá Gốc, Giá Bán Lẻ, Giá CTV, Giá Sinh Viên, Giá Khuyến Mãi & % Lợi Nhuận
  */
 const getProductPrices = async ({
-  page = 1, limit = 15, search = "", activeOnly = false, status = "all", editorialStatus = "all", category,
+  page = 1, limit = 15, search = "", activeOnly = false, status = "all", editorialStatus = "all", category, grouped = false,
 } = {}) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, Math.min(1000, parseInt(limit, 10) || 15));
@@ -50,9 +158,9 @@ const getProductPrices = async ({
   }
 
   if (search && search.trim()) {
-    whereClause += ` AND (v.${V_COLS.DISPLAY_NAME} ILIKE ? OR v.${V_COLS.VARIANT_NAME} ILIKE ?)`;
+    whereClause += ` AND (v.${V_COLS.DISPLAY_NAME} ILIKE ? OR REPLACE(v.${V_COLS.DISPLAY_NAME}, '_', ' ') ILIKE ? OR v.${V_COLS.VARIANT_NAME} ILIKE ? OR p.${P_COLS.PACKAGE_NAME} ILIKE ?)`;
     const term = `%${search.trim()}%`;
-    params.push(term, term);
+    params.push(term, term, term, term);
   }
 
   if (typeof category === "string" && category.trim()) {
@@ -60,14 +168,12 @@ const getProductPrices = async ({
     params.push(category.trim());
   }
 
-  const countSql = `
-    SELECT COUNT(*) AS total
+  const baseFromSql = `
     FROM ${TABLES.VARIANT} v
     LEFT JOIN ${TABLES.PRODUCT} p ON p.${P_COLS.ID} = v.${V_COLS.PRODUCT_ID}
-    ${whereClause}
   `;
 
-  const dataSql = `
+  const selectSql = `
     SELECT
       v.${V_COLS.ID},
       v.${V_COLS.PRODUCT_ID} AS product_id,
@@ -95,8 +201,7 @@ const getProductPrices = async ({
       sc.min_cost AS supplier_min_cost,
       COALESCE(v.${V_COLS.COUNT}, 0) AS count,
       v.${V_COLS.UPDATED_AT}
-    FROM ${TABLES.VARIANT} v
-    LEFT JOIN ${TABLES.PRODUCT} p ON p.${P_COLS.ID} = v.${V_COLS.PRODUCT_ID}
+    ${baseFromSql}
     LEFT JOIN ${TABLES.VARIANT_DESCRIPTION_REVISION} draft_revision
       ON draft_revision.${R_COLS.VARIANT_ID} = v.${V_COLS.ID}
       AND draft_revision.${R_COLS.VERSION} = v.${V_COLS.EDITORIAL_VERSION}
@@ -114,8 +219,6 @@ const getProductPrices = async ({
       WHERE ${SC_COLS.VARIANT_ID} = v.${V_COLS.ID} AND ${SC_COLS.PRICE} > 0
     ) sc ON true
     ${whereClause}
-    ORDER BY v.${V_COLS.IS_ACTIVE} DESC, COALESCE(p.${P_COLS.PACKAGE_NAME}, v.${V_COLS.DISPLAY_NAME}) ASC, v.${V_COLS.DISPLAY_NAME} ASC
-    LIMIT ? OFFSET ?
   `;
 
   const statsSql = `
@@ -124,6 +227,81 @@ const getProductPrices = async ({
       COUNT(*) FILTER (WHERE ${V_COLS.IS_ACTIVE} = true) AS active_count,
       COUNT(*) FILTER (WHERE ${V_COLS.IS_ACTIVE} = false OR ${V_COLS.IS_ACTIVE} IS NULL) AS inactive_count
     FROM ${TABLES.VARIANT}
+  `;
+
+  if (grouped) {
+    const groupedSql = `${selectSql} ORDER BY COALESCE(p.${P_COLS.PACKAGE_NAME}, v.${V_COLS.DISPLAY_NAME}) ASC, v.${V_COLS.DISPLAY_NAME} ASC`;
+    const [statsRes, dataRes] = await Promise.all([
+      db.raw(statsSql),
+      db.raw(groupedSql, params),
+    ]);
+
+    const counts = {
+      total: parseInt(statsRes.rows[0]?.total_count || 0, 10),
+      active: parseInt(statsRes.rows[0]?.active_count || 0, 10),
+      inactive: parseInt(statsRes.rows[0]?.inactive_count || 0, 10),
+    };
+
+    const allItems = (dataRes.rows || []).map(formatPricingRow);
+    const groupMap = new Map();
+    for (const item of allItems) {
+      if (!groupMap.has(item.group_key)) {
+        groupMap.set(item.group_key, {
+          group_key: item.group_key,
+          group_label: item.group_label,
+          hasActive: false,
+          variants: [],
+        });
+      }
+      const grp = groupMap.get(item.group_key);
+      if (item.is_active) grp.hasActive = true;
+      grp.variants.push(item);
+    }
+
+    const groups = Array.from(groupMap.values());
+    for (const grp of groups) {
+      grp.variants.sort((a, b) => {
+        const durA = a.duration_months ?? Number.MAX_SAFE_INTEGER;
+        const durB = b.duration_months ?? Number.MAX_SAFE_INTEGER;
+        if (durA !== durB) return durA - durB;
+        return a.san_pham.localeCompare(b.san_pham, "vi");
+      });
+    }
+
+    groups.sort((a, b) => {
+      if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
+      const labelDiff = a.group_label.localeCompare(b.group_label, "vi");
+      if (labelDiff !== 0) return labelDiff;
+      return a.group_key.localeCompare(b.group_key, "vi");
+    });
+
+    const total = groups.length;
+    const totalPages = Math.ceil(total / limitNum) || 1;
+    const pagedGroups = groups.slice(offset, offset + limitNum);
+    const formattedData = pagedGroups.flatMap((g) => g.variants);
+
+    return {
+      data: formattedData,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages,
+        totalVariants: allItems.length,
+      },
+      counts,
+    };
+  }
+
+  const countSql = `
+    SELECT COUNT(*) AS total
+    ${baseFromSql}
+    ${whereClause}
+  `;
+  const dataSql = `
+    ${selectSql}
+    ORDER BY v.${V_COLS.IS_ACTIVE} DESC, COALESCE(p.${P_COLS.PACKAGE_NAME}, v.${V_COLS.DISPLAY_NAME}) ASC, v.${V_COLS.DISPLAY_NAME} ASC
+    LIMIT ? OFFSET ?
   `;
 
   const [countRes, statsRes, dataRes] = await Promise.all([
@@ -140,94 +318,7 @@ const getProductPrices = async ({
     inactive: parseInt(statsRes.rows[0]?.inactive_count || 0, 10),
   };
 
-  const formattedData = (dataRes.rows || []).map((r) => {
-    const retailPrice = parseFloat(r.retail_price || 0);
-    const ctvPrice = parseFloat(r.ctv_price || 0);
-    const studentPrice = parseFloat(r.student_price || 0);
-    const promoPrice = parseFloat(r.promo_price || 0);
-    const basePrice = parseFloat(r.base_price || 0);
-    const supplierMinCost =
-      r.supplier_min_cost !== null && r.supplier_min_cost !== undefined
-        ? parseFloat(r.supplier_min_cost)
-        : 0;
-    const costPrice = supplierMinCost > 0 ? supplierMinCost : (basePrice > 0 ? basePrice : 0);
-
-    let minProfitAmount = 0;
-    let maxProfitAmount = 0;
-    let minMarginPct = 0;
-    let maxMarginPct = 0;
-
-    if (costPrice > 0) {
-      minProfitAmount = ctvPrice > 0 ? ctvPrice - costPrice : 0;
-      maxProfitAmount = retailPrice > 0 ? retailPrice - costPrice : 0;
-      minMarginPct = ctvPrice > 0 ? ((ctvPrice - costPrice) / ctvPrice) * 100 : 0;
-      maxMarginPct = retailPrice > 0 ? ((retailPrice - costPrice) / retailPrice) * 100 : 0;
-    } else {
-      // Khi chưa có giá vốn NCC và base_price = 0, fallback theo margin_ratio định sẵn
-      const ctvRatio =
-        r.ctv_margin_ratio !== null && r.ctv_margin_ratio !== undefined
-          ? parseFloat(r.ctv_margin_ratio)
-          : null;
-      const retailRatio =
-        r.retail_margin_ratio !== null && r.retail_margin_ratio !== undefined
-          ? parseFloat(r.retail_margin_ratio)
-          : null;
-
-      if (ctvRatio !== null) {
-        minMarginPct = ctvRatio * 100;
-      } else if (ctvPrice > 0 && retailPrice > 0) {
-        minMarginPct = ((retailPrice - ctvPrice) / retailPrice) * 100;
-      }
-
-      if (retailRatio !== null) {
-        maxMarginPct = retailRatio * 100;
-      } else {
-        maxMarginPct = minMarginPct;
-      }
-
-      minProfitAmount = ctvPrice > 0 ? ctvPrice * (minMarginPct / 100) : 0;
-      maxProfitAmount = retailPrice > 0 ? retailPrice * (maxMarginPct / 100) : 0;
-    }
-
-    let marginStr = "0.0%";
-    if (minMarginPct !== 0 || maxMarginPct !== 0) {
-      if (Math.abs(minMarginPct - maxMarginPct) < 0.1) {
-        marginStr = `${minMarginPct.toFixed(1)}%`;
-      } else {
-        marginStr = `${minMarginPct.toFixed(1)}% - ${maxMarginPct.toFixed(1)}%`;
-      }
-    }
-
-    return {
-      id: r.id,
-      product_id: r.product_id ? Number(r.product_id) : null,
-      san_pham: r.san_pham || r.package_product || "N/A",
-      package_product: r.package_product || "",
-      parent_package_name: r.parent_package_name || "",
-      category: r.category || "Khác",
-      description: r.description || "",
-      editorial_status: r.editorial_status,
-      editorial_version: r.editorial_version,
-      editorial_updated_at: r.editorial_updated_at,
-      published_at: r.published_at,
-      published_version: r.published_version,
-      image_url: r.image_url || null,
-      base_price: basePrice,
-      cost_price: costPrice,
-      retail_price: retailPrice,
-      ctv_price: ctvPrice,
-      student_price: studentPrice,
-      promo_price: promoPrice,
-      min_margin_pct: parseFloat(minMarginPct.toFixed(1)),
-      max_margin_pct: parseFloat(maxMarginPct.toFixed(1)),
-      min_profit_amount: Math.round(minProfitAmount),
-      max_profit_amount: Math.round(maxProfitAmount),
-      margin: marginStr,
-      count: parseInt(r.count || 0, 10),
-      is_active: Boolean(r.is_active),
-      updated_at: r.updated_at,
-    };
-  });
+  const formattedData = (dataRes.rows || []).map(formatPricingRow);
 
   return {
     data: formattedData,

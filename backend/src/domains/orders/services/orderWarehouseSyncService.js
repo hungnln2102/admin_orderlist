@@ -5,8 +5,110 @@ const A = COLS.ACCOUNTS;
 const AS = COLS.ACCOUNT_SLOTS;
 const PN = COLS.PRODUCT_NAMES;
 const PP = COLS.PACKAGE_PRODUCT;
+const S = COLS.SUPPLIER;
 const V = COLS.VARIANT;
 const PRD = COLS.PRODUCT;
+
+function pickNonEmptyText(value) {
+  if (value == null) return null;
+  const trimmed = String(value).trim();
+  return trimmed ? trimmed : null;
+}
+
+function parseOptionalDate(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+async function resolveImportSupplierNameInTrx(trx, supplyId) {
+  const rawSupplier = pickNonEmptyText(supplyId);
+  if (!rawSupplier) return "Mavryk";
+  const numericId = Number(rawSupplier);
+  if (Number.isInteger(numericId) && numericId > 0) {
+    const supplier = await trx(TABLES.SUPPLIER).where(S.ID, numericId).first();
+    if (supplier) {
+      return pickNonEmptyText(supplier[S.SUPPLIER_NAME] || supplier.ncc_name) || rawSupplier;
+    }
+  }
+  return rawSupplier;
+}
+
+/**
+ * Chuẩn hóa các trường đồng bộ slot kho theo quy tắc:
+ * trường bảo mật/ghi chú chỉ cập nhật khi có giá trị mới khác rỗng; bỏ trống thì giữ nguyên dữ liệu kho.
+ */
+function buildPreservedSlotUpdates(trx, payload, { days, expiredAt, variantTag } = {}) {
+  const slotUpdates = { [AS.UPDATED_AT]: trx.fn.now() };
+  const password = pickNonEmptyText(payload?.warehouse_password);
+  const backupEmail = pickNonEmptyText(payload?.warehouse_backup_email);
+  const twoFa = pickNonEmptyText(payload?.warehouse_two_fa);
+  const otpType = pickNonEmptyText(payload?.warehouse_otp_type) || pickNonEmptyText(payload?.otp_type);
+  const serviceNote = pickNonEmptyText(payload?.note);
+  const nextVariantTag = pickNonEmptyText(variantTag);
+  const nextExpiredAt = parseOptionalDate(expiredAt);
+  const numericDays = Number(days || 0);
+
+  if (password) slotUpdates[AS.PASSWORD] = password;
+  if (backupEmail) slotUpdates[AS.BACKUP_EMAIL] = backupEmail;
+  if (twoFa) slotUpdates[AS.TWO_FA] = twoFa;
+  if (otpType) slotUpdates[AS.OTP_TYPE] = otpType;
+  if (serviceNote) slotUpdates[AS.SERVICE_NOTE] = serviceNote;
+  if (nextVariantTag) slotUpdates[AS.VARIANT_TAG] = nextVariantTag;
+  if (Number.isFinite(numericDays) && numericDays > 0) slotUpdates[AS.DAYS] = numericDays;
+  if (nextExpiredAt) slotUpdates[AS.EXPIRED_AT] = nextExpiredAt;
+
+  return slotUpdates;
+}
+
+/**
+ * Đối chiếu và cập nhật Giá + NCC cho gói đã tồn tại trong warehouse.package_products
+ * theo tài khoản gốc + loại dịch vụ (ưu tiên khớp đúng account_slot_id).
+ */
+async function syncMatchingPackageProductsInTrx(trx, {
+  accountId,
+  productNameId,
+  slotId = null,
+  accountUsername = "",
+  cost,
+  supplyId,
+  packageSlots,
+}) {
+  if (!accountId || !productNameId) return [];
+
+  const packageUpdates = { [PP.UPDATED_AT]: trx.fn.now() };
+  if (cost !== undefined) packageUpdates[PP.COST] = Number(cost || 0);
+  if (supplyId !== undefined) packageUpdates[PP.SUPPLIER] = await resolveImportSupplierNameInTrx(trx, supplyId);
+  if (packageSlots !== undefined) packageUpdates[PP.SLOT] = Number(packageSlots || 0) || null;
+  if (Object.keys(packageUpdates).length <= 1) return [];
+
+  let matchingPackages = await trx(TABLES.PACKAGE_PRODUCT)
+    .where({ [PP.ACCOUNT_ID]: accountId, [PP.PRODUCT_NAME_ID]: productNameId })
+    .forUpdate();
+  if (matchingPackages.length === 0) return [];
+
+  if (slotId != null) {
+    const slotMatched = matchingPackages.filter(
+      (pkg) => Number(pkg[PP.ACCOUNT_SLOT_ID]) === Number(slotId),
+    );
+    if (slotMatched.length > 0) {
+      matchingPackages = slotMatched;
+    } else {
+      const unlinkedMatched = matchingPackages.filter((pkg) => pkg[PP.ACCOUNT_SLOT_ID] == null);
+      if (unlinkedMatched.length > 0) {
+        matchingPackages = unlinkedMatched;
+      }
+    }
+  }
+
+  if (matchingPackages.length > 1) {
+    throw new Error(`Không thể đồng bộ kho gói: tài khoản ${accountUsername || accountId} có nhiều gói cùng dịch vụ.`);
+  }
+
+  const packageProductId = matchingPackages[0][PP.ID];
+  await trx(TABLES.PACKAGE_PRODUCT).where(PP.ID, packageProductId).update(packageUpdates);
+  return [packageProductId];
+}
 
 function normalizeWarehouseAccountUsername(order) {
   const value = order?.information_order || order?.slot || order?.customer || "";
@@ -48,6 +150,7 @@ function hasWarehouseSyncFields(payload) {
     "days",
     "expired_at",
     "cost",
+    "supply_id",
     "package_slots",
     "warehouse_password",
     "warehouse_backup_email",
@@ -85,18 +188,14 @@ async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, upd
   }
 
   const slot = matchingSlots[0];
-  const slotUpdates = { [AS.UPDATED_AT]: trx.fn.now() };
-  if (payload.warehouse_password !== undefined) slotUpdates[AS.PASSWORD] = payload.warehouse_password || null;
-  else if (payload.slot !== undefined) slotUpdates[AS.PASSWORD] = payload.slot || null;
-  if (payload.warehouse_backup_email !== undefined) slotUpdates[AS.BACKUP_EMAIL] = payload.warehouse_backup_email || null;
-  if (payload.warehouse_two_fa !== undefined) slotUpdates[AS.TWO_FA] = payload.warehouse_two_fa || null;
-  if (payload.warehouse_otp_type !== undefined) slotUpdates[AS.OTP_TYPE] = payload.warehouse_otp_type || null;
-  else if (payload.otp_type !== undefined) slotUpdates[AS.OTP_TYPE] = payload.otp_type || null;
-  if (payload.note !== undefined) slotUpdates[AS.SERVICE_NOTE] = payload.note || null;
-  if (payload.days !== undefined) slotUpdates[AS.DAYS] = Number(updatedOrder.days || 0) || null;
-  if (payload.expired_at !== undefined) slotUpdates[AS.EXPIRED_AT] = updatedOrder.expired_at || null;
+  const slotUpdates = buildPreservedSlotUpdates(trx, payload, {
+    days: payload.days !== undefined ? updatedOrder.days : undefined,
+    expiredAt: payload.expired_at !== undefined ? updatedOrder.expired_at : undefined,
+  });
 
-  await trx(TABLES.ACCOUNT_SLOTS).where(AS.ID, slot[AS.ID]).update(slotUpdates);
+  if (Object.keys(slotUpdates).length > 1) {
+    await trx(TABLES.ACCOUNT_SLOTS).where(AS.ID, slot[AS.ID]).update(slotUpdates);
+  }
 
   if (payload.information_order !== undefined) {
     const nextAccountUsername = normalizeWarehouseAccountUsername(updatedOrder);
@@ -106,24 +205,27 @@ async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, upd
       .update({ [A.ACCOUNT_USERNAME]: nextAccountUsername, [A.UPDATED_AT]: trx.fn.now() });
   }
 
-  const packageUpdates = { [PP.UPDATED_AT]: trx.fn.now() };
-  if (payload.cost !== undefined) packageUpdates[PP.COST] = Number(updatedOrder.cost || 0);
-  if (payload.package_slots !== undefined) packageUpdates[PP.SLOT] = Number(payload.package_slots || 0) || null;
-  const packageHasBusinessChanges = Object.keys(packageUpdates).length > 1;
-  let packageProductId = null;
-  if (packageHasBusinessChanges) {
-    const matchingPackages = await trx(TABLES.PACKAGE_PRODUCT)
-      .where({ [PP.ACCOUNT_ID]: account[A.ID], [PP.PRODUCT_NAME_ID]: oldProductNameId })
-      .forUpdate();
-    if (matchingPackages.length > 1) {
-      throw new Error(`Không thể đồng bộ kho gói: tài khoản ${oldAccountUsername} có nhiều gói cùng dịch vụ.`);
-    }
-    if (matchingPackages.length === 1) {
-      packageProductId = matchingPackages[0][PP.ID];
-      await trx(TABLES.PACKAGE_PRODUCT).where(PP.ID, packageProductId).update(packageUpdates);
-    }
-  }
+  const updatedPackageIds = await syncMatchingPackageProductsInTrx(trx, {
+    accountId: account[A.ID],
+    productNameId: oldProductNameId,
+    slotId: slot[AS.ID],
+    accountUsername: oldAccountUsername,
+    cost: payload.cost !== undefined ? updatedOrder.cost : undefined,
+    supplyId: payload.supply_id !== undefined ? updatedOrder.supply_id : undefined,
+    packageSlots: payload.package_slots,
+  });
 
-  return { accountId: account[A.ID], slotId: slot[AS.ID], packageProductId };
+  return {
+    accountId: account[A.ID],
+    slotId: slot[AS.ID],
+    packageProductId: updatedPackageIds[0] || null,
+  };
 }
-module.exports = { syncExistingImportOrderToWarehouseInTrx };
+
+module.exports = {
+  pickNonEmptyText,
+  resolveImportSupplierNameInTrx,
+  buildPreservedSlotUpdates,
+  syncMatchingPackageProductsInTrx,
+  syncExistingImportOrderToWarehouseInTrx,
+};

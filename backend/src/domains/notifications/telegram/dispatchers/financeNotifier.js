@@ -1,7 +1,9 @@
 const { db, TABLES } = require("@/db");
 const telegramClient = require("@/domains/notifications/telegram/core/telegramClient");
 const systemConfigService = require("@/domains/system/services/systemConfigService");
-const { TELEGRAM_FINANCE_TOPIC_ID, TELEGRAM_CHAT_ID } = require("@/domains/notifications/telegram/core/constants");
+const constants = require("@/domains/notifications/telegram/core/constants");
+const { escapeHtml } = require("@/domains/notifications/telegram/builders/formatters");
+const { getVietnamDateTimeString, formatDateDisplay } = require("@/utils/time");
 
 function isFinanceNotificationEnabled() {
   const enabled = systemConfigService.get("SEND_FINANCE_DELTA_NOTIFICATION");
@@ -18,11 +20,52 @@ function notifyFinanceDelta(messageHtml) {
   if (!isFinanceNotificationEnabled()) return;
 
   telegramClient.enqueueMessage({
-    chat_id: TELEGRAM_CHAT_ID,
-    message_thread_id: TELEGRAM_FINANCE_TOPIC_ID,
+    chat_id: constants.TELEGRAM_CHAT_ID,
+    message_thread_id: constants.TELEGRAM_FINANCE_TOPIC_ID,
     text: messageHtml,
     parse_mode: "HTML",
   });
+}
+
+function notifyWebhookTransfer(data, eventType) {
+  if (!isFinanceNotificationEnabled()) return;
+
+  const { payment, amount, transferType, gateway, accountNumber, content, referenceCode, transactionDate } = data;
+  const identity = payment?.receiptId || data.transaction_id || data.id;
+  const topic = constants.TELEGRAM_FINANCE_TOPIC_ID;
+  if (!identity || !Number.isSafeInteger(Number(topic)) || Number(topic) <= 0) return;
+
+  const isOutbound = transferType === "out";
+  const matched = Boolean(payment?.matched);
+  const title = isOutbound ? "🔴 BIẾN ĐỘNG TIỀN RA"
+    : matched ? "🟢 ĐÃ NHẬN TIỀN" : "🟢 TIỀN VÀO CHƯA PHÂN BỔ";
+  const localDate = typeof transactionDate === "string" && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(transactionDate)
+    ? transactionDate.replace("T", " ") : null;
+  const date = localDate || (transactionDate && !Number.isNaN(Date.parse(transactionDate))
+    ? getVietnamDateTimeString(transactionDate) : "");
+  const [day, time] = date.split(" ");
+  const order = payment?.id_order;
+  const batch = payment?.batchCode;
+  const reference = referenceCode || data.transaction_id || data.id;
+
+  const text = [
+    `<b>${title}</b>`,
+    `${isOutbound ? "💸" : "💰"} Số tiền <b>${Number(amount).toLocaleString("vi-VN")} đồng</b>`,
+    `🏦 ${escapeHtml(gateway)}${accountNumber ? ` · <code>${escapeHtml(accountNumber)}</code>` : ""}`,
+    !isOutbound && matched && order && `🧾 Đơn hàng <code>${escapeHtml(order)}</code>`,
+    !isOutbound && matched && batch && `🧾 Đợt thanh toán <code>${escapeHtml(batch)}</code>`,
+    content && `💬 ${escapeHtml(content)}`,
+    reference && `📌 Giao dịch <code>${escapeHtml(reference)}</code>`,
+    day && `🕒 ${formatDateDisplay(day)} · ${time}`,
+    !matched && (isOutbound ? "⏳ Biên lai chờ gán" : "⚠️ Chưa tìm thấy đơn hàng tương ứng"),
+  ].filter(Boolean).join("\n");
+
+  return telegramClient.enqueueMessage({
+    chat_id: constants.TELEGRAM_CHAT_ID,
+    message_thread_id: topic,
+    text,
+    parse_mode: "HTML",
+  }, { eventType, idempotencyKey: `webhook-transfer:${eventType}:${identity}` });
 }
 
 const buildFlowLine = (label, afterVal, deltaVal) => {
@@ -138,4 +181,5 @@ async function notifyFinanceMonthlyDelta({
 module.exports = {
   notifyFinanceDelta,
   notifyFinanceMonthlyDelta,
+  notifyWebhookTransfer,
 };

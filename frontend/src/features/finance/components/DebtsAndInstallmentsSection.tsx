@@ -14,12 +14,14 @@ import {
   Plus,
   PlusCircle,
   RefreshCw,
+  Settings2,
   Trash2,
   Wallet,
 } from "lucide-react";
 import { InstallmentModal } from "./InstallmentModal";
 const PersonalAssetsModal = lazy(() => import("./PersonalAssetsModal").then((module) => ({ default: module.PersonalAssetsModal })));
 import { DebtPaymentModal } from "./DebtPaymentModal";
+import { VpbankInstrumentConfigModal } from "./VpbankInstrumentConfigModal";
 
 interface Props {
   installments: Installment[];
@@ -116,6 +118,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
 
   const [debtModalOpen, setDebtModalOpen] = useState(false);
   const [editingDebt, setEditingDebt] = useState<PersonalAsset | null>(null);
+  const [vpbankConfig, setVpbankConfig] = useState<{ item: PersonalAsset; kind: "CREDIT_CARD" | "OVERDRAFT" } | null>(null);
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [payingInstallment, setPayingInstallment] = useState<Installment | null>(null);
@@ -530,9 +533,14 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                 const vpbank = item.vpbankCredit;
                 const statement = vpbank?.latestStatement;
                 const observedLimit = vpbank?.availableLimit ?? null;
+                const overdraft = item.vpbankOverdraft?.appBalanceObservation;
+                const vpbankKind = item.isPayable && /^vpbank$/i.test(item.bankName?.trim() ?? "")
+                  && (item.debtKind === "CREDIT_CARD" || item.debtKind === "OVERDRAFT")
+                  ? item.debtKind : null;
                 const hasLimit = item.isPayable && Number.isFinite(limit) && limit > 0;
-                const limitDifference = limit - item.amount;
-                const estimatedDebt = hasLimit && observedLimit !== null ? limit - observedLimit : null;
+                const observedUsed = overdraft ? Math.max(0, -overdraft.amount)
+                  : hasLimit && observedLimit !== null ? limit - observedLimit : null;
+                const limitDifference = observedLimit ?? (limit - (observedUsed ?? item.amount));
 
                 return (
                   <div key={item.id} className="py-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 hover:bg-slate-800/20 px-2 rounded-lg transition-colors">
@@ -561,6 +569,17 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                     </div>
 
                     <div className="flex items-center gap-1">
+                      {vpbankKind && (
+                        <button
+                          type="button"
+                          onClick={() => setVpbankConfig({ item, kind: vpbankKind })}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                          title="Cấu hình VPBank"
+                          aria-label={`Cấu hình VPBank cho ${item.name}`}
+                        >
+                          <Settings2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {item.isPayable && (
                         <button
                           type="button"
@@ -588,30 +607,45 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    {hasLimit || observedLimit !== null || statement ? (
+                    {hasLimit || observedLimit !== null || overdraft || statement ? (
                       <dl className="col-span-2 space-y-1 text-xs">
                         {hasLimit && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                          <dt className="text-slate-300">{estimatedDebt !== null ? "Dư nợ ước tính hiện tại / Hạn mức" : "Dư nợ / Hạn mức"}</dt>
-                          <dd className="font-mono font-bold text-rose-300">
-                            {formatNumber(estimatedDebt ?? item.amount)} <span className="font-medium text-slate-300">/ {formatVND(limit)}</span>
+                          <dt className="text-slate-300">Hạn mức còn lại / Tổng hạn mức</dt>
+                          <dd className="font-mono font-bold text-cyan-300">
+                            {formatNumber(observedUsed === null ? Math.max(0, limitDifference) : limitDifference)} <span className="font-medium text-slate-300">/ {formatVND(limit)}</span>
                           </dd>
                         </div>}
-                        {observedLimit !== null && (
+                        {hasLimit && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <dt className="text-slate-300">Dư nợ hiện tại</dt>
+                            <dd className="font-mono font-semibold text-rose-300">{formatVND(item.amount)}</dd>
+                          </div>
+                        )}
+                        {overdraft && (
                           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                             <dt className="text-slate-300">
-                              Hạn mức khả dụng (VPBank)
+                              Số dư thấu chi (VPBank)
+                              <span className="ml-2 text-slate-400">{formatDateVN(overdraft.observedAt)}</span>
+                            </dt>
+                            <dd className="font-mono font-semibold text-rose-300">{formatVND(overdraft.amount)}</dd>
+                          </div>
+                        )}
+                        {observedUsed !== null && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <dt className="text-slate-300">
+                              Hạn mức đã sử dụng (VPBank)
                               {vpbank?.availableLimitObservedAt && <span className="ml-2 text-slate-400">{formatDateVN(vpbank.availableLimitObservedAt)}</span>}
                             </dt>
+                            <dd className="font-mono font-semibold text-rose-300">{formatVND(observedUsed)}</dd>
+                          </div>
+                        )}
+                        {!hasLimit && observedLimit !== null && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <dt className="text-slate-300">Hạn mức còn lại (VPBank)</dt>
                             <dd className="font-mono font-semibold text-cyan-300">{formatVND(observedLimit)}</dd>
                           </div>
                         )}
-                        {hasLimit && observedLimit === null && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <dt className="text-slate-300">Hạn mức còn lại</dt>
-                            <dd className="font-mono font-semibold text-cyan-300">{formatVND(Math.max(0, limitDifference))}</dd>
-                          </div>
-                        )}
-                        {hasLimit && observedLimit === null && limitDifference < 0 && (
+                        {hasLimit && limitDifference < 0 && (
                           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-amber-300">
                             <dt>Vượt hạn mức</dt>
                             <dd className="font-mono font-semibold">{formatVND(-limitDifference)}</dd>
@@ -871,6 +905,16 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
       </GlassCard>
 
       {/* Modals */}
+      {vpbankConfig && (
+        <VpbankInstrumentConfigModal
+          targetKind={vpbankConfig.kind}
+          targetId={vpbankConfig.item.id}
+          targetName={vpbankConfig.item.name}
+          initialAccountNumber={vpbankConfig.item.debtAccountNumber}
+          onClose={() => setVpbankConfig(null)}
+          onSaved={() => notify.success("Đã lưu cấu hình VPBank")}
+        />
+      )}
       <InstallmentModal
         isOpen={installmentModalOpen}
         onClose={() => setInstallmentModalOpen(false)}

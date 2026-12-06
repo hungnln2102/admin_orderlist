@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/shared/context/AuthContext";
+import { getDefaultAdminRoute } from "@/routes/mobileWebView";
 
 interface UseLoginReturn {
   email: string;
@@ -27,7 +28,7 @@ export const useLogin = (): UseLoginReturn => {
 
     try {
       await login(email, password);
-      navigate("/dashboard", { replace: true });
+      navigate(getDefaultAdminRoute(), { replace: true });
     } catch (err: any) {
       setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
     } finally {

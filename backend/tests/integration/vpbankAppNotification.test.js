@@ -10,7 +10,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   process.env.DATABASE_URL = testDatabaseUrl;
   require("module-alias/register");
   const { db, TABLES, COLS } = require("@/db");
-  const { processVpbankAppNotification } = require("@/domains/finance/services/vpbankAppNotificationService");
+  const { applyVpbankBankMovementInTrx, processVpbankAppNotification, validateAndNormalizePayload } = require("@/domains/finance/services/vpbankAppNotificationService");
   const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
 
   test.after(() => db.destroy());
@@ -95,6 +95,19 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         .where(COLS.FINANCIAL_ACCOUNT_LEDGER.ID, log1.financial_account_ledger_id)
         .first();
       assert.equal(Number(personalLedger.receipt_id), firstResult.receiptId);
+
+      const emailEvidence = validateAndNormalizePayload({
+        accountMask: personalAccNum,
+        direction: "out",
+        amount: 50000,
+        balance: 1180000,
+        occurredAt: new Date(t1 - 1000).toISOString(),
+        bankReference: "VPBEMAIL123",
+      });
+      const emailMatch = await db.transaction((trx) =>
+        applyVpbankBankMovementInTrx(trx, personalId, { ...emailEvidence, fromEmail: true }));
+      assert.equal(emailMatch.duplicate, true);
+      assert.equal(Number(emailMatch.transactionId), firstResult.transactionId);
 
       // 2. Gửi lại cùng fingerprint -> idempotent
       const dupResult = await processVpbankAppNotification({

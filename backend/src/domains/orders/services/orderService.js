@@ -18,7 +18,13 @@ const {
   purchaseColumn, supplierLogOrderColumn,
 } = require("./orderStorage");
 const { emitOrderEvent, isCustomerMavryk } = require("./orderMutationEvents");
-const { syncExistingImportOrderToWarehouseInTrx } = require("./orderWarehouseSyncService");
+const {
+  pickNonEmptyText,
+  resolveImportSupplierNameInTrx,
+  buildPreservedSlotUpdates,
+  syncMatchingPackageProductsInTrx,
+  syncExistingImportOrderToWarehouseInTrx,
+} = require("./orderWarehouseSyncService");
 const { renewOrder } = require("./orderRenewalService");
 
 // Các sub-services phân rã theo Giai Đoạn 4 (Master Refactoring Plan)
@@ -337,37 +343,34 @@ async function createOrder(payload, purchase = false) {
 
       let warehouseSlotId;
       if (stockId && nameId && isSaveToWarehouse) {
-        const existingService = await trx(TABLES.STOCK_SERVICES)
+        let existingService = await trx(TABLES.STOCK_SERVICES)
           .where({
-            account_id: stockId,
-            name_id: nameId,
+            [AS.ACCOUNT_ID]: stockId,
+            [AS.NAME_ID]: nameId,
+            [AS.VARIANT_TAG]: warehouseTag,
           })
-          .where(AS.VARIANT_TAG, warehouseTag)
-          .forUpdate().first();
+          .forUpdate()
+          .first();
+
+        if (!existingService) {
+          const untaggedSlots = await trx(TABLES.STOCK_SERVICES)
+            .where({ [AS.ACCOUNT_ID]: stockId, [AS.NAME_ID]: nameId })
+            .whereRaw("NULLIF(BTRIM(COALESCE(??, '')), '') IS NULL", [AS.VARIANT_TAG])
+            .forUpdate();
+          if (untaggedSlots.length === 1) {
+            existingService = untaggedSlots[0];
+          }
+        }
 
         if (existingService) {
           warehouseSlotId = existingService.id;
-          // Đã có trong kho -> Luôn đồng bộ dữ liệu mới (kể cả khi không lưu kho)
-          const updateData = {
-            password: payload.warehouse_password || payload.slot || existingService.password,
-            [AS.VARIANT_TAG]: warehouseTag,
-            expired_at: payload.expired_at ? new Date(payload.expired_at) : existingService.expired_at,
-            service_note: payload.note || existingService.service_note,
-            updated_at: new Date(),
-          };
-          if (payload.warehouse_backup_email !== undefined && payload.warehouse_backup_email !== "") {
-            updateData.backup_email = payload.warehouse_backup_email;
-          }
-          if (payload.warehouse_two_fa !== undefined && payload.warehouse_two_fa !== "") {
-            updateData.two_fa = payload.warehouse_two_fa;
-          }
-          if (payload.warehouse_otp_type !== undefined && payload.warehouse_otp_type !== "") {
-            updateData.otp_type = payload.warehouse_otp_type;
-          } else if (payload.otp_type !== undefined && payload.otp_type !== "") {
-            updateData.otp_type = payload.otp_type;
-          }
+          const updateData = buildPreservedSlotUpdates(trx, payload, {
+            days: createdOrder.days,
+            expiredAt: payload.expired_at || createdOrder.expired_at,
+            variantTag: warehouseTag,
+          });
           await trx(TABLES.STOCK_SERVICES)
-            .where({ id: existingService.id })
+            .where({ [AS.ID]: existingService.id })
             .update(updateData);
           console.log(`✅ [WarehouseSync] Đã đồng bộ dữ liệu mới cho tài khoản "${accountUsername}" từ đơn ${id_order}`);
         } else {
@@ -376,14 +379,14 @@ async function createOrder(payload, purchase = false) {
             account_id: stockId,
             name_id: nameId,
             slot_index: 1,
-            password: payload.warehouse_password || payload.slot || null,
+            password: pickNonEmptyText(payload.warehouse_password),
             [AS.VARIANT_TAG]: warehouseTag,
-            backup_email: payload.warehouse_backup_email || "",
-            two_fa: payload.warehouse_two_fa || null,
-            otp_type: payload.warehouse_otp_type || payload.otp_type || null,
+            backup_email: pickNonEmptyText(payload.warehouse_backup_email) || "",
+            two_fa: pickNonEmptyText(payload.warehouse_two_fa),
+            otp_type: pickNonEmptyText(payload.warehouse_otp_type) || pickNonEmptyText(payload.otp_type),
             expired_at: payload.expired_at ? new Date(payload.expired_at) : null,
             status: "AVAILABLE",
-            service_note: payload.note || null,
+            service_note: pickNonEmptyText(payload.note),
             created_at: new Date(),
             updated_at: new Date(),
           }).returning(AS.ID);
@@ -402,18 +405,24 @@ async function createOrder(payload, purchase = false) {
         });
       }
 
-      // 4. Check & Sync Package Product (warehouse.package_products)
-      if (isSaveToPackage && stockId && nameId) {
-        if (!warehouseSlotId) throw new Error("Chưa lưu được dịch vụ vào Kho Hàng.");
-        const existingPackage = await trx(TABLES.PACKAGE_PRODUCT)
-          .where({
-            product_name_id: nameId,
-            account_id: stockId,
-            [PP.ACCOUNT_SLOT_ID]: warehouseSlotId,
-          })
-          .first();
+      // 4. Đối chiếu và đồng bộ Kho Gói Sản Phẩm (warehouse.package_products)
+      if (stockId && nameId) {
+        if (isSaveToPackage && !warehouseSlotId) {
+          throw new Error("Chưa lưu được dịch vụ vào Kho Hàng.");
+        }
 
-        if (!existingPackage) {
+        const updatedPackageIds = await syncMatchingPackageProductsInTrx(trx, {
+          accountId: stockId,
+          productNameId: nameId,
+          slotId: warehouseSlotId || null,
+          accountUsername,
+          cost: createdOrder.cost,
+          supplyId: createdOrder.supply_id,
+        });
+
+        if (updatedPackageIds.length > 0) {
+          console.log(`📦 [PackageSync] Đã đối chiếu & cập nhật giá/NCC cho gói #${updatedPackageIds[0]} (${accountUsername})`);
+        } else if (isSaveToPackage) {
           let storageAccountId = null;
           if (payload.storage_account_username && String(payload.storage_account_username).trim()) {
             const storageAccUser = String(payload.storage_account_username).trim().toLowerCase();
@@ -433,30 +442,24 @@ async function createOrder(payload, purchase = false) {
             }
           }
 
-          let supplierName = payload.supply_id || "Mavryk";
-          if (typeof supplierName === "number" || !isNaN(Number(supplierName))) {
-            const sup = await trx(TABLES.SUPPLIER).where("id", Number(supplierName)).first();
-            if (sup) supplierName = sup.supplier_name || sup.ncc_name || supplierName;
-          }
+          const supplierName = await resolveImportSupplierNameInTrx(trx, createdOrder.supply_id);
 
           await trx(TABLES.PACKAGE_PRODUCT).insert({
             [PP.ACCOUNT_SLOT_ID]: warehouseSlotId,
-            product_name_id: nameId,
-            account_id: stockId,
-            package_name: productName.trim(),
-            supplier: supplierName,
-            cost: Number(payload.cost || 0),
-            slot: Number(payload.package_slots || 2),
-            match_rule: payload.package_match_rule || "information",
-            package_note: payload.note || null,
-            storage_account_id: storageAccountId,
-            storage_total: payload.storage_total || null,
-            created_at: new Date(),
-            updated_at: new Date(),
+            [PP.PRODUCT_NAME_ID]: nameId,
+            [PP.ACCOUNT_ID]: stockId,
+            [PP.PACKAGE_NAME]: productName.trim(),
+            [PP.SUPPLIER]: supplierName,
+            [PP.COST]: Number(createdOrder.cost || 0),
+            [PP.SLOT]: Number(payload.package_slots || 2),
+            [PP.MATCH_RULE]: payload.package_match_rule || "information",
+            [PP.PACKAGE_NOTE]: pickNonEmptyText(payload.note),
+            [PP.STORAGE_ACCOUNT_ID]: storageAccountId,
+            [PP.STORAGE_TOTAL]: payload.storage_total || null,
+            [PP.CREATED_AT]: new Date(),
+            [PP.UPDATED_AT]: new Date(),
           });
           console.log(`📦 [PackageSync] Đã tự động tạo mới Gói sản phẩm cho tài khoản "${accountUsername}" - dịch vụ ID ${nameId}`);
-        } else {
-          console.log(`📦 [PackageSync] Gói sản phẩm cho tài khoản "${accountUsername}" đã tồn tại, bỏ qua.`);
         }
       }
     }

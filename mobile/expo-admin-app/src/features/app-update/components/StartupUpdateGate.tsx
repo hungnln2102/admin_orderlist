@@ -6,7 +6,7 @@ import { StartupLoadingScreen } from "./StartupLoadingScreen";
 const CHECK_TIMEOUT_MS = 8_000;
 type Phase = "checking" | "downloading" | "applying" | "ready";
 
-export function StartupUpdateGate({ children }: PropsWithChildren) {
+export function StartupUpdateGate({ children, showVersionDetails = true }: PropsWithChildren<{ showVersionDetails?: boolean }>) {
   const updates = useUpdates();
   const [phase, setPhase] = useState<Phase>(isEnabled && updates.restartCount === 0 ? "checking" : "ready");
   const [updateFailed, setUpdateFailed] = useState(false);
@@ -74,7 +74,8 @@ export function StartupUpdateGate({ children }: PropsWithChildren) {
   const runningId = running.updateId ?? "Không có ID cập nhật";
   const runningDate = running.createdAt?.toLocaleString("vi-VN") ?? "Không có ngày phát hành";
   const source = !isEnabled ? "Cập nhật qua Expo đang tắt"
-    : running.isEmbeddedLaunch ? "Bản kèm APK" : running.channel ? `Bản OTA · ${running.channel}` : "Bản OTA";
+    : running.isEmbeddedLaunch || running.isEmergencyLaunch ? "Bản kèm APK"
+    : running.channel ? `Bản OTA · ${running.channel}` : "Bản OTA";
   if (phase !== "ready") {
     return (
       <StartupLoadingScreen
@@ -87,14 +88,14 @@ export function StartupUpdateGate({ children }: PropsWithChildren) {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
+      {showVersionDetails && <View style={styles.header}>
         <Text style={styles.headerTitle}>Phiên bản đang chạy</Text>
         <Text style={styles.meta}>ID: {runningId}</Text>
         <Text style={styles.meta}>Ngày: {runningDate}</Text>
         <Text style={styles.meta}>Nguồn: {source}</Text>
         {running.runtimeVersion && <Text style={styles.meta}>Runtime: {running.runtimeVersion}</Text>}
         {updateFailed && <Text style={styles.warning}>Cập nhật chưa hoàn tất. Đang dùng phiên bản hiện tại.</Text>}
-      </View>
+      </View>}
       {children}
     </View>
   );

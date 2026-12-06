@@ -20,6 +20,7 @@ import {
 const PersonalAssetsModal = lazy(() => import("./PersonalAssetsModal").then((module) => ({ default: module.PersonalAssetsModal })));
 import { PersonalBankAccountModal } from "./PersonalBankAccountModal";
 import { PersonalFinanceBalanceLogSection } from "./PersonalFinanceBalanceLogSection";
+import { VpbankInstrumentConfigModal } from "./VpbankInstrumentConfigModal";
 
 interface Props {
   assets: PersonalAsset[];
@@ -51,6 +52,12 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
   const [modalDefaultType, setModalDefaultType] = useState<PersonalAssetType>("SAVINGS");
   const [accountFilter, setAccountFilter] = useState<"ALL" | "SHOP" | "PERSONAL">("ALL");
   const [settingDefaultBankId, setSettingDefaultBankId] = useState<number | null>(null);
+  const [vpbankTarget, setVpbankTarget] = useState<{
+    id: number;
+    name: string;
+    accountNumber?: string;
+    cardNumber?: string | null;
+  } | null>(null);
 
   const savingsList = assets.filter(
     (a) => a.type === "SAVINGS" || a.type === "CASH_BANK" || a.type === "GOLD_INVESTMENT"
@@ -484,6 +491,22 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
 
                       {/* Cột 5: Thao Tác */}
                       <td className="py-3 px-4 text-center">
+                        {(acc.subType === "SHOP_BANK" || acc.subType === "PERSONAL_BANK") &&
+                          (acc.subType === "SHOP_BANK" || acc.rawItem.bankAccountId) &&
+                          /vp\s*bank|việt nam thịnh vượng/i.test(acc.bankName) && (
+                            <button
+                              type="button"
+                              className="mb-1 text-xs text-cyan-300 hover:underline"
+                              onClick={() => setVpbankTarget({
+                                id: Number(acc.subType === "SHOP_BANK" ? acc.rawItem.id : acc.rawItem.bankAccountId),
+                                name: acc.bankName,
+                                accountNumber: acc.accountNumber === "-" ? undefined : acc.accountNumber,
+                                cardNumber: acc.cardLastDigits,
+                              })}
+                            >
+                              Cấu hình VPBank
+                            </button>
+                          )}
                         {acc.subType === "SHOP_BANK" ? (
                           <button
                             type="button"
@@ -559,6 +582,16 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
         onSuccess={() => window.location.reload()}
         editingItem={editingBankItem}
       />
+      {vpbankTarget && (
+        <VpbankInstrumentConfigModal
+          targetKind="PERSONAL_BANK_ACCOUNT"
+          targetId={vpbankTarget.id}
+          targetName={vpbankTarget.name}
+          initialAccountNumber={vpbankTarget.accountNumber}
+          initialCardNumber={vpbankTarget.cardNumber}
+          onClose={() => setVpbankTarget(null)}
+        />
+      )}
     </div>
   );
 };

@@ -58,6 +58,7 @@ if (candidateSuppliers.length === 1) {
     receiptId,
     bankPaidAmount: transferAmount,
     source: "WEBHOOK",
+    hasBankTransferNotification: !isReplay,
   });
   return {
     success: true,

@@ -1,5 +1,5 @@
-import React from "react";
-import { Search, Filter, DollarSign, CheckCircle2, Clock, Calendar } from "lucide-react";
+import React, { useState } from "react";
+import { Search, Filter, DollarSign, CheckCircle2, Clock, Calendar, ChevronDown, ChevronUp } from "lucide-react";
 import { OrderDatasetKey } from "../types";
 import { ORDER_STATUS, ORDER_STATUS_LABELS } from "../constants/orderStatus";
 import { CustomSelect } from "@/shared/components";
@@ -62,6 +62,8 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
   refundedCount = 0,
   canceledCount = 0,
 }) => {
+  const [showMobileStats, setShowMobileStats] = useState(false);
+
   const DATASET_TABS_CONFIG = [
     {
       key: "active" as OrderDatasetKey,
@@ -214,13 +216,47 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 sm:space-y-6">
+      {/* Mobile Collapsible Summary Strip (< 640px) */}
+      <div className="sm:hidden">
+        <button
+          type="button"
+          onClick={() => setShowMobileStats((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/75 px-3 py-2 text-left transition active:scale-[0.99]"
+        >
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <span className="shrink-0 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+              Thống kê
+            </span>
+            <span className="truncate font-mono font-bold text-white">
+              {statCards[0]?.mainValue}
+            </span>
+            {statCards[1] && (
+              <span className="truncate text-[11px] text-slate-400">
+                · {statCards[1].mainValue}
+              </span>
+            )}
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-cyan-300">
+            {showMobileStats ? (
+              <>
+                Thu gọn <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                Chi tiết <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            )}
+          </span>
+        </button>
+      </div>
+
       {/* Stat Cards Summary (Dynamic Count Dual-Value Cards) */}
-      <div className={`grid gap-4 ${getGridColsClass()}`}>
+      <div className={`${showMobileStats ? "grid" : "hidden"} sm:grid gap-3 sm:gap-4 ${getGridColsClass()}`}>
         {statCards.map((card, idx) => (
           <div
             key={idx}
-            className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl flex flex-col justify-between space-y-2 shadow-lg"
+            className="bg-slate-900/60 p-3.5 sm:p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl flex flex-col justify-between space-y-2 shadow-lg"
           >
             <div className="flex items-center justify-between">
               <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">
@@ -245,8 +281,38 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         ))}
       </div>
 
-      {/* Dataset Tabs (4 Tabs) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Mobile Horizontal Scroll Dataset Tabs (< 640px) */}
+      <div className="sm:hidden -mx-0.5 flex gap-2 overflow-x-auto px-0.5 pb-1">
+        {DATASET_TABS_CONFIG.map((tab) => {
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => onTabChange(tab.key)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                isActive
+                  ? `bg-slate-900 ${tab.borderColor} ${tab.activeText} shadow-md`
+                  : "border-slate-800/70 bg-slate-900/50 text-slate-300"
+              }`}
+            >
+              <span className="whitespace-nowrap">{tab.label}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                  isActive
+                    ? "bg-white/12 text-white"
+                    : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                {new Intl.NumberFormat("vi-VN").format(tab.count)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Dataset Tabs (4 Tabs on Tablet/Desktop) */}
+      <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {DATASET_TABS_CONFIG.map((tab) => {
           const isActive = activeTab === tab.key;
           return (
@@ -293,7 +359,7 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
       </div>
 
       {/* Filter and Search Controls Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-slate-900/40 p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl">
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-4 bg-slate-900/40 p-3 sm:p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl">
         {/* Search Input */}
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />

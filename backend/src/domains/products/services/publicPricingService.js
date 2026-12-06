@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { db, TABLES, COLS } = require("@/db");
 const { convert: htmlToText } = require("html-to-text");
+const { parseVariantDurationAndGroup } = require("../utils/variantDuration");
 
 const P_COLS = COLS.PRODUCT;
 const V_COLS = COLS.VARIANT;
@@ -17,49 +18,6 @@ const DEFAULT_CATEGORY_ORDER = [
   "Bảo mật & Tiện ích",
   "Khác",
 ];
-
-const DURATION_SUFFIX_REGEX = /--(\d+)\s*([dmy])$/i;
-
-/**
- * Phân giải hậu tố --xm / --xd / --xy từ display_name thành thời hạn hiển thị,
- * số tháng quy đổi để sắp xếp và khóa gom nhóm đoạn đầu biến thể.
- */
-function parseVariantDurationAndGroup(displayName, variantName) {
-  const rawDisplay = String(displayName || "").trim();
-  const rawVariant = String(variantName || "").trim();
-  const match = rawDisplay.match(DURATION_SUFFIX_REGEX);
-
-  let duration = "";
-  let durationMonths = null;
-  let prefix = rawDisplay;
-
-  if (match) {
-    const amount = Number(match[1]);
-    const unit = match[2].toLowerCase();
-    prefix = rawDisplay.slice(0, match.index).trim();
-
-    if (Number.isFinite(amount) && amount > 0) {
-      if (unit === "m") {
-        durationMonths = amount;
-        duration = `${amount} tháng`;
-      } else if (unit === "y") {
-        durationMonths = amount * 12;
-        duration = `${amount * 12} tháng`;
-      } else if (unit === "d") {
-        durationMonths = Number((amount / 30).toFixed(4));
-        duration = `${amount} ngày`;
-      }
-    }
-  }
-
-  const variantGroup = (prefix || rawVariant || rawDisplay).toLowerCase();
-
-  return {
-    duration,
-    durationMonths,
-    variantGroup,
-  };
-}
 
 function resolveCategoryName(rawCategory) {
   const cleaned = String(rawCategory || "").trim();

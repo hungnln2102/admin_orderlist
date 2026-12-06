@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { fetchCachedJson, invalidateApiCache } from "@/shared/api/apiCache";
+import { isMobileWebView } from "@/routes/mobileWebView";
 import {
   WarehouseAccountItem,
   WarehouseServiceSlot,
@@ -393,6 +394,10 @@ export function useWarehouseData() {
 
   const openLocalBrowser = useCallback(
     async (accountId: number, slotId: number) => {
+      if (isMobileWebView()) {
+        notification.info("Mở phiên đăng nhập tự động cần Mavryk Warehouse Browser Helper trên máy Windows.");
+        return;
+      }
       if (localBrowserOpeningRef.current) return;
       localBrowserOpeningRef.current = true;
       setOpeningSlotId(slotId);
@@ -449,6 +454,15 @@ export function useWarehouseData() {
       const url = (isAbsolute || isDomain) && URL.canParse(normalizedUrl) ? new URL(normalizedUrl) : null;
       if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
         notification.error("Đường dẫn đăng nhập phải là URL HTTP hoặc HTTPS hợp lệ.");
+        return;
+      }
+
+      if (isMobileWebView()) {
+        if (url.protocol !== "https:") {
+          notification.error("Ứng dụng Android chỉ mở đường dẫn đăng nhập HTTPS.");
+          return;
+        }
+        window.open(url.href, "_blank", "noopener,noreferrer");
         return;
       }
 
