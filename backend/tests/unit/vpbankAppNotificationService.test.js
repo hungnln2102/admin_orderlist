@@ -122,7 +122,14 @@ test("requireVpbankMobileIngestKey enforces configured API key with timing-safe 
     assert.equal(runMiddleware({}).statusCode, 401);
 
     delete process.env.VPBANK_MOBILE_INGEST_KEY;
-    assert.equal(runMiddleware({ "x-api-key": "test-vpbank-mobile-secret" }).statusCode, 401);
+    assert.deepEqual(runMiddleware({ "x-api-key": "test-vpbank-mobile-secret" }), {
+      calledNext: false,
+      statusCode: 503,
+      jsonBody: {
+        error: "VPBANK_INGEST_UNCONFIGURED",
+        message: "Máy chủ chưa cấu hình đồng bộ VPBank.",
+      },
+    });
   } finally {
     if (previous === undefined) delete process.env.VPBANK_MOBILE_INGEST_KEY;
     else process.env.VPBANK_MOBILE_INGEST_KEY = previous;

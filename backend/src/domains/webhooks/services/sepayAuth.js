@@ -31,6 +31,12 @@ function requireSepayApiKey(req, res, next) {
 }
 
 function requireVpbankMobileIngestKey(req, res, next) {
+  if (!process.env.VPBANK_MOBILE_INGEST_KEY?.trim()) {
+    return res.status(503).json({
+      error: "VPBANK_INGEST_UNCONFIGURED",
+      message: "Máy chủ chưa cấu hình đồng bộ VPBank.",
+    });
+  }
   if (isValidVpbankMobileIngestKey(req)) return next();
   return res.status(401).json({ error: "Unauthorized webhook" });
 }

@@ -107,7 +107,7 @@ export const OrderDeleteModal: React.FC<OrderDeleteModalProps> = ({
           ) : (
             <div className="p-3.5 rounded-xl border text-slate-300 leading-relaxed space-y-1 bg-red-500/10 border-red-500/20">
               <p>
-                Đơn hàng chưa thanh toán. Thao tác này sẽ{" "}
+                Đơn hàng chưa thanh toán. Nếu có mã kích hoạt chưa sử dụng, mã đó cũng sẽ bị xóa. Thao tác này sẽ{" "}
                 <strong className="text-red-400 font-bold">xóa vĩnh viễn</strong> đơn hàng nháp #{order.id_order} khỏi hệ thống.
               </p>
             </div>

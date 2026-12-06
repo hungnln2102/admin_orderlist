@@ -864,18 +864,6 @@ async function deleteOrder(id, purchase = false) {
     }
 
     const { excludeOrderFromPendingBatches } = require("@/domains/invoices/services/batchPaymentService");
-    const ensureOrderCanBeDeleted = async () => {
-      const K = COLS.ACTIVATION_KEYS;
-      const issuedKey = await trx(TABLES.ACTIVATION_KEYS)
-        .where(K.ID_ORDER, existingOrder[O_COLS.ID_ORDER])
-        .first(K.ID_ORDER);
-      if (issuedKey) {
-        throw new Error("Đơn hàng đã được cấp mã kích hoạt nên không thể xóa vĩnh viễn.");
-      }
-      await assertSupplierCostLogsUnallocated(trx, {
-        [logOrderColumn]: existingOrder[O_COLS.ID],
-      });
-    };
 
     // 1. Đơn Cần Gia Hạn (RENEW_REQUIRED) -> Chuyển sang Tab "Hết Hạn" (EXPIRED)
     // Bảo lưu an toàn 100% dữ liệu tài khoản, mật khẩu, email của khách hàng
@@ -934,8 +922,31 @@ async function deleteOrder(id, purchase = false) {
     }
 
     // 3. Đơn Chưa Thanh Toán (UNPAID) hoặc đơn nháp khác -> Xóa vĩnh viễn (Hard Delete)
-    await ensureOrderCanBeDeleted();
+    if (existingOrder[O_COLS.WAS_PAID]) {
+      throw new Error("Đơn hàng có lịch sử thanh toán nên không thể xóa vĩnh viễn.");
+    }
+
+    const K = COLS.ACTIVATION_KEYS;
+    const linkedKeys = await trx(TABLES.ACTIVATION_KEYS)
+      .where(K.ID_ORDER, existingOrder[O_COLS.ID_ORDER])
+      .forUpdate()
+      .select(K.ID, K.STATUS, K.ACTIVATED_AT, K.ACCOUNT_SLOT_ID, K.PACKAGE_PRODUCT_ID, K.ASSIGNED_ACCOUNT);
+    if (linkedKeys.some((key) => key[K.STATUS] === "ACTIVATED" || key[K.ACTIVATED_AT] ||
+      key[K.ACCOUNT_SLOT_ID] || key[K.PACKAGE_PRODUCT_ID] || key[K.ASSIGNED_ACCOUNT])) {
+      throw new Error("Mã kích hoạt của đơn đã được sử dụng nên không thể xóa vĩnh viễn.");
+    }
+    if (linkedKeys.length && status !== ORDER_STATUS.UNPAID && status !== "Chưa Thanh Toán") {
+      throw new Error("Chỉ đơn chưa thanh toán mới được xóa cùng mã kích hoạt.");
+    }
+
+    await assertSupplierCostLogsUnallocated(trx, {
+      [logOrderColumn]: existingOrder[O_COLS.ID],
+    });
     await excludeOrderFromPendingBatches(trx, existingOrder.id_order, "Đơn chưa thanh toán bị xóa");
+
+    if (linkedKeys.length) {
+      await trx(TABLES.ACTIVATION_KEYS).whereIn(K.ID, linkedKeys.map((key) => key[K.ID])).del();
+    }
 
     await trx(TABLES.ORDER_LIST).where({ id: Number(id) }).del();
     const summary = `Đã xóa vĩnh viễn đơn hàng #${existingOrder.id_order} của khách "${existingOrder.customer}" (${formatMoney(existingOrder.price)})`;

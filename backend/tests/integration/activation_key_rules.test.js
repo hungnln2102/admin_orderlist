@@ -113,6 +113,43 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
     }
   });
 
+  it("Xóa đơn chưa thanh toán cùng key chưa sử dụng và giữ lại đơn có key đã dùng", async () => {
+    for (const status of [null, "AVAILABLE", "ACTIVATED"]) {
+      const orderCode = `TEST-DELETE-${randomUUID()}`;
+      const orders = () => db(TABLES.ORDER_LIST).where(COLS.ORDER_LIST.ID_ORDER, orderCode);
+      const keys = () => db(TABLES.ACTIVATION_KEYS).where(COLS.ACTIVATION_KEYS.ID_ORDER, orderCode);
+      const events = () => db(TABLES.DOMAIN_EVENT_STORE)
+        .whereRaw("?? ->> 'id_order' = ?", [COLS.DOMAIN_EVENT_STORE.PAYLOAD, orderCode]);
+      try {
+        const [order] = await db(TABLES.ORDER_LIST)
+          .insert({ id_order: orderCode, status: "UNPAID", price: 350002 }).returning("id");
+        if (status) {
+          await db(TABLES.ACTIVATION_KEYS).insert({
+            id_order: orderCode,
+            key_code: activationKeyService.generateOrderActivationKey(),
+            status,
+            activated_at: status === "ACTIVATED" ? db.fn.now() : null,
+          });
+        }
+        if (status === "ACTIVATED") {
+          await assert.rejects(orderService.deleteOrder(order.id), /đã được sử dụng/);
+          assert.ok(await orders().first());
+          assert.ok(await keys().first());
+          assert.equal((await events()).length, 0);
+        } else {
+          assert.equal((await orderService.deleteOrder(order.id)).action, "deleted");
+          assert.equal(await orders().first(), undefined);
+          assert.equal(await keys().first(), undefined);
+          assert.equal((await events()).length, 1);
+        }
+      } finally {
+        await events().del();
+        await keys().del();
+        await orders().del();
+      }
+    }
+  });
+
   after(async () => {
     try {
       if (target) await db(TABLES.PRODUCT_NAMES).where("id", target.product_name_id).del();

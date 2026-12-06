@@ -1,5 +1,11 @@
 {
   "css.lint.unknownAtRules": "ignore",
-"scss.lint.unknownAtRules": "ignore",
-"prettier.bracketSpacing": false
+  "scss.lint.unknownAtRules": "ignore",
+  "prettier.bracketSpacing": false,
+  "androidEmulator.androidSdkPath": "C:\\Users\\Mavryk\\AppData\\Local\\admin_orderlist\\android-sdk",
+  "terminal.integrated.env.windows": {
+    "ANDROID_HOME": "C:\\Users\\Mavryk\\AppData\\Local\\admin_orderlist\\android-sdk",
+    "ANDROID_SDK_ROOT": "C:\\Users\\Mavryk\\AppData\\Local\\admin_orderlist\\android-sdk",
+    "ANDROID_AVD_HOME": "C:\\Users\\Mavryk\\AppData\\Local\\admin_orderlist\\avd"
+  }
 }
