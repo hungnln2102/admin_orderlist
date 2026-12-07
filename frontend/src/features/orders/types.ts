@@ -21,6 +21,8 @@ export interface Order {
   supplier_name?: string;
   status: string;
   payment_method?: string;
+  usdt_amount_usd?: number | null;
+  usdt_exchange_rate?: number | null;
   note?: string;
   created_at?: string;
   order_date?: string;

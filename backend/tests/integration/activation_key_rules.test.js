@@ -383,6 +383,17 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
       assert.equal(initial.statusProviderKey, "fix_ades_status");
       const initialKey = await keyQuery().first();
       assert.equal(initialKey.package_product_id, packageId);
+      const { findRoutingProviderForInput } = require("@/domains/system/services/portalSlotRoutingService");
+      const adobeOtp = (input) => findRoutingProviderForInput({ slotKey: "adobe_otp", input });
+      await db(TABLES.PACKAGE_PRODUCT).where("id", packageId).update({ provider_by_slot: { adobe_otp: "ades" } });
+      assert.deepEqual(await adobeOtp(key.key_code), {
+        provider_key: "ades", resolved_email: original.account, slotId: original.id,
+      });
+      assert.equal(await adobeOtp(original.account), null);
+      assert.equal(await adobeOtp(orderCode), null);
+      await orderQuery().update({ expired_at: new Date(Date.now() - 60_000) });
+      assert.equal(await adobeOtp(key.key_code), null);
+      await orderQuery().update({ expired_at: expiredAt });
 
       await keyQuery().update({ package_product_id: null, target_variant_tag: null });
       const packageQuery = () => db(TABLES.PACKAGE_PRODUCT).where("id", packageId);
@@ -485,9 +496,8 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
       assert.equal(quarantinedShared.target_variant_tag, suffix);
       assert.deepEqual(await db(TABLES.PACKAGE_PRODUCT).where("id", replacementPackageId), []);
       assert.equal((await db(TABLES.ACCOUNTS).where("id", replacement.accountId).first()).account_username, replacement.account);
-      const { findRoutingProviderForInput } = require("@/domains/system/services/portalSlotRoutingService");
       for (const input of [orderCode, key.key_code]) {
-        assert.deepEqual(await findRoutingProviderForInput({ slotKey: "adobe_otp", input }), { disabled: true });
+        assert.equal(await adobeOtp(input), null);
       }
       assert.equal((await orderQuery().first()).slot, replacement.account);
       const rejectedSlotQuery = () => db(TABLES.ACCOUNT_SLOTS).where("id", replacement.id);

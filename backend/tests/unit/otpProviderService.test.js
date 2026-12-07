@@ -507,6 +507,76 @@ test("probe requires an explicit service key and does not fall back to HDSD", as
   );
 });
 
+test("Adobe OTP endpoints require a key tied to a paid, unexpired order", async (t) => {
+  const express = require("express");
+  const { db } = require("../../src/db");
+  const config = require("../../src/domains/system/services/systemConfigService");
+  const provider = require("../../src/domains/system/services/otpProviderService");
+  const directOrders = require("../../src/domains/system/services/adobeOrderSourceService");
+  const routing = require("../../src/domains/system/services/portalSlotRoutingService");
+  const key = "MAVKEYABC123";
+  const email = "adobe@example.test";
+  const activeSlot = {
+    productName: "Adobe Test", productId: 5, email, slotId: 84,
+    packageId: 52, packageSlotId: 84, packageProductId: 5, providers: { adobe_otp: "ades" },
+  };
+  const queries = [];
+  let slot = activeSlot;
+  t.mock.method(db.client, "acquireConnection", async () => ({
+    query({ text, values }, callback) {
+      queries.push({ text, values });
+      callback(null, { command: "SELECT", rows: slot && values.includes(key.toLowerCase()) ? [slot] : [] });
+    },
+  }));
+  t.mock.method(db.client, "releaseConnection", async () => {});
+  const direct = t.mock.method(directOrders, "resolveAdobeRecoveryOrder", async () => null);
+  t.mock.method(require(productApiServicePath), "findRoutingProviderForInput", routing.findRoutingProviderForInput);
+  t.mock.method(config, "get", () => [{ slot_key: "adobe_otp", assigned_services: ["ades"] }]);
+  const probe = t.mock.method(provider, "probeOtpForEmail", async () => ({ found: true, otp: "123456" }));
+  const app = express();
+  app.use(express.json(), require("../../src/domains/system/routes/publicOtpRoutes"));
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, "127.0.0.1", () => resolve(instance));
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  async function request(path, body) {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    return { status: response.status, body: await response.json() };
+  }
+
+  assert.equal((await request("/otp/adobe/code", { email })).status, 400);
+  assert.equal((await request("/otp/adobe/code", { key: email })).status, 400);
+  assert.equal((await request("/otp/probe-slot", { slot_key: "adobe_otp", input: email })).status, 400);
+  assert.equal(queries.length, 0);
+  assert.equal(probe.mock.callCount(), 0);
+  assert.equal((await request("/otp/adobe/code", { key })).body.otp, "123456");
+  assert.equal((await request("/otp/probe-slot", { slot_key: "adobe_otp", key })).body.otp, "123456");
+  assert.deepEqual(probe.mock.calls[0].arguments[0], { email, serviceKey: "ades", warehouseSlotId: 84 });
+  assert.match(queries[0].text, /"o"\."expired_at" > NOW\(\)/i);
+  assert.match(queries[0].text, /"s"\."expired_at" > NOW\(\)/i);
+  assert.match(queries[0].text, /IS DISTINCT FROM 'UNAVAILABLE'/);
+  assert.ok(queries[0].values.includes("PAID"));
+
+  slot = null;
+  assert.equal((await request("/otp/adobe/code", { key })).status, 400);
+  slot = { ...activeSlot, packageSlotId: 99 };
+  assert.equal((await request("/otp/adobe/code", { key })).status, 400);
+  assert.equal((await request("/otp/adobe/code", { key: "MAVKEYWRONG1" })).status, 400);
+  assert.equal(probe.mock.callCount(), 2);
+
+  const yunaKey = "Yuna-Order-Key";
+  direct.mock.mockImplementation(async () => ({ source: "yuna", providerInput: yunaKey }));
+  assert.deepEqual(await routing.findRoutingProviderForInput({ slotKey: "adobe_otp", input: yunaKey }), {
+    provider_key: "yuna_otp", yunaOrderCode: yunaKey,
+  });
+  assert.equal(await routing.findRoutingProviderForInput({ slotKey: "adobe_otp", input: "internal-order-id" }), null);
+});
+
 test("public OTP router exposes slot reads only", () => {
   const router = require("../../src/domains/system/routes/publicOtpRoutes");
   const routes = router.stack

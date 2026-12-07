@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { X, Eye, Calendar, User, DollarSign, Clock, ShoppingBag, QrCode, Copy, Check, CreditCard, FileText } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { X, Eye, Calendar, User, DollarSign, Clock, ShoppingBag, QrCode, Copy, Check, CreditCard, FileText, Coins, Loader2 } from "lucide-react";
+import { useNotification } from "@/shared/context/NotificationContext";
 import {
   Order,
   CatalogProduct,
@@ -18,6 +19,7 @@ interface OrderDetailModalProps {
   onClose: () => void;
   order: Order | null;
   productsCatalog: CatalogProduct[];
+  onOrderUpdated?: () => void;
 }
 
 export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
@@ -25,10 +27,63 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   onClose,
   order,
   productsCatalog,
+  onOrderUpdated,
 }) => {
+  const notify = useNotification();
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [quotingUsdt, setQuotingUsdt] = useState(false);
+  const [usdtQuote, setUsdtQuote] = useState<{
+    usdtAmount: number;
+    exchangeRate: number;
+    rateSource?: string;
+    wallet?: { address: string; network: string; label?: string } | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!order) {
+      setUsdtQuote(null);
+      return;
+    }
+    if (order.usdt_amount_usd && Number(order.usdt_amount_usd) > 0) {
+      setUsdtQuote({
+        usdtAmount: Number(order.usdt_amount_usd),
+        exchangeRate: Number(order.usdt_exchange_rate || 0),
+        wallet: null,
+      });
+    } else {
+      setUsdtQuote(null);
+    }
+  }, [order?.id, order?.usdt_amount_usd, order?.usdt_exchange_rate]);
 
   if (!isOpen || !order) return null;
+
+  const handleGenerateUsdtQuote = async () => {
+    if (!order?.id || quotingUsdt) return;
+    setQuotingUsdt(true);
+    try {
+      const res = await fetch(`/api/orders/${order.id}/usdt-quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh: true }),
+      });
+      const body = await res.json();
+      if (!res.ok || !body.success) {
+        throw new Error(body.error || "Không thể quy đổi USDT cho đơn hàng.");
+      }
+      setUsdtQuote({
+        usdtAmount: Number(body.data.usdtAmount),
+        exchangeRate: Number(body.data.exchangeRate),
+        rateSource: body.data.rateSource,
+        wallet: body.data.wallet || null,
+      });
+      notify.success(`Đã tạo số USDT định danh: ${body.data.usdtAmount} USDT`);
+      onOrderUpdated?.();
+    } catch (err: any) {
+      notify.error(err?.message || "Lỗi quy đổi USDT.");
+    } finally {
+      setQuotingUsdt(false);
+    }
+  };
 
   const isPurchase = isPurchaseOrder(order);
   const prefixConfig = getOrderPrefixConfig(isPurchase ? ORDER_PREFIX.MAVN : order.id_order);
@@ -285,6 +340,60 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         </>
                       )}
                     </button>
+
+                    {/* binance_Provider USDT Payment Box */}
+                    <div className="w-full pt-2 border-t border-cyan-500/15 space-y-2">
+                      <button
+                        type="button"
+                        onClick={handleGenerateUsdtQuote}
+                        disabled={quotingUsdt}
+                        className="w-full py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {quotingUsdt ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Coins className="w-3.5 h-3.5" />
+                        )}
+                        <span>{usdtQuote ? "Cập nhật báo giá USDT (binance_Provider)" : "Quy đổi thanh toán USDT (binance_Provider)"}</span>
+                      </button>
+
+                      {usdtQuote && (
+                        <div className="p-2.5 rounded-xl bg-slate-950/80 border border-amber-500/25 space-y-1.5 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400">Số USDT chuyển đúng:</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(String(usdtQuote.usdtAmount), "usdt_amount")}
+                              className="inline-flex items-center gap-1 font-mono font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                              title="Sao chép số USDT"
+                            >
+                              <span>{usdtQuote.usdtAmount} USDT</span>
+                              {copiedField === "usdt_amount" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            </button>
+                          </div>
+                          {usdtQuote.exchangeRate > 0 && (
+                            <div className="flex items-center justify-between gap-2 text-slate-400">
+                              <span>Tỷ giá áp dụng:</span>
+                              <span className="font-mono text-slate-200">{fmt(usdtQuote.exchangeRate)} ₫/USDT</span>
+                            </div>
+                          )}
+                          {usdtQuote.wallet?.address && (
+                            <div className="pt-1 border-t border-slate-800 flex items-center justify-between gap-2">
+                              <span className="text-slate-400 shrink-0">Ví ({usdtQuote.wallet.network}):</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(usdtQuote.wallet!.address, "usdt_wallet")}
+                                className="inline-flex items-center gap-1 font-mono text-cyan-300 truncate max-w-[170px] cursor-pointer"
+                                title={usdtQuote.wallet.address}
+                              >
+                                <span className="truncate">{usdtQuote.wallet.address}</span>
+                                {copiedField === "usdt_wallet" ? <Check className="w-3 h-3 text-emerald-400 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : null}

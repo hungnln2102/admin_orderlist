@@ -65,3 +65,29 @@
   - `node backend/tests/integration/import_order_finance.test.js`: **PASS**.
   - `node --test backend/tests/integration/mavryk_order_zero_cost.test.js`: Xác nhận `ORDER_PAID` cho đơn bán NCC Mavryk vẫn ghi `+250000` doanh thu, `+0` chi phí; assertion notification fail do file test này dùng sẵn `action: "WEBHOOK_PAYMENT_MATCH"` vốn được `dailySummaryService.js` bỏ qua thông báo.
   - Kiểm tra UTF-8/BOM/`U+FFFD` trên 5 file tạo mới/chỉnh sửa bằng Python: **0 lỗi**.
+
+## 23:15 · Thiết Lập `binance_Provider` (USDT On-chain Ra/Vào, Tỷ Giá Online & Khớp Đơn Thanh Toán)
+
+- **Phạm vi đã triển khai**:
+  - **Bảo mật & Cấu hình**: Tạo [binanceProviderSecret.js](../backend/src/domains/finance/services/binanceProviderSecret.js) (AES-256-GCM dùng `BINANCE_PROVIDER_ENCRYPTION_KEY`, fallback `VPBANK_MAILBOX_ENCRYPTION_KEY`) và [binanceProviderConfigService.js](../backend/src/domains/finance/services/binanceProviderConfigService.js) lưu cấu hình/trạng thái tại `system_configs` (`BINANCE_PROVIDER_CONFIG`, `BINANCE_PROVIDER_STATE`).
+  - **Binance API Client & Tỷ giá Online**: Tạo [binanceProviderClient.js](../backend/src/domains/finance/services/binanceProviderClient.js) (sync `/api/v3/time`, ký HMAC-SHA256, kiểm tra quyền Read-Only `/sapi/v1/account/apiRestrictions`, đọc lịch sử nạp `/sapi/v1/capital/deposit/hisrec` & rút `/sapi/v1/capital/withdraw/history`) và [binanceProviderRateService.js](../backend/src/domains/finance/services/binanceProviderRateService.js) (Binance P2P median + spread, fallback CoinGecko -> `USDT_EXCHANGE_RATE`).
+  - **Đối soát Ra/Vào & Worker**: Tạo [binanceDepositIngestionService.js](../backend/src/domains/payments/services/binanceDepositIngestionService.js) (chống trùng theo `sepay_transaction_id`, cộng/trừ ví USDT `financial_accounts` + `financial_account_ledger`, ghi `payment_receipt` với `gateway = "binance_Provider"`, khớp đơn theo `usdt_amount_usd` -> `processCompleteOrder`, phát `WEBHOOK_MONEY_IN` / `WEBHOOK_MONEY_OUT` gửi Telegram giống VPBank) và [binanceProviderWorker.js](../backend/src/domains/finance/workers/binanceProviderWorker.js) khởi động tại [server.js](../backend/src/server.js).
+  - **Controller, Routes & Báo giá USDT**: Tạo [binanceProviderController.js](../backend/src/domains/finance/controllers/binanceProviderController.js), gắn vào [financeHubRoutes.js](../backend/src/domains/finance/routes/financeHubRoutes.js), tạo [orderUsdtQuoteService.js](../backend/src/domains/orders/services/orderUsdtQuoteService.js) & route `POST /api/orders/:id/usdt-quote` tại [routes.js](../backend/src/domains/orders/routes.js).
+  - **Frontend**: Tạo [BinanceProviderTab.tsx](../frontend/src/features/system/components/BinanceProviderTab.tsx) gắn vào Tab 3 của [SystemPage.tsx](../frontend/src/pages/SystemPage.tsx), cập nhật [types.ts](../frontend/src/features/orders/types.ts), [OrderDetailModal.tsx](../frontend/src/features/orders/components/OrderDetailModal.tsx) và [OrdersPage.tsx](../frontend/src/pages/OrdersPage.tsx).
+- **Kiểm chứng thực tế**:
+  - `npm --prefix backend run test`: **227/227 PASS** (26 suites, 0 fail), gồm 5 test mới trong [binanceProvider.test.js](../backend/tests/unit/binanceProvider.test.js) (mock DB/fetch).
+  - `npm --prefix frontend run build`: **PASS** (`tsc && vite build` trong 9.00s).
+  - Kiểm tra UTF-8/BOM/`U+FFFD` trên 17 file tạo mới/chỉnh sửa bằng Python: **0 lỗi**.
+  - Chưa chạy test live tới `api.binance.com` do chưa nhập API Key/Secret thực tế trên UI Hệ Thống.
+
+## 23:19 · Adobe OTP theo key và thời hạn đơn
+
+- Portal chỉ gửi key cho chức năng lấy OTP Adobe. Khi kết quả tra cứu xác nhận mã đã dùng là key, CTA điền lại key trong phiên.
+- Backend áp dụng chung xác minh cho `/otp/adobe/code` và `/otp/probe-slot` với `adobe_otp`. Key nội bộ cần đơn đã thanh toán còn hạn và slot hợp lệ. Key Yuna bán trực tiếp phải khớp chính xác dữ liệu đơn còn hạn. Email bị từ chối trước khi gọi provider.
+- 228 unit test backend, build portal, Playwright với API giả lập và kiểm tra UTF-8/BOM/mojibake đạt. Test tích hợp PostgreSQL cần `TEST_DATABASE_URL`. Chưa gọi provider thật và chưa triển khai production.
+
+## 23:37 · Hướng dẫn Adobe có ảnh trên cổng OTP
+
+- Thêm hai mục Kiểm tra tài khoản và Lấy OTP trong hộp thoại Hướng dẫn. Mục được chọn theo màn hình Adobe đang mở.
+- Dựng lại cảnh báo đỏ Firefly theo ảnh tham chiếu. Chụp biểu mẫu tra cứu, nút Fix Team và kết quả OTP từ portal cục bộ với dữ liệu giả lập.
+- Build portal thành công, có cảnh báo tài nguyên tĩnh hiện hữu. Kiểm tra hai mục, tải ảnh và thao tác bàn phím trên Playwright ở viewport điện thoại. Chưa triển khai production.

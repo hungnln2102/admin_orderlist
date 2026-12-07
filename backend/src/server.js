@@ -106,6 +106,10 @@ async function bootstrapBackgroundServices() {
     void startVpbankWorker().catch((err) => {
       console.error("[Bootstrap] Lỗi khởi động VPBank IMAP Worker:", err.message);
     });
+    const { startWorker: startBinanceWorker } = require("@/domains/finance/workers/binanceProviderWorker");
+    void startBinanceWorker().catch((err) => {
+      console.error("[Bootstrap] Lỗi khởi động binance_Provider Worker:", err.message);
+    });
   } catch (error) {
     console.error("[Bootstrap] Lỗi khởi động background services:", error);
   }

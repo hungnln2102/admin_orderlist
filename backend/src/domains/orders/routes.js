@@ -1,5 +1,6 @@
 const express = require("express");
 const orderService = require("./services/orderService");
+const { generateOrderUsdtQuote } = require("./services/orderUsdtQuoteService");
 const { listImportWarehouseTags } = require("../warehouse/services/importWarehouseTagService");
 const { getClientErrorMessage } = require("@/utils/clientError");
 
@@ -117,6 +118,18 @@ function createOrdersRouter(purchase = false) {
       } catch (err) {
         console.error("[Orders API] Lỗi thanh toán bằng credit:", err);
         res.status(400).json({ error: getClientErrorMessage(err, "Không thể thanh toán bằng credit.") });
+      }
+    });
+
+    // POST /api/orders/:id/usdt-quote - Quy đổi USDT định danh (binance_Provider)
+    router.post("/:id/usdt-quote", async (req, res) => {
+      try {
+        const forceRefresh = req.body?.refresh === true || req.query?.refresh === "true";
+        const result = await generateOrderUsdtQuote(req.params.id, { forceRefresh });
+        res.json({ success: true, data: result });
+      } catch (err) {
+        console.error("[Orders API] Lỗi tạo báo giá USDT:", err);
+        res.status(400).json({ error: getClientErrorMessage(err, "Không thể tạo báo giá USDT.") });
       }
     });
   }

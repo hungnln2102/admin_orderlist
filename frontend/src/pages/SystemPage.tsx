@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { CronSchedulerTab } from "@/features/system/components/CronSchedulerTab";
 import { VpbankMailboxTab } from "@/features/system/components/VpbankMailboxTab";
+import { BinanceProviderTab } from "@/features/system/components/BinanceProviderTab";
 import { TotpGeneratorTab } from "@/features/system/components/TotpGeneratorTab";
 import { CurrencyInputVN } from "@/shared/components";
 
@@ -652,6 +653,9 @@ export const SystemPage: React.FC = () => {
 
           {/* Khối 2: Mailbox VPBank (Gmail IMAP Realtime) */}
           <VpbankMailboxTab onShowToast={(type, text) => showToast(type, text)} />
+
+          {/* Khối 3: binance_Provider (Nạp/Rút USDT On-chain & Tỷ giá Online) */}
+          <BinanceProviderTab onShowToast={(type, text) => showToast(type, text)} />
         </div>
       )}
 

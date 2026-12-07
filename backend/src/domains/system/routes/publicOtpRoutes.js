@@ -109,7 +109,7 @@ router.get("/otp-portal-slots", async (req, res) => {
         name: "Adobe — Lấy và kiểm tra tài khoản",
         btn_text: "Lấy và kiểm tra tài khoản",
         input_placeholder: "Nhập mã đơn hoặc mã kích hoạt...",
-      } : slot);
+      } : slot.slot_key === "adobe_otp" ? { ...slot, input_placeholder: "Nhập key Adobe..." } : slot);
     return res.json({ success: true, slots });
   } catch (err) {
     console.error("[Public OTP Slots API] Error:", err.message);
@@ -150,8 +150,16 @@ function dispatchNetflixSlot(req, res, slotKey) {
   );
 }
 
+function dispatchAdobeOtp(req, res, key) {
+  res.set("Cache-Control", "no-store");
+  return sensitiveOperationRateLimiter(req, res, () =>
+    dispatchSlot(res, "adobe_otp", typeof key === "string" ? key : undefined)
+  );
+}
+
 router.post("/otp/probe-slot", (req, res) => {
   const slotKey = req.body?.slot_key || req.body?.slotKey;
+  if (slotKey === "adobe_otp") return dispatchAdobeOtp(req, res, req.body?.key ?? req.body?.input);
   if (typeof slotKey === "string" && slotKey.startsWith("netflix_")) {
     return dispatchNetflixSlot(req, res, slotKey);
   }
@@ -163,7 +171,7 @@ router.post("/otp/probe-slot", (req, res) => {
   return dispatchSlot(res, slotKey, input);
 });
 
-router.post("/otp/adobe/code", (req, res) => dispatchSlot(res, "adobe_otp", req.body?.email || req.body?.input));
+router.post("/otp/adobe/code", (req, res) => dispatchAdobeOtp(req, res, req.body?.key));
 router.post("/otp/adobe/account", (req, res) => dispatchSlot(res, "adobe_account", req.body?.email || req.body?.order_code || req.body?.search || req.body?.input));
 router.post(["/otp/adobe/check", "/otp/adobe/status"], (req, res) => dispatchSlot(res, "adobe_check", req.body?.email || req.body?.account || req.body?.search || req.body?.input));
 
@@ -235,6 +243,7 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
       return res.json({
         success: true,
         source: "yuna",
+        otpKeyAccepted: String(req.body?.code || "").trim() === result.providerInput,
         data: {
           account,
           password: response.account_password,
@@ -279,6 +288,7 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
     return res.json({
       success: true,
       source: "ades",
+      otpKeyAccepted: result.otpKeyAccepted === true,
       replaced: Boolean(result.replaced),
       data: {
         account,

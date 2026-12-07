@@ -307,8 +307,59 @@ async function resolveGptOtpSlot(code) {
   return provider ? { provider_key: provider, resolved_email: slot.email, slotId: slot.slotId } : null;
 }
 
+async function resolveAdobeKeyOtp(input) {
+  if (input.includes("@")) return null;
+  const P = COLS.PACKAGE_PRODUCT;
+  const slot = requireUniqueMatch(await db({ k: TABLES.ACTIVATION_KEYS })
+    .join({ o: TABLES.ORDER_LIST }, `o.${ORD.ID_ORDER}`, `k.${AK.ID_ORDER}`)
+    .join({ s: TABLES.ACCOUNT_SLOTS }, `s.${SS.ID}`, `k.${AK.ACCOUNT_SLOT_ID}`)
+    .join({ a: TABLES.ACCOUNTS }, `a.${ACC.ID}`, `s.${SS.ACCOUNT_ID}`)
+    .join({ n: TABLES.PRODUCT_NAMES }, `n.${PN.ID}`, `k.${AK.PRODUCT_NAME_ID}`)
+    .leftJoin({ p: TABLES.PACKAGE_PRODUCT }, `p.${P.ID}`, `k.${AK.PACKAGE_PRODUCT_ID}`)
+    .modify(excludeLegacyPurchases, `o.${ORD.ID_ORDER}`)
+    .whereRaw("LOWER(BTRIM(??)) = ?", [`k.${AK.KEY_CODE}`, input.toLowerCase()])
+    .where(`k.${AK.STATUS}`, "ACTIVATED")
+    .whereIn(`o.${ORD.STATUS}`, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED])
+    .whereRaw("?? > NOW()", [`o.${ORD.EXPIRED_AT}`])
+    .whereRaw("(?? IS NULL OR ?? > NOW())", [`s.${SS.EXPIRED_AT}`, `s.${SS.EXPIRED_AT}`])
+    .whereRaw("UPPER(??) IS DISTINCT FROM 'UNAVAILABLE'", [`s.${SS.STATUS}`])
+    .whereColumn(`s.${SS.NAME_ID}`, `k.${AK.PRODUCT_NAME_ID}`)
+    .whereRaw("LOWER(BTRIM(??)) = LOWER(BTRIM(??))", [`a.${ACC.ACCOUNT_USERNAME}`, `k.${AK.ASSIGNED_ACCOUNT}`])
+    .select({
+      productName: `n.${PN.NAME}`,
+      productId: `k.${AK.PRODUCT_NAME_ID}`,
+      email: `a.${ACC.ACCOUNT_USERNAME}`,
+      slotId: `s.${SS.ID}`,
+      slotProvider: `s.${SS.PROVIDER_KEY}`,
+      otpEnabled: `s.${SS.OTP_ENABLED}`,
+      packageId: `k.${AK.PACKAGE_PRODUCT_ID}`,
+      packageSlotId: `p.${P.ACCOUNT_SLOT_ID}`,
+      packageProductId: `p.${P.PRODUCT_NAME_ID}`,
+      providers: `p.${P.PROVIDER_BY_SLOT}`,
+    })
+    .limit(2));
+
+  if (!slot) {
+    const { resolveAdobeRecoveryOrder } = require("./adobeOrderSourceService");
+    const direct = await resolveAdobeRecoveryOrder({ code: input });
+    return direct?.source === "yuna" && direct.providerInput === input
+      ? { provider_key: "yuna_otp", yunaOrderCode: direct.providerInput }
+      : null;
+  }
+  if (!/^adobe\b/i.test(slot.productName) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(slot.email || "") ||
+      slot.otpEnabled === false) return null;
+  if (slot.packageId && (String(slot.packageSlotId) !== String(slot.slotId) ||
+      String(slot.packageProductId) !== String(slot.productId))) return null;
+  const provider = slot.providers?.adobe_otp || (slot.otpEnabled === true ? slot.slotProvider : null);
+  if (!provider) return null;
+  return { provider_key: provider, resolved_email: slot.email, slotId: slot.slotId };
+}
+
 async function findRoutingProviderForInput({ slotKey, input }) {
   if (!slotKey || !input) return null;
+  if (slotKey === "adobe_otp") return typeof input === "string" && input.trim()
+    ? resolveAdobeKeyOtp(input.trim())
+    : null;
   const cleanInput = String(input).trim().toLowerCase();
   if (!cleanInput) return null;
   if (slotKey === "gpt_otp") return resolveGptOtpSlot(cleanInput);
@@ -339,18 +390,6 @@ async function findRoutingProviderForInput({ slotKey, input }) {
   if (order?.[ORD.STATUS] === ORDER_STATUS.EXPIRED) return null;
 
   const orderCode = order?.[ORD.ID_ORDER] || null;
-  if (slotKey === "adobe_otp") {
-    const boundSlotId = activationKey?.[AK.ACCOUNT_SLOT_ID] ?? (orderCode
-      ? requireUniqueMatch(await db(TABLES.ACTIVATION_KEYS)
-        .select(AK.ACCOUNT_SLOT_ID)
-        .where(AK.ID_ORDER, orderCode)
-        .limit(2))?.[AK.ACCOUNT_SLOT_ID]
-      : null);
-    if (boundSlotId) {
-      const boundSlot = await db(TABLES.ACCOUNT_SLOTS).where(SS.ID, boundSlotId).first(SS.STATUS);
-      if (String(boundSlot?.[SS.STATUS] || "").toUpperCase() === "UNAVAILABLE") return { disabled: true };
-    }
-  }
   const packageId = activationKey?.[AK.PACKAGE_PRODUCT_ID] ?? (orderCode
     ? requireUniqueMatch(await db(TABLES.ACTIVATION_KEYS)
       .select(AK.PACKAGE_PRODUCT_ID)

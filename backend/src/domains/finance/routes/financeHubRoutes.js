@@ -9,6 +9,7 @@ const creditLedgerController = require("../credit/creditLedgerController");
 const personalDebitTransactionController = require("../controllers/personalDebitTransactionController");
 const vpbankMailboxController = require("../controllers/vpbankMailboxController");
 const vpbankInstrumentConfigController = require("../controllers/vpbankInstrumentConfigController");
+const binanceProviderController = require("../controllers/binanceProviderController");
 
 // Tổng quan hòa vốn, KPI, dòng tiền tháng
 router.get("/summary", financeHubController.getSummary);
@@ -49,6 +50,13 @@ router.post("/vpbank/mailbox-config", vpbankMailboxController.updateMailboxConfi
 router.post("/vpbank/mailbox-config/test-connection", vpbankMailboxController.testConnectionHandler);
 router.get("/vpbank/instrument-config/:targetKind/:targetId", vpbankInstrumentConfigController.get);
 router.put("/vpbank/instrument-config/:targetKind/:targetId", vpbankInstrumentConfigController.put);
+
+// binance_Provider Configuration, Rate & Deposit/Withdraw Sync
+router.get("/binance-provider/config", binanceProviderController.getConfigHandler);
+router.post("/binance-provider/config", binanceProviderController.updateConfigHandler);
+router.post("/binance-provider/test-connection", binanceProviderController.testConnectionHandler);
+router.post("/binance-provider/sync-now", binanceProviderController.syncNowHandler);
+router.get("/binance-provider/rate", binanceProviderController.getRateHandler);
 
 // Tài sản & Nợ cá nhân (Personal assets)
 router.post("/personal-assets", financeHubController.createPersonalAsset);

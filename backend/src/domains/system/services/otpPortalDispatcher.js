@@ -8,6 +8,7 @@ const otpProviderService = require("./otpProviderService");
 const { resolveNetflixPortalAccess } = require("./netflixPortalAccessService");
 const { getProviderConfig } = require("../providers/registry");
 const { classifyFixAdesStatus } = require("../providers/fixAdesStatusProvider");
+const { fetchYunaAccountOrder } = require("../providers/yuna2faProvider");
 
 const DEFAULT_SLOTS = [
   {
@@ -37,7 +38,7 @@ const DEFAULT_SLOTS = [
     assigned_services: ["ades", "tinyhost"],
     cooldown_seconds: 30,
     btn_text: "Lấy Mã OTP Adobe",
-    input_placeholder: "Nhập địa chỉ Email Adobe (VD: user@domain.com)...",
+    input_placeholder: "Nhập key Adobe...",
     enabled: true,
   },
   {
@@ -211,6 +212,12 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
   if (!serviceUsed) {
     throw new Error(`Không xác định được provider khớp cấu hình cho ô '${slotKey}'.`);
   }
+  const isAdobeOtp = slotKey === "adobe_otp";
+  if (isAdobeOtp && (!assignedServices.includes(serviceUsed) ||
+      !["MAILBOX_REST", "AUTHENTICATED_OTP", "YUNA_OTP", "INTERNAL_IMAP", "INTERNAL_WAREHOUSE_2FA"]
+        .includes(getProviderConfig(serviceUsed)?.execution_mode))) {
+    throw new Error("ADOBE_OTP_PROVIDER_UNAVAILABLE");
+  }
   if (isGptOtp && (!assignedServices.includes(serviceUsed) ||
       !["MAILBOX_REST", "AUTHENTICATED_OTP", "YUNA_OTP", "INTERNAL_IMAP", "INTERNAL_WAREHOUSE_2FA"]
         .includes(getProviderConfig(serviceUsed)?.execution_mode))) {
@@ -227,15 +234,27 @@ async function dispatchSlotRequest({ slotKey, input, orderCode }) {
   }
 
   // Xác định email thực tế để probe: nếu input là mã đơn hàng, ưu tiên lấy resolved_email từ đơn hàng
-  const targetEmail = !isNetflix && serviceUsed === "package_warehouse"
+  let targetEmail = !isNetflix && serviceUsed === "package_warehouse"
     ? cleanInput : matchedRoutingRule?.resolved_email || cleanInput;
+  if (isAdobeOtp && matchedRoutingRule.yunaOrderCode) {
+    const order = await fetchYunaAccountOrder(matchedRoutingRule.yunaOrderCode, {
+      config: getProviderConfig("yuna_check"),
+      includePassword: false,
+    });
+    const items = order.raw_data?.items;
+    if (order.error || items?.length !== 1 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(items[0]?.account_user || "")) {
+      throw new Error("ADOBE_OTP_ACCOUNT_UNAVAILABLE");
+    }
+    targetEmail = items[0].account_user;
+  }
 
   const probeResult = await otpProviderService.probeOtpForEmail({
     email: targetEmail,
     serviceKey: serviceUsed,
     ...(isTotp ? { requiredExecutionMode: "INTERNAL_TOTP" } : {}),
     ...(isGptAccount ? { gptPortal: true, requiredExecutionMode: "PACKAGE_WAREHOUSE_ACCOUNT" } : {}),
-    ...(isGptOtp ? { warehouseSlotId: matchedRoutingRule.slotId } : {}),
+    ...(isGptOtp || (isAdobeOtp && matchedRoutingRule.slotId)
+      ? { warehouseSlotId: matchedRoutingRule.slotId } : {}),
   }).catch((error) => {
     if (isGptAccount || isGptOtp) throw new Error("GPT_PROVIDER_REQUEST_FAILED");
     if (isTotp) throw new Error("Không thể sinh mã TOTP bằng cấu hình hiện tại.");

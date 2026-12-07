@@ -707,6 +707,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
             onClose={() => setIsViewModalOpen(false)}
             order={selectedOrder}
             productsCatalog={productsCatalog}
+            onOrderUpdated={refreshOrders}
           />
         )}
 

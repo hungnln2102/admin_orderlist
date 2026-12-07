@@ -552,6 +552,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
             statusProviderKey,
             slotId,
             packageBacked: Boolean(currentPackage),
+            otpKeyAccepted: checkKey,
           };
         }
       }
@@ -768,6 +769,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         statusProviderKey,
         slotId: slot.slot_id,
         packageBacked: Boolean(packageId),
+        otpKeyAccepted: checkKey,
         ...(validatedStatus ? { validatedStatus } : {}),
       };
     }
