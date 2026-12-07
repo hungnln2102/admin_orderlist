@@ -50,6 +50,37 @@ async function recordVpbankNotificationReceiptInTrx(trx, account, notification) 
     payload: { receiptId: receipt[R.ID], amount: notification.amount, transferType, status: receipt[R.STATUS] },
   });
 
+  const isInbound = transferType === TRANSFER_TYPE.IN;
+  const webhookEventType = isInbound ? EVENTS.WEBHOOK_MONEY_IN : EVENTS.WEBHOOK_MONEY_OUT;
+  const occurredAt = notification.occurredAt instanceof Date
+    ? notification.occurredAt.toISOString()
+    : (notification.occurredAt || null);
+
+  await publishEventInTrx(trx, {
+    eventName: webhookEventType,
+    aggregateType: "WEBHOOK",
+    aggregateId: reference || String(receipt[R.ID]),
+    action: "VPBANK_NOTIFICATION_RECEIVED",
+    source: SOURCE,
+    idempotencyKey: `vpbank-webhook:${accountId}:${notification.businessKey}`,
+    payload: {
+      id: reference || String(receipt[R.ID]),
+      transaction_id: reference || null,
+      amount: notification.amount,
+      transferType,
+      content: notification.content || "",
+      referenceCode: reference || "",
+      gateway: "VPBank",
+      accountNumber: account[A.ACCOUNT_NUMBER] || "",
+      accountMask: notification.accountMask || "",
+      transactionDate: occurredAt,
+      payment: {
+        receiptId: receipt[R.ID],
+        matched: false,
+      },
+    },
+  });
+
   return receipt[R.ID];
 }
 

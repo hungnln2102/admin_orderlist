@@ -669,6 +669,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
     let verificationUnavailable = false;
     if (needsValidation) {
       slot = null;
+      let fallbackInactive = null;
       const rejectedPackages = [];
       for (const candidate of availableSlots) {
         const candidatePackage = availablePackages.find((entry) => String(entry.warehouseSlotId) === String(candidate.slot_id));
@@ -690,10 +691,18 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         if (["expired", "not_found"].includes(status?.status_type)) {
           rejectedPackages.push({ packageId: candidatePackage.id, slotId: candidate.slot_id });
         }
+        if (status?.status_type === "inactive") {
+          fallbackInactive ??= { slot: candidate, validatedStatus: status };
+          continue;
+        }
         if (status?.status_type !== "active") continue;
         slot = candidate;
         validatedStatus = status;
         break;
+      }
+      if (!slot && fallbackInactive) {
+        slot = fallbackInactive.slot;
+        validatedStatus = fallbackInactive.validatedStatus;
       }
       for (const rejected of rejectedPackages) {
         await quarantinePackage(rejected.packageId, rejected.slotId);

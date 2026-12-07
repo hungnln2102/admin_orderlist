@@ -18,3 +18,24 @@
 - Đọc động `TELEGRAM_FINANCE_TOPIC_ID` khi tạo thông báo, với mặc định hiện có là `7009`. Dùng khóa Outbox theo biên lai. Giữ nguyên phần ghi nhận tài chính và loại bỏ bản tổng hợp trùng từ cùng giao dịch webhook.
 - `npm test` trong backend đạt 215/215. Kiểm thử dùng mock Telegram để xác nhận nội dung, đổi topic khi đang chạy và khóa chống gửi trùng ổn định.
 - Chưa chạy tích hợp PostgreSQL vì chưa có `TEST_DATABASE_URL`. Chưa triển khai production hoặc gửi tin Telegram thật.
+
+## 14:20 · Thông báo Telegram cho biến động VPBank App/Email & Sửa hiển thị STK bị `[REDACTED]`
+
+- **Phạm vi đã triển khai**:
+  - Cập nhật [vpbankNotificationReceiptService.js](../backend/src/domains/payments/services/vpbankNotificationReceiptService.js): khi tạo mới biên lai VPBank (dùng chung cho cả App Android `POST /api/webhooks/vpbank-notifications` và Email VPBank), phát thêm sự kiện `WEBHOOK_MONEY_IN` / `WEBHOOK_MONEY_OUT` trong transaction kèm `payment.receiptId`, `gateway: "VPBank"`, `accountMask` và `idempotencyKey` riêng; các giao dịch khớp trùng (`duplicate`) hoặc khớp lại với SePay không phát trùng nhờ `findVpbankReceiptByReference` và khóa `webhook-transfer:<eventType>:<receiptId>` trên `notifications_outbox`.
+  - Cập nhật [financeNotifier.js](../backend/src/domains/notifications/telegram/dispatchers/financeNotifier.js) và [telegramSubscriber.js](../backend/src/events/subscribers/telegramSubscriber.js): xử lý trường hợp `eventStoreService.redact()` thay `accountNumber` thành `"[REDACTED]"` bằng cách tra cứu lại STK thực tế từ `billing.payment_receipt` / `finance.financial_accounts` theo `payment.receiptId` (fallback sang `accountMask`, tuyệt đối không in `"[REDACTED]"`), đồng thời giữ nguyên cơ chế ẩn dữ liệu nhạy cảm trong `domain_event_store` và SSE.
+  - Bổ sung unit test và cleanup integration test tại [financeNotifierMonthlyProfit.test.js](../backend/tests/unit/financeNotifierMonthlyProfit.test.js) và [vpbankAppNotification.test.js](../backend/tests/integration/vpbankAppNotification.test.js).
+- **Kiểm chứng thực tế**:
+  - `cd backend && npm test`: **217/217 PASS** (25 suites, 0 fail) — dùng DB/Telegram mock cho unit test; integration test PostgreSQL (`vpbankAppNotification.test.js`) skip do chưa cấu hình `TEST_DATABASE_URL`.
+  - `python scripts/scan_text_errors.py` trên toàn bộ file chỉnh sửa: **PASS** (UTF-8 sạch, không lỗi text).
+  - Chưa triển khai lên VPS và chưa test gửi tin thật vào `TELEGRAM_FINANCE_TOPIC_ID = 33` trên Telegram.
+
+## 17:15 · Cho phép cấp slot Adobe trạng thái `inactive` (`CẦN CHUYỂN TEAM`) khi không còn slot `active`
+
+- **Phạm vi đã triển khai**:
+  - Cập nhật vòng lặp kiểm tra ứng viên gói trong `activateKeyWithTransaction` tại [activationKeyService.js](../backend/src/domains/products/services/activationKeyService.js): giữ ưu tiên chọn slot có `status_type === "active"` trước, nhưng nếu toàn bộ gói còn trống đều ở trạng thái `inactive` (`CẦN CHUYỂN TEAM`) thì fallback cấp gói `inactive` đầu tiên kèm `validatedStatus` thay vì bỏ qua và trả `outOfStock: true`. Giữ nguyên cơ chế cách ly/xóa gói chỉ với `expired` hoặc `not_found`.
+  - Bổ sung unit test tại [activationKeyService.test.js](../backend/tests/unit/activationKeyService.test.js) cho cả 3 kịch bản: chỉ còn slot `inactive`, có slot `inactive` đứng trước slot `active`, và các slot đều `expired`/`not_found`.
+- **Kiểm chứng thực tế**:
+  - `cd backend && npm test`: chạy đầy đủ suite unit test sau chỉnh sửa cuối.
+  - `python scripts/scan_text_errors.py`: kiểm tra UTF-8 sạch cho các file vừa sửa.
+  - Chưa chạy integration test PostgreSQL thật trên local và chưa triển khai lên VPS.

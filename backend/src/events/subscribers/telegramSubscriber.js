@@ -19,7 +19,13 @@ function registerTelegramSubscriber() {
   });
 
   for (const eventType of [eventTypes.WEBHOOK_MONEY_IN, eventTypes.WEBHOOK_MONEY_OUT]) {
-    eventBus.on(eventType, (webhookData) => financeNotifier.notifyWebhookTransfer(webhookData, eventType));
+    eventBus.on(eventType, async (webhookData) => {
+      try {
+        await financeNotifier.notifyWebhookTransfer(webhookData, eventType);
+      } catch (err) {
+        console.error(`[TelegramSubscriber] Lỗi khi xử lý ${eventType}:`, err.message);
+      }
+    });
   }
 
   // 4. Lắng nghe Event Gia Hạn Thành Công (ORDER_RENEWED) -> Bắn Telegram vào Topic Gia Hạn

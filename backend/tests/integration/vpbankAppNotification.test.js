@@ -275,6 +275,10 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           .where("aggregate_type", "PAYMENT_RECEIPT")
           .whereIn("aggregate_id", receiptIds.map(String))
           .del();
+        await db(TABLES.DOMAIN_EVENT_STORE)
+          .where("aggregate_type", "WEBHOOK")
+          .whereRaw("payload->'payment'->>'receiptId' = ANY(?)", [receiptIds.map(String)])
+          .del();
         await db(TABLES.PAYMENT_RECEIPT).whereIn(COLS.PAYMENT_RECEIPT.ID, receiptIds).del();
         await db(TABLES.FINANCIAL_ACCOUNTS).whereIn("id", createdAccountIds).del();
       }

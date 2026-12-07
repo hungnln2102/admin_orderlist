@@ -75,3 +75,199 @@ describe("Activation Key Generation & Format Suite", () => {
     assert.equal(res2, null);
   });
 });
+
+describe("Adobe Recovery Package Slot Validation", () => {
+  const { db } = require("../../src/db");
+  const { TABLES } = require("../../src/db/tables");
+  const packageProductService = require("../../src/domains/products/services/packageProductService");
+  const otpPortalDispatcher = require("../../src/domains/system/services/otpPortalDispatcher");
+  const servicePath = require.resolve("../../src/domains/products/services/activationKeyService");
+
+  const runRecoveryWithStatuses = async (t, slotStatuses) => {
+    const keyRow = {
+      id: 16,
+      key_code: "MAVKEYZWQUQL",
+      product_name_id: 2,
+      product_id: 1,
+      package_product_id: null,
+      id_order: "MAVL9AML4",
+      status: "ACTIVATED",
+      account_slot_id: null,
+      assigned_account: null,
+      customer_info: null,
+      activated_at: null,
+      expired_at: null,
+      target_variant_tag: "Renew",
+    };
+    const orderRow = {
+      id: 949,
+      id_order: "MAVL9AML4",
+      id_product: 239,
+      supply_id: 1,
+      slot: null,
+      status: "PAID",
+      customer: "Khách Test",
+      contact: "fb.com/test",
+      expired_at: "2099-01-01",
+    };
+    const packages = [
+      {
+        id: 49,
+        warehouseSlotId: 77,
+        variantTags: ["Renew"],
+        usedSlots: 0,
+        totalSlots: 5,
+        providerBySlot: { adobe_otp: "ades", adobe_check: "fix_ades_status" },
+      },
+      {
+        id: 48,
+        warehouseSlotId: 76,
+        variantTags: ["Renew"],
+        usedSlots: 0,
+        totalSlots: 5,
+        providerBySlot: { adobe_otp: "ades", adobe_check: "fix_ades_status" },
+      },
+    ];
+    const slotRows = [
+      {
+        slot_id: 77,
+        account_id: 67,
+        slot_index: 1,
+        slot_password: "pw-49",
+        key_hint: null,
+        backup_email: null,
+        two_fa: null,
+        status: "AVAILABLE",
+        expired_at: "2099-01-01",
+        status_check_enabled: true,
+        status_provider_key: "fix_ades_status",
+        account_username: "first.pkg@example.test",
+      },
+      {
+        slot_id: 76,
+        account_id: 66,
+        slot_index: 1,
+        slot_password: "pw-48",
+        key_hint: null,
+        backup_email: null,
+        two_fa: null,
+        status: "AVAILABLE",
+        expired_at: "2099-01-01",
+        status_check_enabled: true,
+        status_provider_key: "fix_ades_status",
+        account_username: "second.pkg@example.test",
+      },
+    ];
+
+    const deletedPackages = [];
+    const updatedOrderSlots = [];
+    const updatedKeyPayloads = [];
+    const quarantinedSlots = [];
+
+    const connection = {
+      query(queryArg, callback) {
+        const sql = typeof queryArg === "string" ? queryArg : String(queryArg?.text || "");
+        const values = typeof queryArg === "string" ? [] : (queryArg?.values || []);
+        const norm = sql.replace(/"/g, "").trim();
+        if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/i.test(norm) || norm.includes("pg_advisory_xact_lock")) {
+          return callback(null, { command: "SELECT", rows: [] });
+        }
+        if (/^select\b/i.test(norm)) {
+          if (norm.includes(TABLES.ACTIVATION_KEYS)) {
+            return callback(null, { command: "SELECT", rows: [{ ...keyRow }] });
+          }
+          if (norm.includes(TABLES.ORDER_LIST)) {
+            return callback(null, { command: "SELECT", rows: [{ ...orderRow }] });
+          }
+          if (norm.includes(TABLES.PRODUCT_NAMES)) {
+            return callback(null, { command: "SELECT", rows: [{ name: "Adobe" }] });
+          }
+          if (norm.includes(TABLES.PACKAGE_PRODUCT)) {
+            return callback(null, {
+              command: "SELECT",
+              rows: packages.map((p) => ({ id: p.id, account_slot_id: p.warehouseSlotId, provider_by_slot: p.providerBySlot })),
+            });
+          }
+          if (norm.includes(TABLES.ACCOUNT_SLOTS)) {
+            return callback(null, { command: "SELECT", rows: slotRows.map((s) => ({ ...s })) });
+          }
+          return callback(null, { command: "SELECT", rows: [] });
+        }
+        if (/^update\b/i.test(norm)) {
+          if (norm.includes(TABLES.ORDER_LIST)) updatedOrderSlots.push(values);
+          else if (norm.includes(TABLES.ACTIVATION_KEYS)) updatedKeyPayloads.push(values);
+          else if (norm.includes(TABLES.ACCOUNT_SLOTS)) quarantinedSlots.push(values);
+          return callback(null, { command: "UPDATE", rowCount: 1, rows: [] });
+        }
+        if (/^insert\b/i.test(norm) && norm.includes(TABLES.DOMAIN_EVENT_STORE)) {
+          return callback(null, { command: "INSERT", rowCount: 1, rows: [{ id: 1 }] });
+        }
+        return callback(null, { command: "SELECT", rows: [] });
+      },
+    };
+
+    t.mock.method(db.client, "acquireConnection", async () => connection);
+    t.mock.method(db.client, "releaseConnection", async () => {});
+    t.mock.method(packageProductService, "getPackageProducts", async () => packages);
+    t.mock.method(packageProductService, "deletePackageProduct", async (id) => {
+      deletedPackages.push(id);
+      return { success: true };
+    });
+    t.mock.method(otpPortalDispatcher, "getActiveSlots", () => [
+      { slot_key: "adobe_check", enabled: true, assigned_services: ["fix_ades_status"] },
+    ]);
+
+    const originalModule = require.cache[servicePath];
+    delete require.cache[servicePath];
+    t.after(() => {
+      if (originalModule) require.cache[servicePath] = originalModule;
+      else delete require.cache[servicePath];
+    });
+
+    const freshService = require(servicePath);
+    const result = await freshService.activateKeyWithTransaction({
+      keyCode: "MAVKEYZWQUQL",
+      recovery: "check",
+      validateReplacement: async ({ account }) => slotStatuses[account],
+    });
+    return { result, deletedPackages, updatedOrderSlots, updatedKeyPayloads, quarantinedSlots };
+  };
+
+  it("cấp slot inactive (CẦN CHUYỂN TEAM) khi kho không còn slot active nào", async (t) => {
+    const { result, deletedPackages, updatedOrderSlots, updatedKeyPayloads, quarantinedSlots } =
+      await runRecoveryWithStatuses(t, {
+        "first.pkg@example.test": { status_type: "inactive", status: "CẦN CHUYỂN TEAM", organization: "Team A" },
+        "second.pkg@example.test": { status_type: "inactive", status: "CẦN CHUYỂN TEAM", organization: "Team B" },
+      });
+
+    assert.equal(result.account, "first.pkg@example.test");
+    assert.equal(result.validatedStatus.status_type, "inactive");
+    assert.equal(result.slotId, 77);
+    assert.deepEqual(deletedPackages, []);
+    assert.deepEqual(quarantinedSlots, []);
+    assert.equal(updatedOrderSlots.length, 1);
+    assert.equal(updatedKeyPayloads.length, 1);
+  });
+
+  it("ưu tiên cấp slot active nếu sau slot inactive vẫn còn slot active", async (t) => {
+    const { result, deletedPackages } = await runRecoveryWithStatuses(t, {
+      "first.pkg@example.test": { status_type: "inactive", status: "CẦN CHUYỂN TEAM", organization: "Team A" },
+      "second.pkg@example.test": { status_type: "active", status: "ĐANG HOẠT ĐỘNG", organization: "Team B" },
+    });
+
+    assert.equal(result.account, "second.pkg@example.test");
+    assert.equal(result.validatedStatus.status_type, "active");
+    assert.equal(result.slotId, 76);
+    assert.deepEqual(deletedPackages, []);
+  });
+
+  it("chỉ cách ly và báo outOfStock khi các gói đều expired/not_found", async (t) => {
+    const { result, deletedPackages } = await runRecoveryWithStatuses(t, {
+      "first.pkg@example.test": { status_type: "not_found" },
+      "second.pkg@example.test": { status_type: "expired" },
+    });
+
+    assert.deepEqual(result, { replacementRequired: false, outOfStock: true });
+    assert.deepEqual(deletedPackages, [49, 48]);
+  });
+});

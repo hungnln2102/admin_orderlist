@@ -115,3 +115,178 @@ test("monthly finance notification starts with profit reduced by all monthly obl
     delete require.cache[notifierPath];
   }
 });
+
+test("notifyWebhookTransfer resolves unredacted account number from receipt when payload is [REDACTED] and falls back to accountMask", async () => {
+  const originalLoad = Module._load;
+  const notifierPath = require.resolve("@/domains/notifications/telegram/dispatchers/financeNotifier");
+  const messages = [];
+  let dbReceiptRow = {
+    account_number: null,
+    sender: "0378304963",
+    receiver: null,
+    transfer_type: "in",
+  };
+
+  const makeReceiptQuery = () => ({
+    leftJoin: () => makeReceiptQuery(),
+    where: () => makeReceiptQuery(),
+    first: async () => dbReceiptRow,
+  });
+
+  Module._load = (request, parent, isMain) => {
+    if (request === "@/db") {
+      return {
+        db: () => makeReceiptQuery(),
+        TABLES: {
+          SHOP_BANK_ACCOUNTS: "finance.financial_accounts",
+          PAYMENT_RECEIPT: "billing.payment_receipt",
+          FINANCIAL_ACCOUNTS: "finance.financial_accounts",
+        },
+        COLS: {
+          PAYMENT_RECEIPT: {
+            ID: "id",
+            FINANCIAL_ACCOUNT_ID: "financial_account_id",
+            SENDER: "sender",
+            RECEIVER: "receiver",
+            TRANSFER_TYPE: "transfer_type",
+          },
+          FINANCIAL_ACCOUNTS: {
+            ID: "id",
+            ACCOUNT_NUMBER: "account_number",
+          },
+        },
+      };
+    }
+    if (request === "@/domains/notifications/telegram/core/telegramClient") {
+      return {
+        enqueueMessage: (payload, options) => {
+          messages.push({ payload, options });
+          return true;
+        },
+      };
+    }
+    if (request === "@/domains/system/services/systemConfigService") return { get: () => null };
+    if (request === "@/domains/notifications/telegram/core/constants") {
+      return { get TELEGRAM_FINANCE_TOPIC_ID() { return "33"; }, TELEGRAM_CHAT_ID: "chat" };
+    }
+    return originalLoad(request, parent, isMain);
+  };
+
+  try {
+    delete require.cache[notifierPath];
+    const { notifyWebhookTransfer } = require(notifierPath);
+
+    await notifyWebhookTransfer({
+      id: "105515785",
+      amount: 900003,
+      transferType: "in",
+      gateway: "MBBank",
+      accountNumber: "[REDACTED]",
+      content: "NGUYEN NGOC QUAN CHUYEN KHOAN",
+      referenceCode: "FT26341139257908",
+      transactionDate: "2026-12-07 08:39:13",
+      payment: { receiptId: 226, matched: true, id_order: "MAVL1HLJD" },
+    }, "WEBHOOK_MONEY_IN");
+
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].payload.message_thread_id, "33");
+    assert.match(messages[0].payload.text, /MBBank · <code>0378304963<\/code>/);
+    assert.doesNotMatch(messages[0].payload.text, /\[REDACTED\]/);
+
+    dbReceiptRow = {
+      account_number: null,
+      sender: "VPBank",
+      receiver: null,
+      transfer_type: "out",
+    };
+    await notifyWebhookTransfer({
+      id: "vp-1",
+      amount: 35000,
+      transferType: "out",
+      gateway: "VPBank",
+      accountNumber: "[REDACTED]",
+      accountMask: "03****63",
+      content: "NGO LE NGOC HUNG chuyen tien",
+      referenceCode: "VPB-1",
+      transactionDate: "2026-12-07T05:17:21.870Z",
+      payment: { receiptId: 227, matched: false },
+    }, "WEBHOOK_MONEY_OUT");
+
+    assert.equal(messages.length, 2);
+    assert.match(messages[1].payload.text, /VPBank · <code>03\*\*\*\*63<\/code>/);
+    assert.doesNotMatch(messages[1].payload.text, /\[REDACTED\]/);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[notifierPath];
+  }
+});
+
+test("recordVpbankNotificationReceiptInTrx emits WEBHOOK_MONEY_IN/OUT once for new receipts and skips duplicates", async () => {
+  const originalLoad = Module._load;
+  const servicePath = require.resolve("@/domains/payments/services/vpbankNotificationReceiptService");
+  const publishedEvents = [];
+  let existingRow = null;
+  let nextReceiptId = 301;
+
+  const makeTrx = () => {
+    const chain = {
+      where: () => chain,
+      limit: async () => (existingRow ? [existingRow] : []),
+      insert: (row) => ({
+        returning: async () => [{ id: nextReceiptId++, ...row }],
+      }),
+    };
+    return chain;
+  };
+
+  Module._load = (request, parent, isMain) => {
+    if (request === "@/db") {
+      return require("@/db/tables");
+    }
+    if (request === "@/events") {
+      return {
+        EVENTS: {
+          PAYMENT_RECEIPT_MUTATED: "PAYMENT_RECEIPT_MUTATED",
+          WEBHOOK_MONEY_IN: "WEBHOOK_MONEY_IN",
+          WEBHOOK_MONEY_OUT: "WEBHOOK_MONEY_OUT",
+        },
+        publishEventInTrx: async (_trx, event) => {
+          publishedEvents.push(event);
+        },
+      };
+    }
+    return originalLoad(request, parent, isMain);
+  };
+
+  try {
+    delete require.cache[servicePath];
+    const { recordVpbankNotificationReceiptInTrx } = require(servicePath);
+    const account = { id: 1004, account_number: "0378304963" };
+    const notification = {
+      direction: "OUTFLOW",
+      amount: 35000,
+      accountMask: "03****63",
+      content: "NGO LE NGOC HUNG chuyen tien",
+      bankReference: null,
+      businessKey: "VPBANK_APP:abc123",
+      occurredAt: new Date("2026-12-07T05:17:21.870Z"),
+    };
+
+    const receiptId = await recordVpbankNotificationReceiptInTrx(makeTrx, account, notification);
+    assert.equal(receiptId, 301);
+    assert.equal(publishedEvents.length, 2);
+    assert.equal(publishedEvents[1].eventName, "WEBHOOK_MONEY_OUT");
+    assert.equal(publishedEvents[1].payload.gateway, "VPBank");
+    assert.equal(publishedEvents[1].payload.accountMask, "03****63");
+    assert.equal(publishedEvents[1].payload.payment.receiptId, 301);
+    assert.equal(publishedEvents[1].payload.payment.matched, false);
+
+    existingRow = { id: 301 };
+    const dupId = await recordVpbankNotificationReceiptInTrx(makeTrx, account, notification);
+    assert.equal(dupId, 301);
+    assert.equal(publishedEvents.length, 2);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[servicePath];
+  }
+});

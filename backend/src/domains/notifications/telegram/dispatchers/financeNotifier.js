@@ -1,4 +1,4 @@
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 const telegramClient = require("@/domains/notifications/telegram/core/telegramClient");
 const systemConfigService = require("@/domains/system/services/systemConfigService");
 const constants = require("@/domains/notifications/telegram/core/constants");
@@ -27,13 +27,66 @@ function notifyFinanceDelta(messageHtml) {
   });
 }
 
-function notifyWebhookTransfer(data, eventType) {
-  if (!isFinanceNotificationEnabled()) return;
+const REDACTED_MARKER = "[REDACTED]";
 
-  const { payment, amount, transferType, gateway, accountNumber, content, referenceCode, transactionDate } = data;
+function normalizeVisibleAccountNumber(value, gateway) {
+  const text = String(value || "").trim();
+  if (!text || text === REDACTED_MARKER) return "";
+  if (gateway && text.toUpperCase() === String(gateway).trim().toUpperCase()) return "";
+  return text;
+}
+
+/**
+ * Tra cứu lại số tài khoản từ biên lai hoặc tài khoản liên kết khi payload event đã bị redact.
+ */
+async function resolveReceiptAccountNumber(receiptId, gateway) {
+  if (!receiptId || !TABLES?.PAYMENT_RECEIPT) return "";
+  try {
+    const R = COLS?.PAYMENT_RECEIPT || {};
+    const A = COLS?.FINANCIAL_ACCOUNTS || {};
+    const rId = R.ID || "id";
+    const rFinancialAccountId = R.FINANCIAL_ACCOUNT_ID || "financial_account_id";
+    const rSender = R.SENDER || "sender";
+    const rReceiver = R.RECEIVER || "receiver";
+    const rTransferType = R.TRANSFER_TYPE || "transfer_type";
+    const aId = A.ID || "id";
+    const aAccountNumber = A.ACCOUNT_NUMBER || "account_number";
+
+    const query = db({ r: TABLES.PAYMENT_RECEIPT });
+    if (TABLES.FINANCIAL_ACCOUNTS) {
+      query.leftJoin({ a: TABLES.FINANCIAL_ACCOUNTS }, `a.${aId}`, `r.${rFinancialAccountId}`);
+    }
+    const row = await query
+      .where(`r.${rId}`, receiptId)
+      .first(
+        ...(TABLES.FINANCIAL_ACCOUNTS ? [`a.${aAccountNumber} as account_number`] : []),
+        `r.${rSender} as sender`,
+        `r.${rReceiver} as receiver`,
+        `r.${rTransferType} as transfer_type`
+      );
+    if (!row) return "";
+
+    const primary = row.transfer_type === "in"
+      ? (row.receiver || row.sender)
+      : (row.sender || row.receiver);
+    return (
+      normalizeVisibleAccountNumber(row.account_number, gateway) ||
+      normalizeVisibleAccountNumber(primary, gateway) ||
+      normalizeVisibleAccountNumber(row.sender, gateway) ||
+      normalizeVisibleAccountNumber(row.receiver, gateway) ||
+      ""
+    );
+  } catch (err) {
+    console.error("[FinanceNotifier] Không thể tra cứu STK biên lai:", err.message);
+    return "";
+  }
+}
+
+function buildWebhookTransferPayload(data, eventType, resolvedAccountNumber) {
+  const { payment, amount, transferType, gateway, accountMask, content, referenceCode, transactionDate } = data;
   const identity = payment?.receiptId || data.transaction_id || data.id;
   const topic = constants.TELEGRAM_FINANCE_TOPIC_ID;
-  if (!identity || !Number.isSafeInteger(Number(topic)) || Number(topic) <= 0) return;
+  if (!identity || !Number.isSafeInteger(Number(topic)) || Number(topic) <= 0) return null;
 
   const isOutbound = transferType === "out";
   const matched = Boolean(payment?.matched);
@@ -47,11 +100,12 @@ function notifyWebhookTransfer(data, eventType) {
   const order = payment?.id_order;
   const batch = payment?.batchCode;
   const reference = referenceCode || data.transaction_id || data.id;
+  const displayAccount = resolvedAccountNumber || normalizeVisibleAccountNumber(accountMask, gateway);
 
   const text = [
     `<b>${title}</b>`,
     `${isOutbound ? "💸" : "💰"} Số tiền <b>${Number(amount).toLocaleString("vi-VN")} đồng</b>`,
-    `🏦 ${escapeHtml(gateway)}${accountNumber ? ` · <code>${escapeHtml(accountNumber)}</code>` : ""}`,
+    `🏦 ${escapeHtml(gateway)}${displayAccount ? ` · <code>${escapeHtml(displayAccount)}</code>` : ""}`,
     !isOutbound && matched && order && `🧾 Đơn hàng <code>${escapeHtml(order)}</code>`,
     !isOutbound && matched && batch && `🧾 Đợt thanh toán <code>${escapeHtml(batch)}</code>`,
     content && `💬 ${escapeHtml(content)}`,
@@ -60,12 +114,35 @@ function notifyWebhookTransfer(data, eventType) {
     !matched && (isOutbound ? "⏳ Biên lai chờ gán" : "⚠️ Chưa tìm thấy đơn hàng tương ứng"),
   ].filter(Boolean).join("\n");
 
-  return telegramClient.enqueueMessage({
-    chat_id: constants.TELEGRAM_CHAT_ID,
-    message_thread_id: topic,
-    text,
-    parse_mode: "HTML",
-  }, { eventType, idempotencyKey: `webhook-transfer:${eventType}:${identity}` });
+  return {
+    payload: {
+      chat_id: constants.TELEGRAM_CHAT_ID,
+      message_thread_id: topic,
+      text,
+      parse_mode: "HTML",
+    },
+    options: { eventType, idempotencyKey: `webhook-transfer:${eventType}:${identity}` },
+  };
+}
+
+function notifyWebhookTransfer(data, eventType) {
+  if (!isFinanceNotificationEnabled()) return;
+
+  const { payment, gateway, accountNumber } = data;
+  const identity = payment?.receiptId || data.transaction_id || data.id;
+  const topic = constants.TELEGRAM_FINANCE_TOPIC_ID;
+  if (!identity || !Number.isSafeInteger(Number(topic)) || Number(topic) <= 0) return;
+
+  const directAccountNumber = normalizeVisibleAccountNumber(accountNumber, gateway);
+  if (directAccountNumber || !payment?.receiptId || !TABLES?.PAYMENT_RECEIPT) {
+    const built = buildWebhookTransferPayload(data, eventType, directAccountNumber);
+    return built ? telegramClient.enqueueMessage(built.payload, built.options) : undefined;
+  }
+
+  return resolveReceiptAccountNumber(payment.receiptId, gateway).then((resolved) => {
+    const built = buildWebhookTransferPayload(data, eventType, resolved);
+    return built ? telegramClient.enqueueMessage(built.payload, built.options) : undefined;
+  });
 }
 
 const buildFlowLine = (label, afterVal, deltaVal) => {
