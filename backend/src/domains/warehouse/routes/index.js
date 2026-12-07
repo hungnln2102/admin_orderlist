@@ -19,6 +19,7 @@ router.put("/catalog/:id", controller.updateCatalogItem);
 router.put("/catalog/:id/toggle-package", controller.toggleCatalogPackage);
 router.post("/accounts/:id/slots/:slotId/launch-ticket", controller.issueLocalBrowserLaunchTicket);
 router.post("/accounts/:id/services", controller.addServiceSlotToAccount);
+router.put("/services/:id/session-state", controller.updateWarehouseSlotSessionState);
 router.put("/services/:id", controller.updateWarehouseServiceSlot);
 router.delete("/services/:id", controller.deleteWarehouseServiceSlot);
 

@@ -65,8 +65,11 @@ function registerDailySummaryListeners() {
       }
 
       const amount = Number(data.revenueAmount ?? (data.amount || data.price || data.gross_selling_price || 0));
-      
-      // Kiểm tra nếu NCC là Mavryk (Chủ shop) -> Chi phí nhập hàng = 0, cộng thẳng vào lợi nhuận
+      const isImportOrder = data.orderKind === "purchase" || data.action === "RENEW_IMPORT";
+
+      // Kiểm tra nếu NCC là Mavryk (Chủ shop):
+      // - Đơn bán hàng dùng kho đã nhập -> chi phí = 0, cộng thẳng vào lợi nhuận.
+      // - Đơn nhập hàng (purchase / RENEW_IMPORT) -> bắt buộc trừ giá nhập vào lợi nhuận.
       let isMavryk = Boolean(data.isSupplierMavryk);
       if (!isMavryk && (data.id_order || data.supply_id || data.orderId)) {
         isMavryk = await isMavrykSupplier(db, {
@@ -79,10 +82,15 @@ function registerDailySummaryListeners() {
         });
       }
 
-      const cost = isMavryk ? 0 : Number(data.cost || 0);
+      const cost = (isMavryk && !isImportOrder) ? 0 : Number(data.cost || 0);
       const dateStr = getVietnamDateString(data.transactionDate || data.order_date || data.updated_at);
       const isRenewal = Boolean(data.isRenewal);
-      console.log(`📊 [DailySummary] Nhận ORDER_PAID (${isRenewal ? "Gia hạn" : "Đơn mới"}${isMavryk ? " - NCC Mavryk (Chủ shop)" : ""}): +${amount} ₫ doanh thu, +${cost} ₫ chi phí, +1 đơn (Ngày: ${dateStr})`);
+      const supplierTag = isImportOrder && isMavryk
+        ? " - Nhập hàng NCC Mavryk"
+        : isMavryk
+        ? " - NCC Mavryk (Chủ shop)"
+        : "";
+      console.log(`📊 [DailySummary] Nhận ORDER_PAID (${isRenewal ? "Gia hạn" : "Đơn mới"}${supplierTag}): +${amount} ₫ doanh thu, +${cost} ₫ chi phí, +1 đơn (Ngày: ${dateStr})`);
 
       await accumulateDailySummary(dateStr, {
         earned_revenue: amount,
@@ -174,25 +182,9 @@ function registerDailySummaryListeners() {
     }
   });
 
-  // 5. Đơn nhập hàng mới thành công -> Tăng chi phí nhập hàng, giảm lợi nhuận đúng bằng số tiền nhập (chỉ áp dụng nếu NCC không phải Mavryk)
+  // 5. Đơn nhập hàng mới thành công -> Tăng chi phí nhập hàng, giảm lợi nhuận đúng bằng số tiền nhập (áp dụng cho mọi NCC, kể cả Mavryk)
   eventBus.on(EVENTS.ORDER_IMPORT_CREATED, async (data) => {
     try {
-      let isMavryk = Boolean(data.isSupplierMavryk);
-      if (typeof data.isSupplierMavryk !== "boolean" && (data.id_order || data.supply_id || data.orderId)) {
-        isMavryk = await isMavrykSupplier(db, {
-          orderKind: data.orderKind,
-          id: data.orderId,
-          id_order: data.id_order,
-          supply_id: data.supply_id,
-          supplier_name: data.supplier_name,
-          supply: data.supply,
-        });
-      }
-      if (isMavryk) {
-        console.log(`📦 [DailySummary] Đơn nhập hàng #${data.id_order} thuộc chủ shop Mavryk -> Bỏ qua cộng chi phí nhập hàng.`);
-        return;
-      }
-
       const cost = Number(data.cost || data.amount || 0);
       if (cost <= 0) return;
       const date = getVietnamDateString(data.order_date || data.created_at);
@@ -216,22 +208,6 @@ function registerDailySummaryListeners() {
   // 6. Hủy / Xóa đơn nhập hàng thành công -> Giảm chi phí nhập hàng, cộng lại lợi nhuận đúng bằng số tiền còn lại
   eventBus.on(EVENTS.ORDER_IMPORT_CANCELED, async (data) => {
     try {
-      let isMavryk = Boolean(data.isSupplierMavryk);
-      if (typeof data.isSupplierMavryk !== "boolean" && (data.id_order || data.supply_id || data.orderId)) {
-        isMavryk = await isMavrykSupplier(db, {
-          orderKind: data.orderKind,
-          id: data.orderId,
-          id_order: data.id_order,
-          supply_id: data.supply_id,
-          supplier_name: data.supplier_name,
-          supply: data.supply,
-        });
-      }
-      if (isMavryk) {
-        console.log(`📦 [DailySummary] Hủy đơn nhập hàng #${data.id_order} thuộc chủ shop Mavryk -> Bỏ qua trừ chi phí.`);
-        return;
-      }
-
       const remainingAmount = Number(data.remainingAmount ?? data.amount ?? data.cost ?? 0);
       if (remainingAmount <= 0) return;
       const date = getVietnamDateString();

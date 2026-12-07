@@ -507,7 +507,7 @@ async function createOrder(payload, purchase = false) {
       action: "CREATE",
     });
 
-    if (!isSupplierMavryk && isMavn && Number(createdOrder.cost) > 0) {
+    if (isMavn && Number(createdOrder.cost) > 0) {
       await emitOrderEvent(trx, EVENTS.ORDER_IMPORT_CREATED, {
         orderKind: createdOrder.order_kind,
         orderId: createdOrder.id,

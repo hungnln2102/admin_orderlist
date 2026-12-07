@@ -1,4 +1,47 @@
-import { WarehouseAccountItem } from "../types";
+import { TriStateSwitchOption } from "@/shared/components";
+import {
+  WarehouseAccountItem,
+  WarehouseServiceSlot,
+  WarehouseSlotSessionState,
+} from "../types";
+
+export const WAREHOUSE_SESSION_STATE_OPTIONS: readonly [
+  TriStateSwitchOption<WarehouseSlotSessionState>,
+  TriStateSwitchOption<WarehouseSlotSessionState>,
+  TriStateSwitchOption<WarehouseSlotSessionState>
+] = [
+  {
+    value: "VERIFYING",
+    label: "Đang verify",
+    tone: "amber",
+    title: "Trái: Đang verify",
+  },
+  {
+    value: "IDLE",
+    label: "Chưa làm gì",
+    tone: "slate",
+    title: "Giữa: Chưa làm gì",
+  },
+  {
+    value: "AUTHENTICATED",
+    label: "Đã đăng nhập",
+    tone: "emerald",
+    title: "Phải: Đã đăng nhập",
+  },
+];
+
+export const resolveSlotSessionState = (
+  slot: Pick<WarehouseServiceSlot, "session_auth_state" | "is_authenticated">
+): WarehouseSlotSessionState => {
+  if (
+    slot.session_auth_state === "VERIFYING" ||
+    slot.session_auth_state === "IDLE" ||
+    slot.session_auth_state === "AUTHENTICATED"
+  ) {
+    return slot.session_auth_state;
+  }
+  return slot.is_authenticated ? "AUTHENTICATED" : "IDLE";
+};
 
 /**
  * Format 2FA secret key into 4-character chunks for readability

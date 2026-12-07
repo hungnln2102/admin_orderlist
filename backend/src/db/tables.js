@@ -73,7 +73,8 @@ const TABLES = {
   CREDIT_ACCOUNT_LEDGER: formatTable(SCHEMAS.FINANCE, "credit_account_ledger"),
   CREDIT_INTEREST_ACCRUALS: formatTable(SCHEMAS.FINANCE, "credit_interest_accruals"),
   CREDIT_PAYMENT_ALLOCATIONS: formatTable(SCHEMAS.FINANCE, "credit_payment_allocations"),
-  CREDIT_RECONCILIATION_RECORDS: formatTable(SCHEMAS.FINANCE, "credit_reconciliation_records"),  STORE_PROFIT_EXPENSES: formatTable(SCHEMAS.FINANCE, "store_profit_expenses"),
+  CREDIT_RECONCILIATION_RECORDS: formatTable(SCHEMAS.FINANCE, "credit_reconciliation_records"),
+  STORE_PROFIT_EXPENSES: formatTable(SCHEMAS.FINANCE, "store_profit_expenses"),
   PERSONAL_BALANCE_SNAPSHOTS: formatTable(SCHEMAS.FINANCE, "personal_balance_snapshots"),
   PERSONAL_SPENDING_CATEGORIES: formatTable(SCHEMAS.FINANCE, "personal_spending_categories"),
   PERSONAL_DEBIT_TRANSACTION_LOGS: formatTable(SCHEMAS.FINANCE, "personal_debit_transaction_logs"),
@@ -265,6 +266,7 @@ const COLS = {
     EXPIRED_AT: "expired_at",
     SERVICE_NOTE: "service_note",
     SESSION_IS_AUTHENTICATED: "session_is_authenticated",
+    SESSION_AUTH_STATE: "session_auth_state",
     SESSION_CHECKED_AT: "session_checked_at",
     OTP_TYPE: "otp_type",
     PROVIDER_KEY: "provider_key",
@@ -344,7 +346,8 @@ const COLS = {
     CARD_LAST_DIGITS: "card_last_digits",
     CREATED_AT: "created_at",
     UPDATED_AT: "updated_at",
-  },  REFUND_CREDIT_NOTES: {
+  },
+  REFUND_CREDIT_NOTES: {
     ID: "id",
     CREDIT_CODE: "credit_code",
     SOURCE_ORDER_LIST_ID: "source_order_list_id",
@@ -524,7 +527,7 @@ const COLS = {
     INSTRUMENT_MASK: "instrument_mask", OCCURRED_AT: "occurred_at", DIRECTION: "direction", AMOUNT: "amount", MERCHANT_NORMALIZED: "merchant_normalized",
     CATEGORY_SOURCE: "category_source", OBSERVED_BALANCE_AFTER: "observed_balance_after", BALANCE_PROJECTION_STATUS: "balance_projection_status",
     BUSINESS_KEY: "business_key", SOURCE: "source", NOTE: "note", METADATA: "metadata", CREATED_AT: "created_at", UPDATED_AT: "updated_at",
-  },  PERSONAL_ASSETS: {
+  }, PERSONAL_ASSETS: {
     ID: "id",
     NAME: "name",
     TYPE: "type",
@@ -628,7 +631,7 @@ const COLS = {
     ID: "id", PAYMENT_LEDGER_ID: "payment_ledger_id", TARGET_LEDGER_ID: "target_ledger_id", STATEMENT_ID: "statement_id",
     BUCKET: "bucket", AMOUNT: "amount", CREATED_AT: "created_at",
   },
-    BANK_INSTRUMENT_MAPPINGS: {
+  BANK_INSTRUMENT_MAPPINGS: {
     ID: "id", PROVIDER: "provider", INSTRUMENT_KIND: "instrument_kind", MASKED_SUFFIX: "masked_suffix",
     ACCOUNT_NUMBER: "account_number",
     CARD_HOLDER_NAME: "card_holder_name", PRODUCT_HINT: "product_hint", LINKED_CREDIT_ACCOUNT_ID: "linked_credit_account_id",
@@ -712,7 +715,8 @@ const COLS = {
   },
   PRODUCT_API_CONFIGS: {
     ID: "id",
-    PRODUCT_ID: "product_id",    PROVIDER_KEY: "provider_key",
+    PRODUCT_ID: "product_id",
+    PROVIDER_KEY: "provider_key",
     IS_DEFAULT: "is_default",
     IS_ACTIVE: "is_active",
     SORT_ORDER: "sort_order",

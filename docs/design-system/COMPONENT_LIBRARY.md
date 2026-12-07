@@ -16,6 +16,7 @@
 | Tên Component / Hook | Đường Dẫn Import | Mục Đích Sử Dụng |
 | :--- | :--- | :--- |
 | **`ToggleSwitch`** | `@/shared/components` | Công tắc trượt On/Off mượt mà (thay thế checkbox tick chọn) |
+| **`TriStateSwitch`** | `@/shared/components` | Công tắc trượt 3 nấc (Trái / Giữa / Phải) cho 3 trạng thái rõ ràng |
 | **`CopyButton`** | `@/shared/components` | Nút sao chép kèm icon Check và feedback tức thì |
 | **`QuickDateAddButtons`** | `@/shared/components` | Cụm nút bấm cộng ngày tắt (`+30d`, `+90d`, `+1y`, `Xóa`) |
 | **`DateInputVN`** | `@/shared/components` | Ô nhập ngày tháng chuẩn định dạng Việt Nam `dd/mm/yyyy` |
@@ -197,5 +198,25 @@ import { CustomSelect } from "@/shared/components";
   size="sm"
   leadingIcon={<Filter className="w-3.5 h-3.5" />}
   options={catalogItems.map((c) => ({ value: c.name, label: c.name }))}
+/>
+```
+
+---
+
+### 10. Công Tắc Trượt 3 Nấc (`<TriStateSwitch />`)
+Công tắc trượt 3 vị trí (Trái / Giữa / Phải) cho các luồng cần phân biệt 3 trạng thái (ví dụ: Đang verify / Chưa làm gì / Đã đăng nhập):
+```tsx
+import { TriStateSwitch } from "@/shared/components";
+
+<TriStateSwitch
+  value={sessionState}
+  onChange={(next) => handleUpdateSessionState(next)}
+  size="sm"
+  showLabel
+  options={[
+    { value: "VERIFYING", label: "Đang verify", tone: "amber" },
+    { value: "IDLE", label: "Chưa làm gì", tone: "slate" },
+    { value: "AUTHENTICATED", label: "Đã đăng nhập", tone: "emerald" },
+  ]}
 />
 ```

@@ -89,6 +89,7 @@ export const WarehousePage: React.FC = () => {
     showPasswordMap,
     copiedKeyMap,
     openingSlotId,
+    updatingSessionSlotIds,
     filteredAccounts,
     availableCategories,
     stats,
@@ -110,6 +111,7 @@ export const WarehousePage: React.FC = () => {
     toggleCatalogPackage,
     openBrowserForCatalog,
     openBrowserForSlot,
+    updateSlotSessionState,
   } = useWarehouseData();
 
   const [activeTab, setActiveTab] = useState<"accounts" | "catalog">("accounts");
@@ -329,6 +331,8 @@ export const WarehousePage: React.FC = () => {
           }
           onOpenBrowser={openBrowserForSlot}
           openingSlotId={openingSlotId}
+          onUpdateSlotSessionState={(_, srv, nextState) => updateSlotSessionState(srv, nextState)}
+          updatingSessionSlotIds={updatingSessionSlotIds}
         />
       )}
 

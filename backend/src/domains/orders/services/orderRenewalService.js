@@ -82,7 +82,7 @@ async function renewOrder(id, payload = {}, purchase = false) {
         id_order: updatedOrder.id_order,
         customer: updatedOrder.customer,
         amount: 0,
-        cost: isSupplierMavryk ? 0 : renewCost,
+        cost: renewCost,
         isSupplierMavryk,
         supply_id: supplyId,
         status: updatedOrder.status,
@@ -128,18 +128,6 @@ async function renewOrder(id, payload = {}, purchase = false) {
           id: warehouseSync.slotId,
           orderId: updatedOrder.id,
           orderCode: updatedOrder.id_order,
-        });
-      }
-
-      // E. Kích hoạt tính lại chi phí slot trong ngày sau khi commit
-      if (typeof trx.afterCommit === "function") {
-        trx.afterCommit(async () => {
-          try {
-            const slotCostService = require("@/domains/warehouse/services/slotCostService");
-            await slotCostService.calculateDailySlotCosts();
-          } catch (calcErr) {
-            console.warn("[OrderService] Tự động tính lại chi phí slot sau gia hạn gặp lỗi:", calcErr.message);
-          }
         });
       }
 

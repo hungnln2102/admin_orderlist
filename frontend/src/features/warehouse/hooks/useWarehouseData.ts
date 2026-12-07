@@ -5,6 +5,7 @@ import { isMobileWebView } from "@/routes/mobileWebView";
 import {
   WarehouseAccountItem,
   WarehouseServiceSlot,
+  WarehouseSlotSessionState,
   WarehouseSlotEditFormData,
   ServiceNameCategoryItem,
   SystemProduct,
@@ -54,6 +55,7 @@ export function useWarehouseData() {
   const [showPasswordMap, setShowPasswordMap] = useState<Record<number, boolean>>({});
   const [copiedKeyMap, setCopiedKeyMap] = useState<Record<string, boolean>>({});
   const [openingSlotId, setOpeningSlotId] = useState<number | null>(null);
+  const [updatingSessionSlotIds, setUpdatingSessionSlotIds] = useState<Record<number, boolean>>({});
 
   const [accounts, setAccounts] = useState<WarehouseAccountItem[]>([]);
   const [catalog, setCatalog] = useState<ServiceNameCategoryItem[]>([]);
@@ -484,6 +486,60 @@ export function useWarehouseData() {
     [openLocalBrowser]
   );
 
+  const updateSlotSessionState = useCallback(
+    async (slot: WarehouseServiceSlot, nextState: WarehouseSlotSessionState) => {
+      const slotId = Number(slot.id);
+      if (!slotId || updatingSessionSlotIds[slotId]) return;
+
+      setUpdatingSessionSlotIds((prev) => ({ ...prev, [slotId]: true }));
+      try {
+        const res = await fetch(`/api/warehouse/services/${slotId}/session-state`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ state: nextState }),
+        });
+        const payload = await res.json().catch(() => null);
+        if (!res.ok || !payload?.data) {
+          throw new Error(payload?.error || "Không thể cập nhật trạng thái đăng nhập slot.");
+        }
+
+        const updated = payload.data;
+        setAccounts((prev) =>
+          prev.map((acc) => ({
+            ...acc,
+            services: (acc.services || []).map((srv) =>
+              Number(srv.id) === slotId
+                ? {
+                    ...srv,
+                    session_auth_state: updated.session_auth_state,
+                    is_authenticated: Boolean(updated.is_authenticated),
+                    session_checked_at: updated.session_checked_at ?? null,
+                  }
+                : srv
+            ),
+          }))
+        );
+
+        const messageByState: Record<WarehouseSlotSessionState, string> = {
+          VERIFYING: "Đã chuyển sang trạng thái Đang verify.",
+          IDLE: "Đã đặt lại trạng thái Chưa làm gì.",
+          AUTHENTICATED: "Đã đánh dấu tài khoản Đã đăng nhập.",
+        };
+        notification.success(messageByState[nextState]);
+      } catch (err: any) {
+        notification.error(err?.message || "Không thể cập nhật trạng thái đăng nhập slot.");
+      } finally {
+        setUpdatingSessionSlotIds((prev) => {
+          const next = { ...prev };
+          delete next[slotId];
+          return next;
+        });
+      }
+    },
+    [notification, updatingSessionSlotIds]
+  );
+
   return {
     accounts,
     catalog,
@@ -499,6 +555,7 @@ export function useWarehouseData() {
     showPasswordMap,
     copiedKeyMap,
     openingSlotId,
+    updatingSessionSlotIds,
     filteredAccounts,
     availableCategories,
     stats,
@@ -520,5 +577,6 @@ export function useWarehouseData() {
     toggleCatalogPackage,
     openBrowserForCatalog,
     openBrowserForSlot,
+    updateSlotSessionState,
   };
 }

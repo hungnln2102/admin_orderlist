@@ -23,6 +23,7 @@ test("Warehouse Service & Controller Exports Integrity Suite", async (t) => {
       "deleteCatalogTag",
       "syncOrderDateByEmail",
       "toggleCatalogPackage",
+      "updateWarehouseSlotSessionState",
     ];
 
     for (const method of expectedMethods) {
@@ -39,5 +40,6 @@ test("Warehouse Service & Controller Exports Integrity Suite", async (t) => {
     assert.equal(typeof controller.updateCatalogItem, "function");
     assert.equal(typeof controller.getWarehouseAccounts, "function");
     assert.equal(typeof controller.createWarehouseAccount, "function");
+    assert.equal(typeof controller.updateWarehouseSlotSessionState, "function");
   });
 });

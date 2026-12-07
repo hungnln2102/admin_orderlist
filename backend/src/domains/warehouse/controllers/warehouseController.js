@@ -231,6 +231,17 @@ const toggleCatalogPackage = async (req, res) => {
   }
 };
 
+const updateWarehouseSlotSessionState = async (req, res) => {
+  try {
+    const { state } = req.body || {};
+    const result = await warehouseService.updateWarehouseSlotSessionState(req.params.id, state);
+    return res.json({ success: true, data: result });
+  } catch (err) {
+    console.error("[WarehouseController] updateWarehouseSlotSessionState error:", err);
+    return res.status(400).json({ error: getClientErrorMessage(err, "Không thể cập nhật trạng thái đăng nhập slot.") });
+  }
+};
+
 module.exports = {
   getWarehouseAccounts,
   createWarehouseAccount,
@@ -253,4 +264,5 @@ module.exports = {
   backfillSlotDailyCosts,
   syncOrderDate,
   toggleCatalogPackage,
+  updateWarehouseSlotSessionState,
 };

@@ -48,6 +48,9 @@ const listWarehouseAccounts = async () => {
       "ss.two_fa",
       "ss.expired_at as expires_at",
       "ss.status",
+      "ss." + SS.SESSION_AUTH_STATE,
+      "ss." + SS.SESSION_IS_AUTHENTICATED,
+      "ss." + SS.SESSION_CHECKED_AT,
       "ss.service_note as note",
       "ss.created_at",
       "ss.updated_at"
@@ -73,6 +76,12 @@ const listWarehouseAccounts = async () => {
     }
     const resolvedTag = srv.variant_tag || "";
     const packageUsage = usageBySlot.get(Number(srv.id));
+    const rawSessionState = typeof srv[SS.SESSION_AUTH_STATE] === "string"
+      ? srv[SS.SESSION_AUTH_STATE].trim().toUpperCase()
+      : "";
+    const sessionAuthState = ["VERIFYING", "IDLE", "AUTHENTICATED"].includes(rawSessionState)
+      ? rawSessionState
+      : (srv[SS.SESSION_IS_AUTHENTICATED] ? "AUTHENTICATED" : "IDLE");
     servicesByStock.get(sId).push({
       id: Number(srv.id),
       display_name: srv.display_name || "Dịch vụ",
@@ -90,6 +99,11 @@ const listWarehouseAccounts = async () => {
       raw_expires_at: srv.expires_at ? new Date(srv.expires_at).toISOString().split("T")[0] : "",
       status: linkedSlotIds.has(Number(srv.id)) || srv.status === "UNAVAILABLE"
         ? "IN_USE" : (srv.status || "AVAILABLE"),
+      session_auth_state: sessionAuthState,
+      is_authenticated: sessionAuthState === "AUTHENTICATED",
+      session_checked_at: srv[SS.SESSION_CHECKED_AT]
+        ? new Date(srv[SS.SESSION_CHECKED_AT]).toISOString()
+        : null,
       package_usage: packageUsage,
       note: srv.note || "",
     });
@@ -600,6 +614,7 @@ const deleteCatalogItem = async (id) => {
 };
 
 const updateWarehouseServiceSlot = (...args) => warehouseSlotService.updateWarehouseServiceSlot(...args);
+const updateWarehouseSlotSessionState = (...args) => warehouseSlotService.updateWarehouseSlotSessionState(...args);
 
 const getSystemProducts = async () => {
   const list = await db(TABLES.PRODUCT)
@@ -736,6 +751,7 @@ module.exports = {
   addServiceSlotToAccount,
   deleteWarehouseServiceSlot,
   updateWarehouseServiceSlot,
+  updateWarehouseSlotSessionState,
   listCatalogItems,
   createCatalogItem,
   updateCatalogItem,

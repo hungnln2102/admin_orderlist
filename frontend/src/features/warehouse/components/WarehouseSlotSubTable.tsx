@@ -1,6 +1,6 @@
 import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
 import React from "react";
-import { CopyButton } from "@/shared/components";
+import { CopyButton, TriStateSwitch } from "@/shared/components";
 import {
   Copy,
   Check,
@@ -14,13 +14,19 @@ import {
   Loader2,
   Sparkles,
 } from "lucide-react";
-import { WarehouseAccountItem, WarehouseServiceSlot } from "../types";
+import {
+  WarehouseAccountItem,
+  WarehouseServiceSlot,
+  WarehouseSlotSessionState,
+} from "../types";
 import { getProviderDetails } from "../providerConstants";
 import {
   format2FAChunks,
   formatWarehouseAccountForCopy,
   getServiceBrandStyle,
   getExpiryStatus,
+  resolveSlotSessionState,
+  WAREHOUSE_SESSION_STATE_OPTIONS,
 } from "./warehouseRowUtils";
 import { CopyableField } from "./WarehouseCopyableField";
 
@@ -37,6 +43,12 @@ export interface WarehouseSlotSubTableProps {
   onDeleteAccount: (acc: WarehouseAccountItem) => void;
   onOpenBrowser?: (account: WarehouseAccountItem, service: WarehouseServiceSlot) => void;
   openingSlotId?: number | null;
+  onUpdateSlotSessionState?: (
+    account: WarehouseAccountItem,
+    slot: WarehouseServiceSlot,
+    state: WarehouseSlotSessionState
+  ) => void;
+  updatingSessionSlotIds?: Record<number, boolean>;
 }
 
 export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
@@ -52,6 +64,8 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
   onDeleteAccount,
   onOpenBrowser,
   openingSlotId,
+  onUpdateSlotSessionState,
+  updatingSessionSlotIds,
 }) => {
   const providerNames = useWarehouseProviderNames();
   const services = account.services || [];
@@ -157,13 +171,14 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
               <th className="px-4 py-3 font-semibold">Hạn sử dụng</th>
               <th className="px-4 py-3 font-semibold text-center">Trạng thái</th>
               <th className="px-4 py-3 font-semibold">Ghi chú</th>
+              <th className="px-4 py-3 font-semibold text-center">Đăng nhập</th>
               <th className="px-4 py-3 font-semibold text-center">Thao tác</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5 font-medium">
             {services.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-6 py-8 text-center text-slate-400">
+                <td colSpan={9} className="px-6 py-8 text-center text-slate-400">
                   <div className="flex flex-col items-center justify-center gap-2 max-w-md mx-auto">
                     <p className="text-sm font-semibold text-slate-200">
                       Tài khoản này chưa có slot dịch vụ nào
@@ -378,7 +393,24 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
                       {srv.note || "—"}
                     </td>
 
-                    {/* 8. THAO TÁC */}
+                    {/* 8. ĐĂNG NHẬP (3 NẤC) */}
+                    <td className="px-4 py-3.5 text-center">
+                      <div className="inline-flex items-center justify-center">
+                        <TriStateSwitch
+                          size="sm"
+                          showLabel
+                          value={resolveSlotSessionState(srv)}
+                          options={WAREHOUSE_SESSION_STATE_OPTIONS}
+                          disabled={!onUpdateSlotSessionState || Boolean(updatingSessionSlotIds?.[srv.id])}
+                          onChange={(nextState) =>
+                            onUpdateSlotSessionState?.(account, srv, nextState)
+                          }
+                          ariaLabel={`Trạng thái đăng nhập ${srv.display_name || srv.category}`}
+                        />
+                      </div>
+                    </td>
+
+                    {/* 9. THAO TÁC */}
                     <td className="px-4 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         {onOpenBrowser && (() => {

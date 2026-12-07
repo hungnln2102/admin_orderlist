@@ -9,6 +9,7 @@ export * from "./StatCard";
 export * from "./TablePagination";
 export * from "./ToastNotification";
 export * from "./ToggleSwitch";
+export * from "./TriStateSwitch";
 export * from "./CopyButton";
 export * from "./QuickDateAddButtons";
 export * from "./SearchableCombobox";

@@ -1,13 +1,23 @@
-import { CopyButton, TablePagination } from "@/shared/components";
+import { CopyButton, TablePagination, TriStateSwitch } from "@/shared/components";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Pencil,
   Trash2,
   ChevronDown,
   ArrowUpDown,
+  CheckCircle2,
+  Clock,
 } from "lucide-react";
-import { WarehouseAccountItem, WarehouseServiceSlot } from "../types";
-import { getServiceBrandStyle } from "./warehouseRowUtils";
+import {
+  WarehouseAccountItem,
+  WarehouseServiceSlot,
+  WarehouseSlotSessionState,
+} from "../types";
+import {
+  getServiceBrandStyle,
+  resolveSlotSessionState,
+  WAREHOUSE_SESSION_STATE_OPTIONS,
+} from "./warehouseRowUtils";
 import { WarehouseSlotSubTable } from "./WarehouseSlotSubTable";
 import { WarehouseMobileAccountCard } from "./WarehouseMobileAccountCard";
 
@@ -26,6 +36,12 @@ export interface WarehouseAccountsTableProps {
   onDeleteAccount: (acc: WarehouseAccountItem) => void;
   onOpenBrowser?: (account: WarehouseAccountItem, service: WarehouseServiceSlot) => void;
   openingSlotId?: number | null;
+  onUpdateSlotSessionState?: (
+    account: WarehouseAccountItem,
+    slot: WarehouseServiceSlot,
+    state: WarehouseSlotSessionState
+  ) => void;
+  updatingSessionSlotIds?: Record<number, boolean>;
 }
 
 export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
@@ -43,6 +59,8 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
   onDeleteAccount,
   onOpenBrowser,
   openingSlotId,
+  onUpdateSlotSessionState,
+  updatingSessionSlotIds,
 }) => {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [currentPage, setCurrentPage] = useState(1);
@@ -115,9 +133,9 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
       <div className="hidden sm:block overflow-x-auto w-full">
         <table className="w-full table-fixed border-separate border-spacing-y-3.5 text-white">
           <colgroup>
-            <col className="w-[42%]" />
-            <col className="w-[42%]" />
-            <col className="w-[16%]" />
+            <col className="w-[40%]" />
+            <col className="w-[38%]" />
+            <col className="w-[22%]" />
           </colgroup>
           <thead>
             <tr className="[&>th]:px-4 [&>th]:pb-2 [&>th]:text-[11px] [&>th]:font-bold [&>th]:uppercase [&>th]:tracking-wider [&>th]:text-indigo-300/80">
@@ -176,13 +194,20 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                               isAvailable
                             );
                             const tag = srv.variant_tag;
+                            const sessionState = resolveSlotSessionState(srv);
+                            const sessionLabel =
+                              sessionState === "AUTHENTICATED"
+                                ? "Đã đăng nhập"
+                                : sessionState === "VERIFYING"
+                                ? "Đang verify"
+                                : "Chưa làm gì";
                             return (
                               <span
                                 key={srv.id || idx}
                                 className={`inline-flex items-center gap-1.5 text-center text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border transition-all ${brand.badgeClass}`}
                                 title={`${srv.display_name || srv.category}${tag ? ` [${tag}]` : ""} - ${
                                   isAvailable ? "Tồn kho" : "Đang sử dụng"
-                                }`}
+                                } · ${sessionLabel}`}
                               >
                                 <span className={`w-1.5 h-1.5 rounded-full ${brand.dotClass}`} />
                                 <span>{srv.display_name || srv.category}</span>
@@ -190,6 +215,12 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                                   <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white/15 text-white border border-white/15 tracking-normal">
                                     {tag}
                                   </span>
+                                )}
+                                {sessionState === "AUTHENTICATED" && (
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                                )}
+                                {sessionState === "VERIFYING" && (
+                                  <Clock className="w-3 h-3 text-amber-400 shrink-0 animate-pulse" />
                                 )}
                               </span>
                             );
@@ -239,6 +270,46 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                       }`}
                     >
                       <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+                        {onUpdateSlotSessionState && services.length === 1 && (
+                          <TriStateSwitch
+                            size="sm"
+                            value={resolveSlotSessionState(services[0])}
+                            options={WAREHOUSE_SESSION_STATE_OPTIONS}
+                            disabled={Boolean(updatingSessionSlotIds?.[services[0].id])}
+                            onChange={(nextState) =>
+                              onUpdateSlotSessionState(account, services[0], nextState)
+                            }
+                            ariaLabel={`Trạng thái đăng nhập ${account.account}`}
+                          />
+                        )}
+                        {services.length > 1 && (() => {
+                          const authCount = services.filter(
+                            (s) => resolveSlotSessionState(s) === "AUTHENTICATED"
+                          ).length;
+                          const verifyingCount = services.filter(
+                            (s) => resolveSlotSessionState(s) === "VERIFYING"
+                          ).length;
+                          return (
+                            <div className="flex items-center gap-1">
+                              {authCount > 0 && (
+                                <span
+                                  className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap"
+                                  title="Số dịch vụ đã đăng nhập"
+                                >
+                                  {authCount}/{services.length} Login
+                                </span>
+                              )}
+                              {verifyingCount > 0 && (
+                                <span
+                                  className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap"
+                                  title="Số dịch vụ đang verify"
+                                >
+                                  {verifyingCount} Verify
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                         {/* NÚT SỬA TÀI KHOẢN GỐC */}
                         <button
                           type="button"
@@ -295,6 +366,8 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                           onDeleteAccount={onDeleteAccount}
                           onOpenBrowser={onOpenBrowser}
                           openingSlotId={openingSlotId}
+                          onUpdateSlotSessionState={onUpdateSlotSessionState}
+                          updatingSessionSlotIds={updatingSessionSlotIds}
                         />
                       </td>
                     </tr>
@@ -341,6 +414,8 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
               onDeleteAccount={onDeleteAccount}
               onOpenBrowser={onOpenBrowser}
               openingSlotId={openingSlotId}
+              onUpdateSlotSessionState={onUpdateSlotSessionState}
+              updatingSessionSlotIds={updatingSessionSlotIds}
             />
           );
         })}

@@ -39,3 +39,29 @@
   - `cd backend && npm test`: chạy đầy đủ suite unit test sau chỉnh sửa cuối.
   - `python scripts/scan_text_errors.py`: kiểm tra UTF-8 sạch cho các file vừa sửa.
   - Chưa chạy integration test PostgreSQL thật trên local và chưa triển khai lên VPS.
+
+## 21:25 · Công Tắc 3 Nấc Trạng Thái Đăng Nhập (`Đang verify` · `Chưa làm gì` · `Đã đăng nhập`) trong Kho Tài Khoản
+
+- **Phạm vi đã triển khai**:
+  - **DB & Schema SSOT**: Tạo migration [20261207000001_add_session_auth_state_to_account_slots.js](../backend/src/db/migrations/20261207000001_add_session_auth_state_to_account_slots.js) thêm cột `session_auth_state VARCHAR(24) NOT NULL DEFAULT 'IDLE'` (kèm `CHECK` constraint `'VERIFYING' | 'IDLE' | 'AUTHENTICATED'`, backfill từ `session_is_authenticated`), cập nhật `COLS.ACCOUNT_SLOTS.SESSION_AUTH_STATE` trong [tables.js](../backend/src/db/tables.js) và chạy `npm --prefix backend run migrate` (exit code 0).
+  - **Backend**: Bổ sung `updateWarehouseSlotSessionState` trong [warehouseSlotService.js](../backend/src/domains/warehouse/services/warehouseSlotService.js) (bọc `withTransaction` + `.forUpdate()`, đồng bộ cả `session_auth_state`, `session_is_authenticated`, `session_checked_at`, phát `WAREHOUSE_STOCK_UPDATED`), trả về `session_auth_state` trong `listWarehouseAccounts` ([warehouseService.js](../backend/src/domains/warehouse/services/warehouseService.js)), thêm controller & route `PUT /api/warehouse/services/:id/session-state` tại [warehouseController.js](../backend/src/domains/warehouse/controllers/warehouseController.js) và [routes/index.js](../backend/src/domains/warehouse/routes/index.js).
+  - **Design System & Frontend**: Đóng gói component `<TriStateSwitch />` tại [TriStateSwitch.tsx](../frontend/src/shared/components/TriStateSwitch.tsx), export qua [index.ts](../frontend/src/shared/components/index.ts), cập nhật [COMPONENT_LIBRARY.md](../docs/design-system/COMPONENT_LIBRARY.md); tích hợp công tắc 3 nấc (**Trái:** Đang verify · **Giữa:** Chưa làm gì · **Phải:** Đã đăng nhập) vào [WarehouseSlotSubTable.tsx](../frontend/src/features/warehouse/components/WarehouseSlotSubTable.tsx), [WarehouseAccountsTable.tsx](../frontend/src/features/warehouse/components/WarehouseAccountsTable.tsx) (công tắc trực tiếp cho tài khoản 1 slot, badge tóm tắt cho tài khoản nhiều slot, icon trạng thái trên pill dịch vụ), [WarehouseMobileAccountCard.tsx](../frontend/src/features/warehouse/components/WarehouseMobileAccountCard.tsx), [useWarehouseData.ts](../frontend/src/features/warehouse/hooks/useWarehouseData.ts), [WarehousePage.tsx](../frontend/src/pages/WarehousePage.tsx), [types.ts](../frontend/src/features/warehouse/types.ts) và [warehouseRowUtils.ts](../frontend/src/features/warehouse/components/warehouseRowUtils.ts).
+- **Kiểm chứng thực tế**:
+  - `npm --prefix backend run test`: **220/220 PASS** (26 suites, 0 fail), gồm unit test mới tại [warehouse_service.test.js](../backend/tests/unit/warehouse_service.test.js).
+  - `node --test backend/tests/integration/warehouse.test.js`: test mới #9 (`updateWarehouseSlotSessionState transitions 3 states and syncs session_is_authenticated`) **PASS** trên PostgreSQL dev; ghi nhận 3 test sẵn có (#5, #6, #8) trong file này fail do dữ liệu/ràng buộc cũ ngoài phạm vi thay đổi.
+  - `npm --prefix frontend run build`: **PASS** (`tsc && vite build` trong 11.83s).
+  - Kiểm tra UTF-8/BOM/`U+FFFD` toàn bộ 18 file vừa tạo/sửa bằng Python (`scripts/scan_text_errors.py` không tồn tại trong repo).
+  - Chưa kiểm thử trực quan trên trình duyệt đang chạy.
+
+## 22:20 · Trừ Giá Nhập Vào Lợi Nhuận Cho Đơn Nhập Hàng NCC Mavryk & Bỏ Trừ Slot Tồn Khi Gia Hạn
+
+- **Phạm vi đã triển khai**:
+  - [orderRenewalService.js](../backend/src/domains/orders/services/orderRenewalService.js): Trong `renewOrder` cho đơn nhập hàng (`MAVN` / `purchase`), bỏ ép `cost: isSupplierMavryk ? 0 : renewCost` để luôn gửi đủ `cost: renewCost` trên `ORDER_PAID`, đồng thời xóa bỏ hook `trx.afterCommit` gọi `slotCostService.calculateDailySlotCosts()` để không trừ chi phí slot tồn khi gia hạn (slot tồn chỉ chạy theo cron `23:55`).
+  - [orderService.js](../backend/src/domains/orders/services/orderService.js): Trong `createOrder`, luôn phát `ORDER_IMPORT_CREATED` khi `isMavn && Number(createdOrder.cost) > 0` kể cả khi NCC là Mavryk (vẫn giữ nguyên quy tắc không ghi công nợ `SUPPLIER_ORDER_COST_LOG` cho Mavryk).
+  - [dailySummaryService.js](../backend/src/domains/dashboard/services/dailySummaryService.js): Trong `ORDER_PAID`, chỉ ép `cost = 0` cho NCC Mavryk khi là đơn bán (`!isImportOrder`), giữ nguyên `cost` cho đơn nhập hàng (`orderKind === "purchase"` / `action === "RENEW_IMPORT"`); bỏ đoạn `if (isMavryk) return;` ở `ORDER_IMPORT_CREATED` và `ORDER_IMPORT_CANCELED` để mọi đơn nhập hàng đều trừ/hoàn giá nhập vào lợi nhuận.
+  - Bổ sung unit test tại [importOrderMavrykProfit.test.js](../backend/tests/unit/importOrderMavrykProfit.test.js).
+- **Kiểm chứng thực tế**:
+  - `npm --prefix backend run test`: **222/222 PASS** (26 suites, 0 fail).
+  - `node backend/tests/integration/import_order_finance.test.js`: **PASS**.
+  - `node --test backend/tests/integration/mavryk_order_zero_cost.test.js`: Xác nhận `ORDER_PAID` cho đơn bán NCC Mavryk vẫn ghi `+250000` doanh thu, `+0` chi phí; assertion notification fail do file test này dùng sẵn `action: "WEBHOOK_PAYMENT_MATCH"` vốn được `dailySummaryService.js` bỏ qua thông báo.
+  - Kiểm tra UTF-8/BOM/`U+FFFD` trên 5 file tạo mới/chỉnh sửa bằng Python: **0 lỗi**.

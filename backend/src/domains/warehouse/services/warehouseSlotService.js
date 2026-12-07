@@ -4,6 +4,15 @@ const SS = COLS.ACCOUNT_SLOTS;
 const { slotProviderSettings } = require("./slotProviderSettings");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
+
+const VALID_SESSION_AUTH_STATES = new Set(["VERIFYING", "IDLE", "AUTHENTICATED"]);
+
+const normalizeSessionAuthState = (rawState, isAuthenticated) => {
+  const upper = typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
+  if (VALID_SESSION_AUTH_STATES.has(upper)) return upper;
+  return isAuthenticated ? "AUTHENTICATED" : "IDLE";
+};
+
 const publishWarehouseEvent = (trx, eventName, payload) => publishEventInTrx(trx, {
   eventName,
   aggregateType: "WAREHOUSE",
@@ -111,6 +120,14 @@ const addServiceSlotToAccount = async (accountId, payload) => {
       expires_at: formatDateDisplay(insertedSlot.expired_at),
       raw_expires_at: insertedSlot.expired_at ? new Date(insertedSlot.expired_at).toISOString().split("T")[0] : "",
       status: insertedSlot.status || "AVAILABLE",
+      session_auth_state: normalizeSessionAuthState(
+        insertedSlot[SS.SESSION_AUTH_STATE],
+        insertedSlot[SS.SESSION_IS_AUTHENTICATED]
+      ),
+      is_authenticated: Boolean(insertedSlot[SS.SESSION_IS_AUTHENTICATED]),
+      session_checked_at: insertedSlot[SS.SESSION_CHECKED_AT]
+        ? new Date(insertedSlot[SS.SESSION_CHECKED_AT]).toISOString()
+        : null,
       note: insertedSlot.service_note || "",
     };
 
@@ -253,12 +270,19 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
         "ss.two_fa",
         "ss.expired_at as expires_at",
         "ss.status",
+        "ss." + SS.SESSION_AUTH_STATE,
+        "ss." + SS.SESSION_IS_AUTHENTICATED,
+        "ss." + SS.SESSION_CHECKED_AT,
         "ss.service_note as note",
         "ss.updated_at"
       )
       .where("ss.id", numericSlotId)
       .first();
 
+    const sessionAuthState = normalizeSessionAuthState(
+      updatedSlot[SS.SESSION_AUTH_STATE],
+      updatedSlot[SS.SESSION_IS_AUTHENTICATED]
+    );
     const result = {
       id: Number(updatedSlot.id),
       account_id: Number(updatedSlot.account_id),
@@ -271,6 +295,11 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
       expires_at: formatDateDisplay(updatedSlot.expires_at),
       raw_expires_at: updatedSlot.expires_at ? new Date(updatedSlot.expires_at).toISOString().split("T")[0] : "",
       status: updatedSlot.status || "AVAILABLE",
+      session_auth_state: sessionAuthState,
+      is_authenticated: sessionAuthState === "AUTHENTICATED",
+      session_checked_at: updatedSlot[SS.SESSION_CHECKED_AT]
+        ? new Date(updatedSlot[SS.SESSION_CHECKED_AT]).toISOString()
+        : null,
       note: updatedSlot.note || "",
     };
 
@@ -284,4 +313,61 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
   });
 };
 
-module.exports = { addServiceSlotToAccount, deleteWarehouseServiceSlot, updateWarehouseServiceSlot };
+const updateWarehouseSlotSessionState = async (slotId, state) => {
+  const numericSlotId = Number(slotId);
+  if (!Number.isSafeInteger(numericSlotId) || numericSlotId <= 0) {
+    throw new Error("ID slot dịch vụ không hợp lệ!");
+  }
+
+  const normalizedState = typeof state === "string" ? state.trim().toUpperCase() : "";
+  if (!VALID_SESSION_AUTH_STATES.has(normalizedState)) {
+    throw new Error("Trạng thái đăng nhập không hợp lệ. Chỉ chấp nhận: VERIFYING, IDLE, AUTHENTICATED.");
+  }
+
+  const isAuthenticated = normalizedState === "AUTHENTICATED";
+
+  return await withTransaction(async (trx) => {
+    const existing = await trx(TABLES.ACCOUNT_SLOTS)
+      .where(SS.ID, numericSlotId)
+      .forUpdate()
+      .first();
+
+    if (!existing) {
+      throw new Error(`Không tìm thấy slot dịch vụ với ID ${numericSlotId}`);
+    }
+
+    const now = new Date();
+    await trx(TABLES.ACCOUNT_SLOTS)
+      .where(SS.ID, numericSlotId)
+      .update({
+        [SS.SESSION_AUTH_STATE]: normalizedState,
+        [SS.SESSION_IS_AUTHENTICATED]: isAuthenticated,
+        [SS.SESSION_CHECKED_AT]: now,
+        [SS.UPDATED_AT]: now,
+      });
+
+    const result = {
+      id: numericSlotId,
+      account_id: Number(existing[SS.ACCOUNT_ID]),
+      session_auth_state: normalizedState,
+      is_authenticated: isAuthenticated,
+      session_checked_at: now.toISOString(),
+    };
+
+    await publishWarehouseEvent(trx, EVENTS.WAREHOUSE_STOCK_UPDATED, {
+      slotId: numericSlotId,
+      accountId: Number(existing[SS.ACCOUNT_ID]),
+      sessionAuthState: normalizedState,
+      isAuthenticated,
+    });
+
+    return result;
+  });
+};
+
+module.exports = {
+  addServiceSlotToAccount,
+  deleteWarehouseServiceSlot,
+  updateWarehouseServiceSlot,
+  updateWarehouseSlotSessionState,
+};

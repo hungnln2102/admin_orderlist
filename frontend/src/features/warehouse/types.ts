@@ -5,6 +5,11 @@ export type WarehouseSlotStatus =
   | "RESERVED"
   | "UNAVAILABLE";
 
+export type WarehouseSlotSessionState =
+  | "VERIFYING"
+  | "IDLE"
+  | "AUTHENTICATED";
+
 export interface WarehouseServiceSlot {
   id: number;
   display_name: string;
@@ -23,6 +28,7 @@ export interface WarehouseServiceSlot {
   expires_at?: string;
   raw_expires_at?: string;
   note?: string;
+  session_auth_state?: WarehouseSlotSessionState;
   is_authenticated?: boolean;
   session_checked_at?: string | null;
   status: WarehouseSlotStatus;

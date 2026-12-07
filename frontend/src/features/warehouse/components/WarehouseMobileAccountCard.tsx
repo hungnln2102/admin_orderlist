@@ -1,4 +1,5 @@
 import React from "react";
+import { TriStateSwitch } from "@/shared/components";
 import {
   Copy,
   Check,
@@ -7,13 +8,21 @@ import {
   Trash2,
   LogIn,
   Loader2,
+  CheckCircle2,
+  Clock,
 } from "lucide-react";
-import { WarehouseAccountItem, WarehouseServiceSlot } from "../types";
+import {
+  WarehouseAccountItem,
+  WarehouseServiceSlot,
+  WarehouseSlotSessionState,
+} from "../types";
 import {
   format2FAChunks,
   formatWarehouseAccountForCopy,
   getServiceBrandStyle,
   getExpiryStatus,
+  resolveSlotSessionState,
+  WAREHOUSE_SESSION_STATE_OPTIONS,
 } from "./warehouseRowUtils";
 
 export interface WarehouseMobileAccountCardProps {
@@ -29,6 +38,12 @@ export interface WarehouseMobileAccountCardProps {
   onDeleteAccount: (acc: WarehouseAccountItem) => void;
   onOpenBrowser?: (account: WarehouseAccountItem, service: WarehouseServiceSlot) => void;
   openingSlotId?: number | null;
+  onUpdateSlotSessionState?: (
+    account: WarehouseAccountItem,
+    slot: WarehouseServiceSlot,
+    state: WarehouseSlotSessionState
+  ) => void;
+  updatingSessionSlotIds?: Record<number, boolean>;
 }
 
 export const WarehouseMobileAccountCard: React.FC<WarehouseMobileAccountCardProps> = ({
@@ -44,6 +59,8 @@ export const WarehouseMobileAccountCard: React.FC<WarehouseMobileAccountCardProp
   onDeleteAccount,
   onOpenBrowser,
   openingSlotId,
+  onUpdateSlotSessionState,
+  updatingSessionSlotIds,
 }) => {
   const services = account.services || [];
 
@@ -68,6 +85,7 @@ export const WarehouseMobileAccountCard: React.FC<WarehouseMobileAccountCardProp
                 srv.display_name || srv.category,
                 isAvailable
               );
+              const sessionState = resolveSlotSessionState(srv);
               return (
                 <span
                   key={srv.id || idx}
@@ -78,6 +96,12 @@ export const WarehouseMobileAccountCard: React.FC<WarehouseMobileAccountCardProp
                     <span className="px-1 py-0.2 rounded text-[8px] font-semibold bg-white/15 text-white border border-white/15">
                       {srv.variant_tag}
                     </span>
+                  )}
+                  {sessionState === "AUTHENTICATED" && (
+                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                  )}
+                  {sessionState === "VERIFYING" && (
+                    <Clock className="w-2.5 h-2.5 text-amber-400 shrink-0 animate-pulse" />
                   )}
                 </span>
               );
@@ -316,6 +340,21 @@ export const WarehouseMobileAccountCard: React.FC<WarehouseMobileAccountCardProp
                       </span>
                     </div>
                   )}
+
+                  <div className="pt-1.5 border-t border-white/5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">Đăng nhập:</span>
+                    <TriStateSwitch
+                      size="sm"
+                      showLabel
+                      value={resolveSlotSessionState(srv)}
+                      options={WAREHOUSE_SESSION_STATE_OPTIONS}
+                      disabled={!onUpdateSlotSessionState || Boolean(updatingSessionSlotIds?.[srv.id])}
+                      onChange={(nextState) =>
+                        onUpdateSlotSessionState?.(account, srv, nextState)
+                      }
+                      ariaLabel={`Trạng thái đăng nhập ${srv.display_name || srv.category}`}
+                    />
+                  </div>
                 </div>
               );
             })}

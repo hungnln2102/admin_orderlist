@@ -274,4 +274,44 @@ test("Warehouse Integration Tests (V2)", async (t) => {
       await warehouseService.deleteWarehouseAccount(account.id);
     }
   });
+
+  await t.test("9. updateWarehouseSlotSessionState transitions 3 states and syncs session_is_authenticated", async (sessionTest) => {
+    const accountEmail = `slot_session_${Date.now()}@test.com`;
+    const account = await warehouseService.createWarehouseAccount({
+      account: accountEmail,
+      serviceName: "Youtube Premium",
+      password: "session_test_password",
+    });
+    sessionTest.after(() => warehouseService.deleteWarehouseAccount(account.id));
+
+    const initialAccounts = await warehouseService.listWarehouseAccounts();
+    const createdAccount = initialAccounts.find((item) => Number(item.id) === Number(account.id));
+    const slot = createdAccount?.services[0];
+    assert.ok(slot, "Created warehouse account should have a service slot");
+    assert.equal(slot.session_auth_state, "IDLE");
+    assert.equal(slot.is_authenticated, false);
+
+    const verifying = await warehouseService.updateWarehouseSlotSessionState(slot.id, "VERIFYING");
+    assert.equal(verifying.session_auth_state, "VERIFYING");
+    assert.equal(verifying.is_authenticated, false);
+    assert.ok(verifying.session_checked_at);
+
+    const authenticated = await warehouseService.updateWarehouseSlotSessionState(slot.id, "AUTHENTICATED");
+    assert.equal(authenticated.session_auth_state, "AUTHENTICATED");
+    assert.equal(authenticated.is_authenticated, true);
+
+    const afterAuthList = await warehouseService.listWarehouseAccounts();
+    const afterAuthSlot = afterAuthList.find((item) => Number(item.id) === Number(account.id))?.services[0];
+    assert.equal(afterAuthSlot?.session_auth_state, "AUTHENTICATED");
+    assert.equal(afterAuthSlot?.is_authenticated, true);
+
+    const idle = await warehouseService.updateWarehouseSlotSessionState(slot.id, "IDLE");
+    assert.equal(idle.session_auth_state, "IDLE");
+    assert.equal(idle.is_authenticated, false);
+
+    await assert.rejects(
+      () => warehouseService.updateWarehouseSlotSessionState(slot.id, "INVALID_STATE"),
+      /Trạng thái đăng nhập không hợp lệ/
+    );
+  });
 });
