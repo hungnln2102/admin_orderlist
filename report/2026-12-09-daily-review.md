@@ -11,3 +11,8 @@
 - Nhánh tài khoản `PERSONAL` ghi lịch sử, ledger và số dư qua luồng Tài chính cá nhân. Nhánh `SHOP` tiếp tục tạo biên lai.
 - Kiểm thử VPBank đạt 29/29 unit và 7/7 integration trên PostgreSQL thử nghiệm. Đã kiểm tra khoản lãi 8.063 đ ở hai ngày, gửi lại thông báo, đối chiếu app và email, số dư khi thông báo đến muộn và việc nhánh cá nhân tạo 0 biên lai, 0 sự kiện biên lai hoặc webhook tiền vào/ra của shop.
 - Truy vấn chỉ đọc trên cơ sở dữ liệu local trả 0 biên lai cũ khớp liên kết tài khoản, ledger và log VPBank cá nhân. Các dòng trong ảnh cần đối soát trên môi trường phát sinh. Chưa phát hành production hoặc sửa dữ liệu lịch sử.
+
+## Lỗi bộ chạy kiểm thử Node 22 trên GitHub Actions
+
+- Bốn lần chạy dừng ở unit test lợi nhuận nhập hàng do lỗi giải mã của `node:test` trên Node 22.23.5 khi xử lý log UTF-8. Giới hạn mock log trong đúng test gọi `dailySummaryService` và giữ nguyên các assertion nghiệp vụ.
+- Toàn bộ backend unit suite đạt 228/228 trên máy local với cấu hình URL cơ sở dữ liệu giả như CI.

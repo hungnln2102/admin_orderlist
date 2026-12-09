@@ -19,7 +19,9 @@ const EVENTS = {
   WAREHOUSE_STOCK_UPDATED: "WAREHOUSE_STOCK_UPDATED",
 };
 
-test("dailySummaryService deducts import cost from profit for Mavryk purchase orders while keeping sales orders at 0 cost", async () => {
+test("dailySummaryService deducts import cost from profit for Mavryk purchase orders while keeping sales orders at 0 cost", async (t) => {
+  // Node 22 can misread UTF-8 stdout as a test-runner message (nodejs/node#65934).
+  t.mock.method(console, "log", () => {});
   const originalLoad = Module._load;
   const servicePath = require.resolve("@/domains/dashboard/services/dailySummaryService");
   const eventBus = new EventEmitter();
