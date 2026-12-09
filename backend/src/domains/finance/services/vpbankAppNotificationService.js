@@ -416,7 +416,7 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
       accountScope: scope,
       transactionId: match.transaction_id ?? null,
       ledgerId: match.ledger_id ?? null,
-      receiptId: match.receipt_id,
+      receiptId: isPersonal ? null : match.receipt_id,
       balanceAfter: Number(account[A.BALANCE]),
     };
   }
@@ -424,11 +424,10 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
     return applyShopAccountNotificationInTrx(trx, account, normalized);
   }
 
-  const existingPersonalLog = await trx({ log: TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS })
-    .leftJoin({ ledger: TABLES.FINANCIAL_ACCOUNT_LEDGER }, `ledger.${L.ID}`, `log.${T.FINANCIAL_ACCOUNT_LEDGER_ID}`)
-    .where(`log.${T.FINANCIAL_ACCOUNT_ID}`, accountId)
-    .where(`log.${T.BUSINESS_KEY}`, normalized.businessKey)
-    .first(`log.${T.ID}`, `ledger.${L.RECEIPT_ID}`);
+  const existingPersonalLog = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+    .where(T.FINANCIAL_ACCOUNT_ID, accountId)
+    .where(T.BUSINESS_KEY, normalized.businessKey)
+    .first(T.ID);
   if (existingPersonalLog) {
     return {
       applied: true,
@@ -437,7 +436,7 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
       accountLabel: account[A.LABEL],
       accountScope: scope,
       transactionId: Number(existingPersonalLog[T.ID]),
-      receiptId: existingPersonalLog[L.RECEIPT_ID] === null ? null : Number(existingPersonalLog[L.RECEIPT_ID]),
+      receiptId: null,
       balanceAfter: Number(account[A.BALANCE]),
     };
   }
@@ -449,7 +448,6 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
 
   const { categoryId, categorySource } = await matchSpendingCategoryInTrx(trx, normalized.content);
   const merchant = normalized.content || "Biến động VPBank App";
-  const receiptId = Number(await recordVpbankNotificationReceiptInTrx(trx, account, normalized));
   const result = await recordPersonalDebitTransactionInTrx(trx, {
     financialAccountId: accountId,
     direction: normalized.direction,
@@ -462,7 +460,6 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
     allowNegativeObservedBalance: true,
     skipAccountBalanceUpdate: Boolean(newerLog),
     businessKey: normalized.businessKey,
-    receiptId,
     source: fromEmail ? "VPBANK_EMAIL_SYNC" : VPBANK_SOURCE,
     instrumentMask: `VPBank ${normalized.accountMask}`,
     note: `VPBank App (${normalized.accountMask})`,
@@ -494,7 +491,7 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
     accountLabel: updatedAccount?.[A.LABEL] || account[A.LABEL],
     accountScope: scope,
     transactionId: result.transaction?.id || null,
-    receiptId,
+    receiptId: null,
     balanceAfter: updatedAccount ? Number(updatedAccount[A.BALANCE]) : normalized.balance,
     lateAlreadyCovered: Boolean(newerLog),
   };

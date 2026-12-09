@@ -9,7 +9,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
 } else {
   process.env.DATABASE_URL = testDatabaseUrl;
   require("module-alias/register");
-  const { db, TABLES, COLS } = require("@/db");
+  const { db, TABLES, COLS, withTransaction } = require("@/db");
   const { applyVpbankBankMovementInTrx, processVpbankAppNotification, validateAndNormalizePayload } = require("@/domains/finance/services/vpbankAppNotificationService");
   const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
 
@@ -79,7 +79,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(firstResult.duplicate, false);
       assert.equal(firstResult.financialAccountId, personalId);
       assert.equal(firstResult.balanceAfter, 1180000);
-      assert.ok(firstResult.receiptId);
+      assert.equal(firstResult.receiptId, null);
 
       const personalAfter1 = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
       assert.equal(Number(personalAfter1.balance), 1180000);
@@ -94,7 +94,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       const personalLedger = await db(TABLES.FINANCIAL_ACCOUNT_LEDGER)
         .where(COLS.FINANCIAL_ACCOUNT_LEDGER.ID, log1.financial_account_ledger_id)
         .first();
-      assert.equal(Number(personalLedger.receipt_id), firstResult.receiptId);
+      assert.equal(personalLedger.receipt_id, null);
 
       const emailEvidence = validateAndNormalizePayload({
         accountMask: personalAccNum,
@@ -104,10 +104,11 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         occurredAt: new Date(t1 - 1000).toISOString(),
         bankReference: "VPBEMAIL123",
       });
-      const emailMatch = await db.transaction((trx) =>
+      const emailMatch = await withTransaction((trx) =>
         applyVpbankBankMovementInTrx(trx, personalId, { ...emailEvidence, fromEmail: true }));
       assert.equal(emailMatch.duplicate, true);
       assert.equal(Number(emailMatch.transactionId), firstResult.transactionId);
+      assert.equal(emailMatch.receiptId, null);
 
       // 2. Gửi lại cùng fingerprint -> idempotent
       const dupResult = await processVpbankAppNotification({
@@ -156,6 +157,36 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(Number(personalAfterConcurrent.balance), 1190000);
       assert.equal(Number(personalAfterConcurrent.total_received), 120000);
       assert.equal(Number(personalAfterConcurrent.total_withdrawn), 60000);
+
+      for (const [index, fromEmail] of [false, true].entries()) {
+        const interest = validateAndNormalizePayload({
+          accountMask: personalAccNum,
+          direction: "in",
+          amount: 8063,
+          balance: 1190000 + (index + 1) * 8063,
+          content: "VPBank daily interest",
+          occurredAt: new Date(t1 + (index + 1) * 86400000).toISOString(),
+        });
+        const result = await withTransaction((trx) =>
+          applyVpbankBankMovementInTrx(trx, personalId, { ...interest, fromEmail }));
+        assert.equal(result.applied, true);
+        assert.equal(result.duplicate, false);
+        assert.equal(result.receiptId, null);
+      }
+      const personalReceipts = await db(TABLES.PAYMENT_RECEIPT)
+        .where(COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID, personalId);
+      assert.equal(personalReceipts.length, 0);
+      const event = COLS.DOMAIN_EVENT_STORE;
+      const personalReceiptEvents = await db(TABLES.DOMAIN_EVENT_STORE)
+        .where(event.ACTION, "VPBANK_NOTIFICATION_RECEIVED")
+        .where((query) => query
+          .whereLike(event.IDEMPOTENCY_KEY, `VPBANK_APP_NOTIFICATION:${personalId}:%`)
+          .orWhereLike(event.IDEMPOTENCY_KEY, `vpbank-webhook:${personalId}:%`));
+      assert.equal(personalReceiptEvents.length, 0);
+      const interestLogs = await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+        .where(COLS.PERSONAL_DEBIT_TRANSACTION_LOGS.FINANCIAL_ACCOUNT_ID, personalId)
+        .where(COLS.PERSONAL_DEBIT_TRANSACTION_LOGS.AMOUNT, 8063);
+      assert.equal(interestLogs.length, 2);
 
       // 4. Biến động cộng tiền trên tài khoản SHOP -> tách biệt hoàn toàn với tài khoản cá nhân
       const fpShop = crypto.randomBytes(16).toString("hex");
