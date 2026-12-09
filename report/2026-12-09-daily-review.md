@@ -16,3 +16,8 @@
 
 - Bốn lần chạy dừng ở unit test lợi nhuận nhập hàng do lỗi giải mã của `node:test` trên Node 22.23.5 khi xử lý log UTF-8. Giới hạn mock log trong đúng test gọi `dailySummaryService` và giữ nguyên các assertion nghiệp vụ.
 - Toàn bộ backend unit suite đạt 228/228 trên máy local với cấu hình URL cơ sở dữ liệu giả như CI.
+
+## Đối soát biên lai VPBank cá nhân trên production
+
+- Đã gỡ 15 biên lai chưa phân bổ tạo thừa. Đối soát sau ghi xác nhận đủ 16 giao dịch trong Tài chính cá nhân, số dư giữ 8.114 đ và biên lai shop có mã 105866151 vẫn tồn tại.
+- Đã phát 15 sự kiện kiểm toán kèm bản ghi trước khi gỡ. Biên lai cá nhân 240 còn phân bổ chi phí 46.000 đ, có mức trích lợi nhuận 0 đ và chưa thấy liên kết snapshot lợi nhuận hoặc dòng chi phí shop.
