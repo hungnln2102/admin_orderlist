@@ -42,6 +42,7 @@ const listWarehouseAccounts = async () => {
       "ss." + SS.STATUS_CHECK_ENABLED,
       "ss." + SS.STATUS_PROVIDER_KEY,
       "pn.name as display_name",
+      `pn.${COLS.PRODUCT_NAMES.IS_PACKAGE}`,
       "pn.login_url as login_url",
       "ss.password",
       "ss.backup_email",
@@ -76,6 +77,15 @@ const listWarehouseAccounts = async () => {
     }
     const resolvedTag = srv.variant_tag || "";
     const packageUsage = usageBySlot.get(Number(srv.id));
+    const hasLinkedPackage = linkedSlotIds.has(Number(srv.id));
+    let status = srv.status || "AVAILABLE";
+    if (hasLinkedPackage) {
+      status = "IN_USE";
+    } else if (srv[COLS.PRODUCT_NAMES.IS_PACKAGE]) {
+      status = "AVAILABLE";
+    } else if (status === "UNAVAILABLE") {
+      status = "IN_USE";
+    }
     const rawSessionState = typeof srv[SS.SESSION_AUTH_STATE] === "string"
       ? srv[SS.SESSION_AUTH_STATE].trim().toUpperCase()
       : "";
@@ -97,8 +107,7 @@ const listWarehouseAccounts = async () => {
       two_fa: srv.two_fa || "",
       expires_at: formatDateDisplay(srv.expires_at),
       raw_expires_at: srv.expires_at ? new Date(srv.expires_at).toISOString().split("T")[0] : "",
-      status: linkedSlotIds.has(Number(srv.id)) || srv.status === "UNAVAILABLE"
-        ? "IN_USE" : (srv.status || "AVAILABLE"),
+      status,
       session_auth_state: sessionAuthState,
       is_authenticated: sessionAuthState === "AUTHENTICATED",
       session_checked_at: srv[SS.SESSION_CHECKED_AT]
