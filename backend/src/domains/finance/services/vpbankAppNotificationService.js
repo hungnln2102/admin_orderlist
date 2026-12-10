@@ -286,7 +286,9 @@ async function applyShopAccountNotificationInTrx(trx, account, normalized) {
   const signedAmount = normalized.direction === "INFLOW" ? normalized.amount : -normalized.amount;
   const expectedBalance = currentBalance + signedAmount;
   const balanceAfter = normalized.balance;
-  const receiptId = Number(await recordVpbankNotificationReceiptInTrx(trx, account, normalized));
+  const receiptId = Number(await recordVpbankNotificationReceiptInTrx(trx, account, normalized, {
+    lateAlreadyCovered: skipBalanceUpdate,
+  }));
 
   const updates = {
     [A.TOTAL_RECEIVED]: (Number(account[A.TOTAL_RECEIVED]) || 0) + (normalized.direction === "INFLOW" ? normalized.amount : 0),

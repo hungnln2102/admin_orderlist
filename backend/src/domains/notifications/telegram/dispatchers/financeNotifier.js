@@ -16,7 +16,7 @@ function isFinanceNotificationEnabled() {
 /**
  * Gửi thông báo biến động số dư nội bộ
  */
-function notifyFinanceDelta(messageHtml) {
+function notifyFinanceDelta(messageHtml, options) {
   if (!isFinanceNotificationEnabled()) return;
 
   telegramClient.enqueueMessage({
@@ -24,7 +24,7 @@ function notifyFinanceDelta(messageHtml) {
     message_thread_id: constants.TELEGRAM_FINANCE_TOPIC_ID,
     text: messageHtml,
     parse_mode: "HTML",
-  });
+  }, options);
 }
 
 const REDACTED_MARKER = "[REDACTED]";
@@ -82,95 +82,91 @@ async function resolveReceiptAccountNumber(receiptId, gateway) {
   }
 }
 
-function buildWebhookTransferPayload(data, eventType, resolvedAccountNumber) {
-  const { payment, amount, transferType, gateway, accountMask, content, referenceCode, transactionDate } = data;
-  const identity = payment?.receiptId || data.transaction_id || data.id;
-  const topic = constants.TELEGRAM_FINANCE_TOPIC_ID;
-  if (!identity || !Number.isSafeInteger(Number(topic)) || Number(topic) <= 0) return null;
-
-  const isOutbound = transferType === "out";
-  const matched = Boolean(payment?.matched);
-  const title = isOutbound ? "🔴 BIẾN ĐỘNG TIỀN RA"
-    : matched ? "🟢 ĐÃ NHẬN TIỀN" : "🟢 TIỀN VÀO CHƯA PHÂN BỔ";
-  const localDate = typeof transactionDate === "string" && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(transactionDate)
-    ? transactionDate.replace("T", " ") : null;
-  const date = localDate || (transactionDate && !Number.isNaN(Date.parse(transactionDate))
-    ? getVietnamDateTimeString(transactionDate) : "");
-  const [day, time] = date.split(" ");
-  const order = payment?.id_order;
-  const batch = payment?.batchCode;
-  const reference = referenceCode || data.transaction_id || data.id;
+function buildWebhookContext(data, resolvedAccountNumber) {
+  const { payment, transferType, gateway, accountMask } = data || {};
+  const identity = payment?.receiptId || data?.transaction_id || data?.id;
+  const directionLabel = transferType === "out" ? "tiền ra" : "tiền vào";
   const displayAccount = resolvedAccountNumber || normalizeVisibleAccountNumber(accountMask, gateway);
+  const channel = [gateway, displayAccount].filter(Boolean).join(" · ");
+  const targetRef = payment?.id_order
+    ? ` · Đơn ${payment.id_order}`
+    : payment?.batchCode
+      ? ` · Đợt ${payment.batchCode}`
+      : "";
+  const idPart = identity ? ` #${identity}` : "";
+  const channelPart = channel ? ` (${channel})` : "";
+  return `Webhook ${directionLabel}${idPart}${channelPart}${targetRef}`;
+}
 
-  const text = [
-    `<b>${title}</b>`,
-    `${isOutbound ? "💸" : "💰"} Số tiền <b>${Number(amount).toLocaleString("vi-VN")} đồng</b>`,
-    `🏦 ${escapeHtml(gateway)}${displayAccount ? ` · <code>${escapeHtml(displayAccount)}</code>` : ""}`,
-    !isOutbound && matched && order && `🧾 Đơn hàng <code>${escapeHtml(order)}</code>`,
-    !isOutbound && matched && batch && `🧾 Đợt thanh toán <code>${escapeHtml(batch)}</code>`,
-    content && `💬 ${escapeHtml(content)}`,
-    reference && `📌 Giao dịch <code>${escapeHtml(reference)}</code>`,
-    day && `🕒 ${formatDateDisplay(day)} · ${time}`,
-    !matched && (isOutbound ? "⏳ Biên lai chờ gán" : "⚠️ Chưa tìm thấy đơn hàng tương ứng"),
-  ].filter(Boolean).join("\n");
-
+function resolveWebhookFinanceDelta(data) {
+  if (data?.financeDelta && typeof data.financeDelta === "object") {
+    return data.financeDelta;
+  }
+  const amount = Number(data?.amount || 0);
+  const isOutbound = data?.transferType === "out";
+  const matched = Boolean(data?.payment?.matched);
   return {
-    payload: {
-      chat_id: constants.TELEGRAM_CHAT_ID,
-      message_thread_id: topic,
-      text,
-      parse_mode: "HTML",
-    },
-    options: { eventType, idempotencyKey: `webhook-transfer:${eventType}:${identity}` },
+    bankBalanceDelta: isOutbound ? -amount : amount,
+    unlistedAmountDelta: matched ? 0 : amount,
+    unlistedCountDelta: matched ? 0 : 1,
   };
 }
 
-function notifyWebhookTransfer(data, eventType) {
+async function notifyWebhookTransfer(data, eventType) {
   if (!isFinanceNotificationEnabled()) return;
 
-  const { payment, gateway, accountNumber } = data;
-  const identity = payment?.receiptId || data.transaction_id || data.id;
+  const { payment, gateway, accountNumber } = data || {};
+  const identity = payment?.receiptId || data?.transaction_id || data?.id;
   const topic = constants.TELEGRAM_FINANCE_TOPIC_ID;
   if (!identity || !Number.isSafeInteger(Number(topic)) || Number(topic) <= 0) return;
 
   const directAccountNumber = normalizeVisibleAccountNumber(accountNumber, gateway);
-  if (directAccountNumber || !payment?.receiptId || !TABLES?.PAYMENT_RECEIPT) {
-    const built = buildWebhookTransferPayload(data, eventType, directAccountNumber);
-    return built ? telegramClient.enqueueMessage(built.payload, built.options) : undefined;
-  }
+  const resolvedAccount = directAccountNumber || (!payment?.receiptId || !TABLES?.PAYMENT_RECEIPT
+    ? ""
+    : await resolveReceiptAccountNumber(payment.receiptId, gateway));
 
-  return resolveReceiptAccountNumber(payment.receiptId, gateway).then((resolved) => {
-    const built = buildWebhookTransferPayload(data, eventType, resolved);
-    return built ? telegramClient.enqueueMessage(built.payload, built.options) : undefined;
+  const delta = resolveWebhookFinanceDelta(data);
+  const context = buildWebhookContext(data, resolvedAccount);
+  return notifyFinanceMonthlyDelta({
+    ...delta,
+    context: delta.context || context,
+    eventType,
+    idempotencyKey: `webhook-transfer:${eventType}:${identity}`,
   });
 }
 
-const buildFlowLine = (label, afterVal, deltaVal) => {
+const formatVnd = (n) => Math.round(n).toLocaleString("vi-VN");
+const formatSigned = (n) => {
+  const rounded = Math.round(n);
+  if (rounded === 0) return "0";
+  return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("vi-VN")}`;
+};
+
+const buildFlowMetric = (label, afterVal, deltaVal, { allowNegative = false } = {}) => {
   const delta = Math.round(Number(deltaVal || 0));
   let after = Math.round(Number(afterVal || 0));
   let before = after - delta;
 
-  // Phòng vệ: Nếu afterVal trong CSDL bằng 0 mà delta > 0 (áp dụng cho các chỉ số không âm như Doanh thu, Nhập hàng, Hoàn tiền)
-  if (!label.includes("Lợi nhuận") && before < 0 && delta > 0 && after === 0) {
+  if (!allowNegative && before < 0 && delta > 0 && after === 0) {
     before = 0;
     after = delta;
   }
 
-  const formatVnd = (n) => Math.round(n).toLocaleString("vi-VN");
-  const formatSigned = (n) => {
-    const rounded = Math.round(n);
-    if (rounded === 0) return "0";
-    return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("vi-VN")}`;
-  };
-
   if (delta === 0) {
-    return `${label}: ${formatVnd(after)}`;
+    return { hasDelta: false, line: `${label}: <b>${formatVnd(after)}</b>` };
   }
-  return `${label}: ${formatVnd(before)} --> ${formatVnd(after)} (${formatSigned(delta)})`;
+  return {
+    hasDelta: true,
+    line: `${label}: ${formatVnd(before)} → <b>${formatVnd(after)}</b> (<code>${formatSigned(delta)}</code>)`,
+  };
 };
 
+const formatPairOrSplit = (left, right) => (
+  !left.hasDelta && !right.hasDelta ? [`${left.line} | ${right.line}`] : [left.line, right.line]
+);
+
 /**
- * Gửi thông báo Biến Động Tháng (Telegram) đọc từ bảng daily với định dạng before --> after (delta).
+ * Gửi thông báo Biến Động Tháng (Telegram) hợp nhất theo form Option 1.
  */
 async function notifyFinanceMonthlyDelta({
   monthKey,
@@ -178,38 +174,63 @@ async function notifyFinanceMonthlyDelta({
   profitDelta = null,
   importDelta = 0,
   refundDelta = 0,
-  taxDelta = 0,
+  operationalExpensesDelta = 0,
   offFlowDelta = 0,
   bankBalanceDelta = 0,
+  personalAssetsDelta = 0,
+  personalFundDelta = 0,
+  unlistedAmountDelta = 0,
+  unlistedCountDelta = 0,
   context = "",
+  eventType = null,
+  idempotencyKey = null,
 }) {
   if (!isFinanceNotificationEnabled()) return;
 
   try {
     const finalMonthKey = monthKey || new Date().toISOString().slice(0, 7);
 
-    // 1. Lấy tổng các chỉ số tháng hiện tại từ daily_revenue_summary
-    // FinanceHub owns the canonical monthly profit formula, including fixed costs and debt burden.
     const { getFinanceSummary } = require("@/domains/finance/services/financeHubService");
-    const financeSummary = await getFinanceSummary(finalMonthKey);
+    let getUnlistedReceiptsSummary = null;
+    try {
+      ({ getUnlistedReceiptsSummary } = require("@/domains/invoices/services/invoiceService"));
+    } catch {
+      getUnlistedReceiptsSummary = null;
+    }
+
+    const [financeSummary, unlistedSummary] = await Promise.all([
+      getFinanceSummary(finalMonthKey),
+      typeof getUnlistedReceiptsSummary === "function"
+        ? getUnlistedReceiptsSummary().catch(() => ({ totalAmount: 0, count: 0 }))
+        : Promise.resolve({ totalAmount: 0, count: 0 }),
+    ]);
+
     const breakEven = financeSummary?.breakEven || {};
     const totalRevenue = Number(breakEven.shopRevenue || 0);
     const totalImport = Number(breakEven.shopCogs || 0);
     const totalRefund = Number(breakEven.shopRefunds || 0);
+    const totalGrossProfit = Number(breakEven.shopGrossProfit || 0);
     const totalProfit = Number(breakEven.netProfit || 0);
     const totalOperationalExpenses = Number(breakEven.totalOperationalExpenses || 0);
+    const totalOffFlow = Number(breakEven.totalOffFlow || 0);
     const totalFixedCosts = Number(breakEven.activeFixedCostsTotal || 0);
     const monthlyDebtBurden = Number(breakEven.monthlyDebtBurden || 0);
     const monthlyObligations = Number(breakEven.breakEvenTarget || 0);
-    const totalTax = 0;
-    const totalOffFlow = 0;
+    const paidObligations = Number(breakEven.paidMonthlyObligationsTotal || 0);
 
-    // Sử dụng profitDelta nếu được truyền sẵn, ngược lại tính toán theo delta doanh thu, nhập hàng và hoàn tiền
+    const breakdown = financeSummary?.netWorth?.breakdown || {};
+    const personalAssetsTotal = Number(breakdown.personalCashBankTotal || 0)
+      + Number(breakdown.personalSavingsTotal || 0)
+      + Number(breakdown.personalInvestmentsTotal || 0);
+    const personalFundTotal = Number(financeSummary?.savingGoals?.currentFund || 0);
+
+    const unlistedTotalAmount = Number(unlistedSummary?.totalAmount || 0);
+    const unlistedCount = Number(unlistedSummary?.count || 0);
+
     const effectiveProfitDelta = profitDelta !== null && profitDelta !== undefined
       ? Number(profitDelta)
-      : (revenueDelta - importDelta - refundDelta);
+      : (Number(revenueDelta || 0) - Number(importDelta || 0) - Number(refundDelta || 0) - Number(operationalExpensesDelta || 0));
 
-    // 2. Tổng số dư bank shop hiện tại
     const bankRows = await db(TABLES.SHOP_BANK_ACCOUNTS)
       .where("account_type", "bank")
       .where("account_scope", "SHOP")
@@ -217,46 +238,136 @@ async function notifyFinanceMonthlyDelta({
       .sum("balance as total_balance")
       .first();
     const currentBankBalance = Number(bankRows?.total_balance || 0);
-    const previousBankBalance = currentBankBalance - Number(bankBalanceDelta || 0);
 
-    const formatVnd = (n) => Math.round(n).toLocaleString("vi-VN");
-    const formatSigned = (n) => {
-      const rounded = Math.round(n);
-      if (rounded === 0) return "0";
-      return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("vi-VN")}`;
-    };
+    const revMetric = buildFlowMetric("📊 Doanh thu", totalRevenue, revenueDelta);
+    const netProfitMetric = buildFlowMetric("💰 LN ròng", totalProfit, effectiveProfitDelta, { allowNegative: true });
+    const grossProfitMetric = buildFlowMetric("📈 LN hoạt động", totalGrossProfit, effectiveProfitDelta, { allowNegative: true });
+    const importMetric = buildFlowMetric("📦 Nhập", totalImport, importDelta);
+    const refundMetric = buildFlowMetric("🔄 Hoàn", totalRefund, refundDelta);
+    const opExpMetric = buildFlowMetric("🧾 Vận hành", totalOperationalExpenses, operationalExpensesDelta);
+    const offFlowMetric = buildFlowMetric("💵 Ngoài luồng", totalOffFlow, offFlowDelta);
+    const bankMetric = buildFlowMetric("🏦 Bank shop", currentBankBalance, bankBalanceDelta, { allowNegative: true });
+    const personalAssetsMetric = buildFlowMetric("💎 Tài sản cá nhân", personalAssetsTotal, personalAssetsDelta);
+    const personalFundMetric = buildFlowMetric("🐷 Quỹ cá nhân", personalFundTotal, personalFundDelta);
+    const unlistedAmountMetric = buildFlowMetric("📋 Tổng tiền chưa liệt kê", unlistedTotalAmount, unlistedAmountDelta);
+    const unlistedCountMetric = buildFlowMetric("🧾 Số biên lai chờ gán", unlistedCount, unlistedCountDelta);
 
-    const bankLine = bankBalanceDelta !== 0
-      ? `${formatVnd(previousBankBalance)} --> ${formatVnd(currentBankBalance)} (${formatSigned(bankBalanceDelta)})`
-      : `${formatVnd(currentBankBalance)}`;
-
+    const SEP = "━━━━━━━━━━━━━━";
     const message = [
-      `_________________ BIẾN ĐỘNG THÁNG ${finalMonthKey} _________________`,
-      ``,
-      buildFlowLine("📊 Doanh thu tháng", totalRevenue, revenueDelta),
-      buildFlowLine("💰 Lợi nhuận ròng tháng", totalProfit, effectiveProfitDelta),
-      buildFlowLine("📈 Lợi nhuận hoạt động", Number(breakEven.shopGrossProfit || 0), effectiveProfitDelta),
-      buildFlowLine("📦 Nhập hàng tháng", totalImport, importDelta),
-      buildFlowLine("🔄 Hoàn tiền tháng", totalRefund, refundDelta),
-      buildFlowLine("🧾 Chi phí vận hành tháng", totalOperationalExpenses, 0),
-      buildFlowLine("🏠 Chi phí cố định tháng", totalFixedCosts, 0),
-      buildFlowLine("💳 Nợ và trả góp tháng", monthlyDebtBurden, 0),
-      buildFlowLine("🎯 Nghĩa vụ tháng", monthlyObligations, 0),
-      buildFlowLine("📄 Tiền thuế tháng", totalTax, taxDelta),
-      buildFlowLine("💵 Tiền ngoài luồng tháng", totalOffFlow, offFlowDelta),
-      `🏦 Số dư bank shop: ${bankLine}`,
-      `__________________________________________________________`,
-      context ? `Nguồn: ${context}` : ``,
+      `<b>📊 BIẾN ĐỘNG THÁNG ${escapeHtml(finalMonthKey)}</b>`,
+      SEP,
+      revMetric.line,
+      netProfitMetric.line,
+      grossProfitMetric.line,
+      ...formatPairOrSplit(importMetric, refundMetric),
+      ...formatPairOrSplit(opExpMetric, offFlowMetric),
+      `🎯 Nghĩa vụ: <b>${formatVnd(paidObligations)} / ${formatVnd(monthlyObligations)}</b> (Cố định ${formatVnd(totalFixedCosts)} + Nợ ${formatVnd(monthlyDebtBurden)})`,
+      SEP,
+      bankMetric.line,
+      personalAssetsMetric.line,
+      personalFundMetric.line,
+      SEP,
+      unlistedAmountMetric.line,
+      unlistedCountMetric.line,
+      SEP,
+      context ? `📌 Nguồn: ${escapeHtml(context)}` : "",
     ].filter(Boolean).join("\n");
 
-    notifyFinanceDelta(message);
+    const options = idempotencyKey ? { eventType: eventType || "FINANCE_MONTHLY_DELTA", idempotencyKey } : undefined;
+    notifyFinanceDelta(message, options);
   } catch (err) {
     console.error("[FinanceNotifier] Lỗi gửi thông báo Biến Động Tháng:", err.message);
   }
+}
+
+const DELTA_KEYS = [
+  "revenueDelta",
+  "profitDelta",
+  "importDelta",
+  "refundDelta",
+  "operationalExpensesDelta",
+  "offFlowDelta",
+  "bankBalanceDelta",
+  "personalAssetsDelta",
+  "personalFundDelta",
+  "unlistedAmountDelta",
+  "unlistedCountDelta",
+];
+
+function scheduleMonthlyFinanceDeltaInTrx(trx, deltaInput = {}) {
+  if (!trx || typeof trx.afterCommit !== "function") return;
+
+  if (!trx._monthlyFinanceDeltaState) {
+    trx._monthlyFinanceDeltaState = {
+      monthKey: deltaInput.monthKey || null,
+      revenueDelta: 0,
+      profitDelta: null,
+      importDelta: 0,
+      refundDelta: 0,
+      operationalExpensesDelta: 0,
+      offFlowDelta: 0,
+      bankBalanceDelta: 0,
+      personalAssetsDelta: 0,
+      personalFundDelta: 0,
+      unlistedAmountDelta: 0,
+      unlistedCountDelta: 0,
+      forceNotify: false,
+      contexts: [],
+      registered: false,
+    };
+  }
+
+  const state = trx._monthlyFinanceDeltaState;
+  if (deltaInput.monthKey && !state.monthKey) state.monthKey = deltaInput.monthKey;
+  if (deltaInput.forceNotify) state.forceNotify = true;
+  if (deltaInput.context) state.contexts.push(String(deltaInput.context).trim());
+
+  for (const key of DELTA_KEYS) {
+    if (key === "profitDelta") {
+      if (deltaInput.profitDelta !== null && deltaInput.profitDelta !== undefined) {
+        state.profitDelta = Number(state.profitDelta || 0) + Number(deltaInput.profitDelta || 0);
+      }
+    } else if (deltaInput[key] !== undefined && deltaInput[key] !== null) {
+      state[key] = Number(state[key] || 0) + Number(deltaInput[key] || 0);
+    }
+  }
+
+  if (state.registered) return;
+  state.registered = true;
+
+  trx.afterCommit(async () => {
+    try {
+      const hasNonZeroDelta = DELTA_KEYS.some((key) => {
+        if (key === "profitDelta") return state.profitDelta !== null && Number(state.profitDelta) !== 0;
+        return Number(state[key] || 0) !== 0;
+      });
+      if (!hasNonZeroDelta && !state.forceNotify) return;
+
+      const uniqueContexts = [...new Set(state.contexts.filter(Boolean))];
+      await notifyFinanceMonthlyDelta({
+        monthKey: state.monthKey || undefined,
+        revenueDelta: state.revenueDelta,
+        profitDelta: state.profitDelta,
+        importDelta: state.importDelta,
+        refundDelta: state.refundDelta,
+        operationalExpensesDelta: state.operationalExpensesDelta,
+        offFlowDelta: state.offFlowDelta,
+        bankBalanceDelta: state.bankBalanceDelta,
+        personalAssetsDelta: state.personalAssetsDelta,
+        personalFundDelta: state.personalFundDelta,
+        unlistedAmountDelta: state.unlistedAmountDelta,
+        unlistedCountDelta: state.unlistedCountDelta,
+        context: uniqueContexts[uniqueContexts.length - 1] || "",
+      });
+    } catch (err) {
+      console.error("[FinanceNotifier] Lỗi afterCommit Biến Động Tháng:", err.message);
+    }
+  });
 }
 
 module.exports = {
   notifyFinanceDelta,
   notifyFinanceMonthlyDelta,
   notifyWebhookTransfer,
+  scheduleMonthlyFinanceDeltaInTrx,
 };

@@ -334,10 +334,20 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     day: "2-digit",
   }).format(now);
 
-  // Lấy toàn bộ tài sản cá nhân & phân loại để tính baseNetWorth và netWorth
-  const personalAssetRows = await db(TABLES.PERSONAL_ASSETS)
-    .select("*")
-    .orderBy("id", "asc");
+  // Lấy toàn bộ tài sản cá nhân & nợ cá nhân để tính baseNetWorth và netWorth
+  const [nonDebtAssetRows, debtRows] = await Promise.all([
+    db(TABLES.PERSONAL_ASSETS)
+      .whereNot("type", "DEBT_PAYABLE")
+      .select("*")
+      .orderBy("id", "asc"),
+    db(TABLES.PERSONAL_DEBTS)
+      .select("*")
+      .orderBy("id", "asc"),
+  ]);
+  const personalAssetRows = [
+    ...nonDebtAssetRows,
+    ...debtRows.map((row) => ({ ...row, type: "DEBT_PAYABLE" })),
+  ];
   const [vpbankCreditHistory, vpbankOverdraftProfiles] = await Promise.all([
     getVpbankCreditHistory(personalAssetRows),
     getVpbankOverdraftProfiles(personalAssetRows),
@@ -587,11 +597,20 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
   // Tài sản ròng = Tổng tài sản thực có - Tổng nghĩa vụ nợ (triệt tiêu double-counting lợi nhuận theo chỉ thị Master)
   const netWorth = totalShopAssets - shopLiabilities;
 
+  const logCols = COLS.DEBT_PAYMENT_LOGS;
+  const paidObligationsRow = await db(TABLES.DEBT_PAYMENT_LOGS)
+    .whereIn(logCols.TARGET_TYPE, ["FIXED_COST", "INSTALLMENT", "PERSONAL_DEBT"])
+    .whereRaw("COALESCE(??, TO_CHAR(??, 'YYYY-MM')) = ?", [logCols.PERIOD_MONTH, logCols.PAYMENT_DATE, currentMonthStr])
+    .select(db.raw(`COALESCE(SUM(${logCols.AMOUNT}), 0)::numeric as total_paid`))
+    .first();
+  const paidMonthlyObligationsTotal = toNumber(paidObligationsRow?.total_paid || 0);
+
   return {
     month: currentMonthStr,
     breakEven: {
       initialDeficit,
       breakEvenTarget,
+      paidMonthlyObligationsTotal,
       shopGrossProfit,
       shopRevenue,
       shopCogs,

@@ -79,7 +79,7 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
     .where(C.ID, accountId)
     .where(C.STATUS, "ACTIVE")
     .forUpdate()
-    .first(C.ID, C.PERSONAL_ASSET_ID);
+    .first(C.ID, C.PERSONAL_DEBT_ID, C.PERSONAL_ASSET_ID);
   if (!account) return { applied: false, duplicate: false, reason: "INVALID_PRODUCT_TARGET" };
 
   const result = (row, duplicate) => ({
@@ -151,7 +151,7 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
     },
   }).returning("*");
 
-  const assetId = account[C.PERSONAL_ASSET_ID];
+  const assetId = account[C.PERSONAL_DEBT_ID] ?? account[C.PERSONAL_ASSET_ID];
   if (assetId) {
     await publishEventInTrx(trx, {
       eventName: EVENTS.FINANCE_DEBT_PROFILE_MUTATED,
@@ -167,16 +167,19 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
 
 function getLatestVpbankAppBalanceObservations(connection, assetIds, productKind) {
   if (!assetIds.length) return Promise.resolve([]);
-  const assetColumn = `c.${C.PERSONAL_ASSET_ID}`;
+  const assetColumn = connection.raw("COALESCE(??, ??)", [`c.${C.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_ASSET_ID}`]);
   return connection({ o: TABLES.CREDIT_RECONCILIATION_RECORDS })
     .join({ c: TABLES.CREDIT_ACCOUNTS }, `c.${C.ID}`, `o.${R.ACCOUNT_ID}`)
-    .whereIn(assetColumn, assetIds)
+    .where((qb) => {
+      qb.whereIn(`c.${C.PERSONAL_DEBT_ID}`, assetIds)
+        .orWhereIn(`c.${C.PERSONAL_ASSET_ID}`, assetIds);
+    })
     .where(`c.${C.PRODUCT_KIND}`, productKind)
     .where(`o.${R.SOURCE_KIND}`, SOURCE)
     .distinctOn(assetColumn)
     .orderBy(assetColumn)
     .orderByRaw("?? ->> 'occurredAt' DESC NULLS LAST, ?? DESC", [`o.${R.EVIDENCE}`, `o.${R.ID}`])
-    .select(`${assetColumn} as asset_id`, `o.${R.EVIDENCE}`);
+    .select(connection.raw("COALESCE(??, ??) as asset_id", [`c.${C.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_ASSET_ID}`]), `o.${R.EVIDENCE}`);
 }
 
 module.exports = {

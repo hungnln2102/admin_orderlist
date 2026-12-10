@@ -19,6 +19,9 @@ async function resolveWebhookAccount(trx, accountNumber, gateway) {
 async function startReceiptProfit(trx, receipt, account) {
   if (!account || account.account_scope !== "SHOP" || receipt.transfer_type !== TRANSFER_TYPE.OUT) return;
   const expense = COLS.STORE_PROFIT_EXPENSES;
+  const ledger = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER)
+    .where(COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID, receipt.id)
+    .first(COLS.FINANCIAL_ACCOUNT_LEDGER.ID);
   const [created] = await trx(TABLES.STORE_PROFIT_EXPENSES).insert({
     [expense.AMOUNT]: receipt.amount,
     [expense.EXPENSE_TYPE]: "monthly_expense",
@@ -26,6 +29,7 @@ async function startReceiptProfit(trx, receipt, account) {
     [expense.REASON]: receipt.note || "SePay OUT #" + receipt.id,
     [expense.PAYMENT_RECEIPT_ID]: receipt.id,
     [expense.SHOP_BANK_ACCOUNT_ID]: account.id,
+    [expense.FINANCIAL_ACCOUNT_LEDGER_ID]: ledger ? Number(ledger[COLS.FINANCIAL_ACCOUNT_LEDGER.ID]) : null,
     [expense.EXPENSE_META]: JSON.stringify({ source: "shop_out" }),
     [expense.STATUS]: "completed",
   }).returning(expense.ID);

@@ -23,15 +23,19 @@ async function resolveTarget(connection, { targetKind, targetId }, lock = false)
     return { column: M.LINKED_FINANCIAL_ACCOUNT_ID, id: row[A.ID], cardKind: "DEBIT_CARD" };
   }
   if (!["CREDIT_CARD", "OVERDRAFT"].includes(targetKind)) throw invalid("Invalid VPBank profile type");
-  const query = connection(TABLES.CREDIT_ACCOUNTS).where({
-    [C.PERSONAL_ASSET_ID]: targetId,
-    [C.PRODUCT_KIND]: targetKind,
-    [C.STATUS]: "ACTIVE",
-  });
+  const query = connection(TABLES.CREDIT_ACCOUNTS)
+    .where((qb) => {
+      qb.where(C.PERSONAL_DEBT_ID, targetId)
+        .orWhere(C.PERSONAL_ASSET_ID, targetId);
+    })
+    .where({
+      [C.PRODUCT_KIND]: targetKind,
+      [C.STATUS]: "ACTIVE",
+    });
   const row = await (lock ? query.forUpdate() : query).first();
   if (!row) throw invalid("VPBank credit profile not found", 404);
-  const asset = COLS.PERSONAL_ASSETS;
-  const profile = await connection(TABLES.PERSONAL_ASSETS).where(asset.ID, targetId).first(asset.BANK_NAME);
+  const asset = COLS.PERSONAL_DEBTS;
+  const profile = await connection(TABLES.PERSONAL_DEBTS).where(asset.ID, targetId).first(asset.BANK_NAME);
   if (![row[C.BANK_NAME], profile?.[asset.BANK_NAME]].some((bank) => /\bvp\s*bank\b/i.test(bank || ""))) {
     throw invalid("VPBank credit profile not found", 404);
   }

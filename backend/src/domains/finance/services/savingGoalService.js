@@ -1,4 +1,5 @@
 const { db, TABLES, withTransaction } = require("@/db");
+const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
 const toNumber = require("./financeNumber");
 
 async function getSavingGoalsOverview() {
@@ -182,6 +183,10 @@ async function executeSavingGoal(id, payload = {}) {
         note: note || `Thực hiện mục tiêu: ${goal.name}`,
       });
       newBalance = balanceAfter;
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalFundDelta: -targetAmount,
+        context: `Thực hiện mục tiêu quỹ #${id}: ${goal.name}`,
+      });
     }
 
     const [updated] = await trx(TABLES.SAVING_GOALS)
@@ -229,6 +234,11 @@ async function depositSavingFund(payload) {
       })
       .returning("*");
 
+    scheduleMonthlyFinanceDeltaInTrx(trx, {
+      personalFundDelta: amount,
+      context: `Nạp quỹ cá nhân #${created.id}`,
+    });
+
     return {
       transactionId: Number(created.id),
       amount,
@@ -265,6 +275,11 @@ async function withdrawSavingFund(payload) {
         note: payload.note || "Trích rút tiền từ quỹ tích lũy mục tiêu",
       })
       .returning("*");
+
+    scheduleMonthlyFinanceDeltaInTrx(trx, {
+      personalFundDelta: -amount,
+      context: `Rút quỹ cá nhân #${created.id}`,
+    });
 
     return {
       transactionId: Number(created.id),

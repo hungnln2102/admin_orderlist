@@ -106,6 +106,8 @@ function registerDailySummaryListeners() {
         revenueDelta: amount,
         importDelta: cost, // 0 nếu là Mavryk -> Nhập hàng không tăng!
         profitDelta: amount - cost, // = amount nếu là Mavryk -> Cộng thẳng toàn bộ doanh thu vào lợi nhuận!
+        unlistedAmountDelta: Number(data.unlistedAmountDelta || 0),
+        unlistedCountDelta: Number(data.unlistedCountDelta || 0),
         context,
       });
     } catch (err) {

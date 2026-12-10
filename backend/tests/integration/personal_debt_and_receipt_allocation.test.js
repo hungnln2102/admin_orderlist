@@ -83,7 +83,7 @@ test("Personal Debt - Nợ không thời hạn / Thẻ tín dụng & Phân bổ 
     assert.equal(Number(unlistedFound.allocations[0].amount), 600000);
 
     // Kiểm tra Nợ 1 sau khi trả 600k: dư nợ phải giảm từ 800k xuống 200k
-    const updatedDebt1 = await db(TABLES.PERSONAL_ASSETS).where({ id: debt1.id }).first();
+    const updatedDebt1 = await db(TABLES.PERSONAL_DEBTS).where({ id: debt1.id }).first();
     assert.equal(Number(updatedDebt1.amount), 200000, "Dư nợ khoản 1 phải giảm còn 200.000 ₫");
 
     // Kiểm tra DEBT_PAYMENT_LOGS có log cho khoản 1
@@ -112,7 +112,7 @@ test("Personal Debt - Nợ không thời hạn / Thẻ tín dụng & Phân bổ 
     assert.equal(otherFound.total_allocated, 1000000, "Tổng tiền đã phân bổ phải đúng 1.000.000 ₫");
 
     // Kiểm tra Nợ 2 sau khi trả 400k: dư nợ giảm từ 500k xuống 100k
-    const updatedDebt2 = await db(TABLES.PERSONAL_ASSETS).where({ id: debt2.id }).first();
+    const updatedDebt2 = await db(TABLES.PERSONAL_DEBTS).where({ id: debt2.id }).first();
     assert.equal(Number(updatedDebt2.amount), 100000, "Dư nợ khoản 2 phải giảm còn 100.000 ₫");
 
     // Kiểm tra DEBT_PAYMENT_LOGS có log cho khoản 2
@@ -227,7 +227,7 @@ async function overdraftFixture(t, openingPrincipal = 25905700) {
     action: "ALLOCATE",
   });
   async function verifyState(due, available, count) {
-    assert.equal(Number((await db(TABLES.PERSONAL_ASSETS).where({ id: debt.id }).first()).amount), due);
+    assert.equal(Number((await db(TABLES.PERSONAL_DEBTS).where({ id: debt.id }).first()).amount), due);
     assert.equal(Number((await db(TABLES.PAYMENT_RECEIPT).where({ id: receipt.id }).first()).unallocated_amount), available);
     assert.equal((await payments()).length, count);
     assert.equal((await allocations()).length, count);
@@ -287,7 +287,7 @@ test("Personal external debt accepts a zero balance, an optional API limit, and 
 
     const legacy = await financeHubService.createPersonalAsset({ ...payload, amount: 100000 });
     ids.push(legacy.id);
-    await db(TABLES.PERSONAL_ASSETS).where({ id: legacy.id }).update({
+    await db(TABLES.PERSONAL_DEBTS).where({ id: legacy.id }).update({
       debt_interest_enabled: true, debt_interest_frequency: "MONTHLY", debt_annual_interest_rate: 12,
       debt_due_day: 15, debt_end_date: "2027-02-28", debt_repayment_frequency: "DAILY",
     });
@@ -312,7 +312,7 @@ test("Personal external debt accepts a zero balance, an optional API limit, and 
     await assert.rejects(financeHubService.updatePersonalAsset(legacy.id, { debtInitialLimit: -1 }));
     await assert.rejects(financeHubService.updatePersonalAsset(legacy.id, { amount: -1 }));
   } finally {
-    await db(TABLES.PERSONAL_ASSETS).whereIn("id", ids).del();
+    await db(TABLES.PERSONAL_DEBTS).whereIn("id", ids).del();
   }
 });
 

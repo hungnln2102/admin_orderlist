@@ -5,6 +5,7 @@ const { debitFinancialAccount } = require("@/domains/wallets/services/walletServ
 const { settleSupplierDebtTransaction } = require("@/domains/suppliers/services/supplierSettlementService");
 const { supplierOrderRemainingSql } = require("@/domains/suppliers/services/supplierOrderDebt");
 const { resolveWebhookAccount, startReceiptProfit } = require("@/domains/finance/services/receiptProfitService");
+const { getVietnamMonthString } = require("@/utils/time");
 
 
 async function processOutboundReceiptInTrx({
@@ -36,6 +37,8 @@ async function processOutboundReceiptInTrx({
   if (debit.skipped) {
     return { success: true, matched: false, receiptId, transferType: TRANSFER_TYPE.OUT, amount: transferAmount, reason: "DEBIT_NOT_APPLIED" };
   }
+  const monthKey = getVietnamMonthString(payload.transactionDate || receipt?.payment_date || new Date());
+  const bankBalanceDelta = !debit.awaitingBankNotification ? -transferAmount : 0;
   await trx(TABLES.PAYMENT_RECEIPT).where(COLS.PAYMENT_RECEIPT.ID, receiptId)
     .update({ [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: outgoingAccount.id });
 
@@ -68,6 +71,10 @@ if (candidateSuppliers.length === 1) {
     transferType: TRANSFER_TYPE.OUT,
     amount: transferAmount,
     settlement,
+    financeDelta: {
+      monthKey,
+      bankBalanceDelta,
+    },
   };
 }
 
@@ -79,6 +86,14 @@ return {
   transferType: TRANSFER_TYPE.OUT,
   amount: transferAmount,
   reason: `Đã lưu Biên lai Tiền ra #${receiptId} chưa phân bổ NCC`,
+  financeDelta: {
+    monthKey,
+    bankBalanceDelta,
+    operationalExpensesDelta: transferAmount,
+    profitDelta: -transferAmount,
+    unlistedAmountDelta: transferAmount,
+    unlistedCountDelta: 1,
+  },
 };
 }
 

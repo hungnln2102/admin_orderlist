@@ -1,7 +1,7 @@
 const { TABLES, COLS } = require("@/db");
 const { RECEIPT_STATUS, TRANSFER_TYPE } = require("@/constants/receiptStatus");
 const { publishEventInTrx, EVENTS } = require("@/events");
-const { getVietnamDateString } = require("@/utils/time");
+const { getVietnamDateString, getVietnamMonthString } = require("@/utils/time");
 
 const R = COLS.PAYMENT_RECEIPT;
 const A = COLS.FINANCIAL_ACCOUNTS;
@@ -18,7 +18,7 @@ async function findVpbankReceiptByReference(trx, accountId, reference, transferT
   return matches.length === 1 ? matches[0] : null;
 }
 
-async function recordVpbankNotificationReceiptInTrx(trx, account, notification) {
+async function recordVpbankNotificationReceiptInTrx(trx, account, notification, options = {}) {
   const accountId = account[A.ID];
   const transferType = notification.direction === "INFLOW" ? TRANSFER_TYPE.IN : TRANSFER_TYPE.OUT;
   const reference = notification.bankReference || notification.businessKey;
@@ -55,6 +55,16 @@ async function recordVpbankNotificationReceiptInTrx(trx, account, notification) 
   const occurredAt = notification.occurredAt instanceof Date
     ? notification.occurredAt.toISOString()
     : (notification.occurredAt || null);
+  const lateAlreadyCovered = Boolean(options.lateAlreadyCovered);
+  const signedBalanceDelta = lateAlreadyCovered ? 0 : (isInbound ? notification.amount : -notification.amount);
+  const isPersonalScope = String(account[A.ACCOUNT_SCOPE] || "SHOP").toUpperCase() === "PERSONAL";
+  const financeDelta = {
+    monthKey: getVietnamMonthString(notification.occurredAt || new Date()),
+    bankBalanceDelta: isPersonalScope ? 0 : signedBalanceDelta,
+    personalAssetsDelta: isPersonalScope ? signedBalanceDelta : 0,
+    unlistedAmountDelta: notification.amount,
+    unlistedCountDelta: 1,
+  };
 
   await publishEventInTrx(trx, {
     eventName: webhookEventType,
@@ -74,6 +84,7 @@ async function recordVpbankNotificationReceiptInTrx(trx, account, notification) 
       accountNumber: account[A.ACCOUNT_NUMBER] || "",
       accountMask: notification.accountMask || "",
       transactionDate: occurredAt,
+      financeDelta,
       payment: {
         receiptId: receipt[R.ID],
         matched: false,

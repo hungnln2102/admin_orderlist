@@ -118,6 +118,8 @@ export interface BreakEvenMetrics {
   shopGrossProfit: number;
   shopRevenue: number;
   shopCogs: number;
+  shopRefunds?: number;
+  totalSlotVacantCost?: number;
   shopOrdersCount: number;
   netProfit: number;
   breakEvenPercent: number;

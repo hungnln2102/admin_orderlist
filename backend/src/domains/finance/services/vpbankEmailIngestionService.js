@@ -21,7 +21,7 @@ const { KIND: OVERDRAFT_COLLECTION, recordVpbankOverdraftEmail } = require("./vp
 const C_REC = COLS.EMAIL_INGESTION_RECEIPTS;
 const C_CHK = COLS.EMAIL_SYNC_CHECKPOINTS;
 const C_MAP = COLS.BANK_INSTRUMENT_MAPPINGS;
-const C_ASSET = COLS.PERSONAL_ASSETS;
+const C_ASSET = COLS.PERSONAL_DEBTS;
 const C_DEBT = COLS.DEBT_PAYMENT_LOGS;
 const C_FA = COLS.FINANCIAL_ACCOUNTS;
 
@@ -112,8 +112,7 @@ async function resolveInstrumentMappingInTrx(trx, { instrumentKind, maskedSuffix
 
 async function resolvePersonalDebtAssetInTrx(trx, { maskedSuffix, sourceAccountNumber }) {
   const accountNumber = normalizeAccountNumber(sourceAccountNumber);
-  const candidates = trx(TABLES.PERSONAL_ASSETS)
-    .where(C_ASSET.TYPE, "DEBT_PAYABLE")
+  const candidates = trx(TABLES.PERSONAL_DEBTS)
     .whereILike(C_ASSET.BANK_NAME, "%VPBank%");
   if (accountNumber) {
     const assets = await candidates.where(C_ASSET.DEBT_ACCOUNT_NUMBER, accountNumber).limit(2).forUpdate();
@@ -271,7 +270,8 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     ? { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" }
     : await recordVpbankCreditEmail(trx, {
     parsed, subject, receiptId, existingReceipt,
-    linkedPersonalAssetId: configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID],
+    linkedPersonalAssetId: configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID]
+      ?? configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID],
     receivedAt: emailData.receivedAt || existingReceipt?.[C_REC.RECEIVED_AT] || emailData.date || Date.now(),
   });
   if (vpbankCredit) {
@@ -360,7 +360,10 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
   let failureCode = ambiguousDebtAsset || ambiguousMapping ? "AMBIGUOUS_BANK_INSTRUMENT" : null;
   if (resolvedDebtAsset && !personalDebtAsset) {
     const linkedCreditAccount = await trx(TABLES.CREDIT_ACCOUNTS)
-      .where(COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID, resolvedDebtAsset[C_ASSET.ID])
+      .where((qb) => {
+        qb.where(COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID, resolvedDebtAsset[C_ASSET.ID])
+          .orWhere(COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID, resolvedDebtAsset[C_ASSET.ID]);
+      })
       .first();
     if (linkedCreditAccount) {
       const linkedId = linkedCreditAccount[COLS.CREDIT_ACCOUNTS.ID];

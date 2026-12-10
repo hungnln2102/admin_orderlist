@@ -5,7 +5,7 @@ const { getLatestVpbankAppBalanceObservations } = require("./vpbankAppProductSer
 const PROVIDER = "VPBANK_CREDIT";
 const CARD_SUFFIX = "2340";
 const RECEIPTS = COLS.EMAIL_INGESTION_RECEIPTS;
-const ASSETS = COLS.PERSONAL_ASSETS;
+const ASSETS = COLS.PERSONAL_DEBTS;
 const DEBT_LOGS = COLS.DEBT_PAYMENT_LOGS;
 const CREDIT_OBSERVATIONS = COLS.CREDIT_RECONCILIATION_RECORDS;
 
@@ -14,7 +14,7 @@ function vietnamDate(instant) {
 }
 
 function isVpbankCreditAsset(asset) {
-  return asset[ASSETS.TYPE] === "DEBT_PAYABLE"
+  return (!asset.type || asset.type === "DEBT_PAYABLE")
     && asset[ASSETS.DEBT_KIND] === "CREDIT_CARD"
     && /^vpbank$/i.test(String(asset[ASSETS.BANK_NAME] || "").trim())
     && Number(asset[ASSETS.DEBT_INITIAL_LIMIT]) > 0;
@@ -34,9 +34,8 @@ async function recordVpbankCreditEmail(trx, { parsed, subject, receiptId, receiv
   if (!(isStatement || isMovement) || !parsed.senderValid) return null;
   if (!linkedPersonalAssetId && (parsed.maskedSuffix ? parsed.maskedSuffix !== CARD_SUFFIX : !matchesStatementProduct)) return null;
 
-  const candidates = await trx(TABLES.PERSONAL_ASSETS)
+  const candidates = await trx(TABLES.PERSONAL_DEBTS)
     .where(linkedPersonalAssetId ? ASSETS.ID : ASSETS.CARD_LAST_DIGITS, linkedPersonalAssetId || CARD_SUFFIX)
-    .where(ASSETS.TYPE, "DEBT_PAYABLE")
     .whereILike(ASSETS.BANK_NAME, "VPBank").forUpdate();
   if (candidates.length > 1) return { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" };
   const [asset] = candidates;

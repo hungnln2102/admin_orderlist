@@ -9,6 +9,7 @@ const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/se
 const { publishEventInTrx, EVENTS } = require("@/events");
 const { isMavrykSupplier } = require("@/domains/suppliers/utils/supplierCheck");
 const { resolveWebhookAccount } = require("@/domains/finance/services/receiptProfitService");
+const { getVietnamMonthString } = require("@/utils/time");
 
 const PAYABLE_STATUSES = [
   ORDER_STATUS.UNPAID,
@@ -45,6 +46,16 @@ async function processInboundReceiptInTrx({
     note: noteContent || `Webhook Tiền vào #${receiptId}`,
   });
   const receivingAccountId = creditRes?.accountId || null;
+  const bankBalanceDelta = !creditRes?.skipped && !creditRes?.awaitingBankNotification && receivingAccountId
+    ? transferAmount
+    : 0;
+  const monthKey = getVietnamMonthString(payload.transactionDate || receipt?.payment_date || new Date());
+  const unmatchedFinanceDelta = {
+    monthKey,
+    bankBalanceDelta,
+    unlistedAmountDelta: transferAmount,
+    unlistedCountDelta: 1,
+  };
   if (creditRes?.awaitingBankNotification) {
     await getReceiptTable(trx).where(COLS.PAYMENT_RECEIPT.ID, receiptId)
       .update({ [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: receivingAccountId });
@@ -71,6 +82,7 @@ async function processInboundReceiptInTrx({
     return {
       success: true, matched: false, receiptId, amount: transferAmount,
       reason: eligibleBatches.length > 1 ? "AMBIGUOUS_BATCH_AMOUNT" : "BATCH_PAYMENT_NOT_MATCHED",
+      financeDelta: unmatchedFinanceDelta,
     };
   }
   const matchedBatch = eligibleBatches[0];
@@ -99,7 +111,7 @@ if (matchedBatch) {
         Number(order[COLS.ORDER_LIST.CREDIT_PAID_AMOUNT] || 0) > 0) ||
       amounts.some((amount) => !Number.isFinite(amount) || amount < 0) ||
       amounts.reduce((sum, amount) => sum + amount, 0) !== transferAmount) {
-    return { success: true, matched: false, receiptId, amount: transferAmount, reason: "BATCH_ORDERS_CHANGED" };
+    return { success: true, matched: false, receiptId, amount: transferAmount, reason: "BATCH_ORDERS_CHANGED", financeDelta: unmatchedFinanceDelta };
   }
 
   await trx(TABLES.BATCH_PAYMENT_REQUESTS).where(batchColumns.ID, matchedBatch.id).update({
@@ -203,6 +215,13 @@ if (matchedBatch) {
     ordersCount: updatedOrders.length,
     orders: updatedOrders,
     failedOrders,
+    financeDelta: {
+      monthKey,
+      revenueDelta: transferAmount,
+      importDelta: totalBatchCost,
+      profitDelta: transferAmount - totalBatchCost,
+      bankBalanceDelta,
+    },
   };
 }
 
@@ -239,7 +258,7 @@ for (const order of candidates) {
 }
 
 if (matches.length > 1) {
-  return { success: true, matched: false, receiptId, amount: transferAmount, reason: "AMBIGUOUS_ORDER_AMOUNT" };
+  return { success: true, matched: false, receiptId, amount: transferAmount, reason: "AMBIGUOUS_ORDER_AMOUNT", financeDelta: unmatchedFinanceDelta };
 }
 const matchedOrder = matches[0]?.order;
 const renewalPricing = matches[0]?.renewalPricing;
@@ -256,6 +275,7 @@ if (!matchedOrder) {
     receiptId,
     amount: transferAmount,
     reason: `Đã lưu Biên lai #${receiptId} chưa phân bổ (Không khớp đơn hàng nào)`,
+    financeDelta: unmatchedFinanceDelta,
   };
 }
 
@@ -287,6 +307,8 @@ await publishEventInTrx(trx, {
   payload: { receiptId, orderId: matchedOrder.id, id_order: matchedOrder.id_order, amount: transferAmount },
 });
 const appliedCredit = Number(matchedOrder[creditPaid] || 0);
+const orderRevenueDelta = appliedCredit > 0 ? Number(matchedOrder[price]) : transferAmount;
+const orderImportDelta = (await isMavrykSupplier(trx, matchedOrder)) ? 0 : Number(matchedOrder.cost || 0);
 const { updatedOrder, isRenewal } = await processCompleteOrder(trx, matchedOrder, transferAmount, {
   receiptId,
   revenueAmount: appliedCredit > 0 ? Number(matchedOrder[price]) : undefined,
@@ -305,6 +327,13 @@ return {
   previousStatus: matchedOrder.status,
   newStatus: updatedOrder.status,
   isRenewal,
+  financeDelta: {
+    monthKey,
+    revenueDelta: orderRevenueDelta,
+    importDelta: orderImportDelta,
+    profitDelta: orderRevenueDelta - orderImportDelta,
+    bankBalanceDelta,
+  },
 };
 
 }

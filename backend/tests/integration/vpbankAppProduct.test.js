@@ -21,18 +21,16 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   test("VPBank app observations expose the latest credit limit without posting debt", async () => {
     const rollbackFixture = new Error("Rollback VPBank app observation test fixture");
     await assert.rejects(withTransaction(async (trx) => {
-      const [asset] = await trx(TABLES.PERSONAL_ASSETS).insert({
+      const [asset] = await trx(TABLES.PERSONAL_DEBTS).insert({
         name: "VPBank app test card",
-        type: "DEBT_PAYABLE",
         debt_kind: "CREDIT_CARD",
         amount: 1000000,
         debt_initial_limit: 20000000,
         bank_name: "VPBank",
         card_last_digits: "2340",
       }).returning("*");
-      const [overdraftAsset] = await trx(TABLES.PERSONAL_ASSETS).insert({
+      const [overdraftAsset] = await trx(TABLES.PERSONAL_DEBTS).insert({
         name: "VPBank app test overdraft",
-        type: "DEBT_PAYABLE",
         debt_kind: "OVERDRAFT",
         amount: 2000000,
         debt_initial_limit: 3000000,
@@ -45,7 +43,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       for (const product of products) {
         const [account] = await trx(TABLES.CREDIT_ACCOUNTS).insert({
           display_name: `VPBank ${product.kind} test`,
-          personal_asset_id: product.assetId,
+          personal_debt_id: product.assetId,
           product_kind: product.kind,
           timezone: "Asia/Bangkok",
         }).returning("id");
@@ -105,7 +103,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(overdraftLogs.length, 1);
       assert.equal(overdraftLogs[0].amount, 250000);
       assert.match(overdraftLogs[0].note, /VPBank Android/);
-      const reloadedAsset = await trx(TABLES.PERSONAL_ASSETS).where("id", asset.id).first();
+      const reloadedAsset = await trx(TABLES.PERSONAL_DEBTS).where("id", asset.id).first();
       assert.equal(Number(reloadedAsset.amount), 1000000);
       throw rollbackFixture;
     }), (error) => error === rollbackFixture);

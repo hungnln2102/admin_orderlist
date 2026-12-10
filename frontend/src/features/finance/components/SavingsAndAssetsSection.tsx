@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useState, useMemo } from "react";
 import { GlassCard } from "@/shared/components/GlassCard";
+import { CopyButton } from "@/shared/components";
 import { formatVND } from "@/shared/utils";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { PersonalAsset, PersonalAssetType } from "../types";
@@ -31,6 +32,8 @@ interface Props {
   onEdit: (id: number, payload: any) => Promise<void>;
   onDelete: (item: any) => Promise<void>;
   onRefresh?: () => void | Promise<void>;
+  hideSummaryCards?: boolean;
+  hideBalanceLog?: boolean;
 }
 
 export const SavingsAndAssetsSection: React.FC<Props> = ({
@@ -42,6 +45,8 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
   onEdit,
   onDelete,
   onRefresh,
+  hideSummaryCards = false,
+  hideBalanceLog = false,
 }) => {
 
   const notify = useNotification();
@@ -258,6 +263,7 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       {/* 1. Contextual Stat Cards for Savings & Assets */}
+      {!hideSummaryCards && (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <GlassCard className="!p-4 bg-gradient-to-br from-emerald-950/40 via-slate-900 to-slate-950 border-emerald-500/20 rounded-2xl flex flex-col justify-between">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng Tài Sản Tích Lũy</span>
@@ -275,6 +281,7 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
           <span className="text-[11px] text-slate-500 mt-1 block">{savingsList.length} tài khoản / sổ tích lũy</span>
         </GlassCard>
       </div>
+      )}
 
       {/* 2. BẢNG 1: BẢNG HỢP NHẤT TÀI KHOẢN & VÍ (SHOP & CÁ NHÂN) - 1 BẢNG DUY NHẤT */}
       <GlassCard className="!p-4 sm:!p-5 bg-slate-900/90 border-slate-800 rounded-2xl space-y-4">
@@ -365,138 +372,156 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Bảng Hiển Thị Hợp Nhất 1 Bảng Duy Nhất */}
+        {/* Lưới Thẻ Tài Khoản & Ví Fintech */}
         {filteredAccounts.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl space-y-1">
             <p className="font-semibold text-slate-400">Không tìm thấy tài khoản hoặc ví nào phù hợp.</p>
             <p>Bấm các nút phía trên để tạo tài khoản cá nhân, sổ tiết kiệm hoặc quản lý ví shop.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto max-w-full rounded-xl border border-slate-800 max-h-[460px] overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-950/80 text-slate-300 uppercase tracking-wider font-semibold border-b border-slate-800 whitespace-nowrap">
-                  <th className="py-3 px-4 w-28 sm:w-32">Phân Loại</th>
-                  <th className="py-3 px-4 min-w-[160px] sm:min-w-[200px]">Ngân Hàng / Ví</th>
-                  <th className="py-3 px-4 min-w-[180px]">STK / Địa Chỉ</th>
-                  <th className="py-3 px-4 text-right min-w-[140px]">Số Tiền</th>
-                  <th className="py-3 px-4 text-center w-24 sm:w-28">Thao Tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60 font-sans">
-                {filteredAccounts.map((acc) => {
-                  const isShop = acc.scope === "SHOP";
-                  const isUSDT = !!acc.isUSDT;
-                  const isWallet = acc.subType === "PERSONAL_BANK";
-                  const isSavings = acc.subType === "PERSONAL_SAVINGS";
-                  const isInvest = acc.subType === "PERSONAL_INVEST";
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {filteredAccounts.map((acc) => {
+              const isShop = acc.scope === "SHOP";
+              const isUSDT = !!acc.isUSDT;
+              const isWallet = acc.subType === "PERSONAL_BANK";
+              const isSavings = acc.subType === "PERSONAL_SAVINGS";
 
-                  // Badge Phân Loại
-                  const badgeColor = isShop
-                    ? isUSDT
-                      ? "bg-purple-500/15 text-purple-300 border-purple-500/30"
-                      : "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
-                    : isWallet
-                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                    : isSavings
-                    ? "bg-teal-500/15 text-teal-300 border-teal-500/30"
-                    : "bg-amber-500/15 text-amber-300 border-amber-500/30";
+              const badgeColor = isShop
+                ? isUSDT
+                  ? "bg-purple-500/15 text-purple-300 border-purple-500/30"
+                  : "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                : isWallet
+                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                : isSavings
+                ? "bg-teal-500/15 text-teal-300 border-teal-500/30"
+                : "bg-amber-500/15 text-amber-300 border-amber-500/30";
 
-                  // Icon
-                  const IconComp = isShop
-                    ? isUSDT
-                      ? Wallet
-                      : Building2
-                    : isWallet
-                    ? CreditCard
-                    : isSavings
-                    ? PiggyBank
-                    : Coins;
+              const cardAccent = isShop
+                ? isUSDT
+                  ? "border-purple-500/20 hover:border-purple-500/40"
+                  : "border-cyan-500/20 hover:border-cyan-500/40"
+                : "border-emerald-500/20 hover:border-emerald-500/40";
 
-                  return (
-                    <tr
-                      key={acc.id}
-                      className="hover:bg-slate-800/25 transition-colors whitespace-nowrap"
-                    >
-                      {/* Cột 1: Phân Loại */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeColor}`}>
-                            {acc.scopeLabel}
-                          </span>
-                        </div>
-                      </td>
+              const IconComp = isShop
+                ? isUSDT
+                  ? Wallet
+                  : Building2
+                : isWallet
+                ? CreditCard
+                : isSavings
+                ? PiggyBank
+                : Coins;
 
-                      {/* Cột 2: Ngân Hàng / Ví */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className={`p-1.5 rounded-lg shrink-0 ${
-                            isShop ? (isUSDT ? "bg-purple-500/10 text-purple-400" : "bg-cyan-500/10 text-cyan-400") : "bg-emerald-500/10 text-emerald-400"
-                          }`}>
-                            <IconComp className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <span className="font-bold text-slate-200 text-xs block truncate max-w-[200px] sm:max-w-[280px]" title={acc.bankName}>
-                              {acc.bankName}
-                            </span>
-                            {acc.note && (
-                              <p className="text-[11px] text-slate-400 italic truncate max-w-[200px]" title={acc.note}>
-                                {acc.note}
-                              </p>
-                            )}
-                            {acc.profitRate ? (
-                              <span className="text-[10px] font-mono text-purple-300">
-                                Sinh lời {acc.profitRate}%/năm
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                      </td>
+              const hasAccountNumber = Boolean(acc.accountNumber && acc.accountNumber !== "-");
 
-                      {/* Cột 3: STK / Địa Chỉ */}
-                      <td className="py-3 px-4">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono font-bold text-white text-xs block truncate max-w-[220px]" title={acc.accountNumber}>
-                              {acc.accountNumber}
-                            </span>
-                            {acc.cardLastDigits && (
-                              <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-800 text-cyan-300 border border-slate-700 whitespace-nowrap" title="4 số cuối thẻ ATM / Debit">
-                                Thẻ: •••• {acc.cardLastDigits}
-                              </span>
-                            )}
-                          </div>
-                          {acc.accountHolder && (
-                            <span className="text-[11px] text-slate-400 font-mono block truncate max-w-[220px]" title={acc.accountHolder}>
-                              {acc.accountHolder.startsWith("Chủ TK:") ? acc.accountHolder : `Chủ TK: ${acc.accountHolder}`}
-                            </span>
-                          )}
-                        </div>
-                      </td>
+              return (
+                <div
+                  key={acc.id}
+                  className={`group p-4 rounded-2xl bg-slate-950/75 border ${cardAccent} transition-all flex flex-col justify-between gap-3`}
+                >
+                  {/* Card Top: Badge + Actions */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`p-2 rounded-xl shrink-0 ${
+                        isShop ? (isUSDT ? "bg-purple-500/10 text-purple-400" : "bg-cyan-500/10 text-cyan-400") : "bg-emerald-500/10 text-emerald-400"
+                      }`}>
+                        <IconComp className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeColor}`}>
+                          {acc.scopeLabel}
+                        </span>
+                        <h4 className="font-bold text-slate-100 text-xs mt-1 truncate" title={acc.bankName}>
+                          {acc.bankName}
+                        </h4>
+                      </div>
+                    </div>
 
-                      {/* Cột 4: Số Tiền */}
-                      <td className="py-3 px-4 text-right">
-                        {isUSDT ? (
-                          <span className="font-mono font-bold text-purple-300 text-sm block">
-                            {acc.usdtAmount?.toLocaleString("en-US")} USDT
-                          </span>
-                        ) : (
-                          <span className={`font-mono font-bold text-sm block ${
-                            isShop ? "text-cyan-300" : "text-emerald-300"
-                          }`}>
-                            {formatVND(acc.amount)}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {acc.subType === "SHOP_BANK" ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefaultShopBank(acc.rawItem.id)}
+                          disabled={Boolean(acc.rawItem.isDefault) || settingDefaultBankId !== null}
+                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer disabled:cursor-default disabled:opacity-100 ${
+                            acc.rawItem.isDefault
+                              ? "border-amber-400/40 bg-amber-400/10 text-amber-300"
+                              : "border-slate-700 bg-slate-800/70 text-slate-400 hover:border-cyan-400/50 hover:bg-cyan-400/10 hover:text-cyan-300"
+                          }`}
+                          title={acc.rawItem.isDefault ? "Tài khoản mặc định nhận tiền đơn" : "Đặt làm tài khoản nhận tiền đơn"}
+                        >
+                          <Star className="w-3.5 h-3.5" fill={acc.rawItem.isDefault ? "currentColor" : "none"} />
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => handleOpenEdit(acc.rawItem)}
+                            className="p-1.5 text-slate-400 hover:text-cyan-300 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                            title="Chỉnh sửa tài khoản"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => confirmDelete(acc.rawItem)}
+                            className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                            title="Xóa tài khoản"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Middle: Balance */}
+                  <div className="flex items-baseline justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase">Số dư</span>
+                    {isUSDT ? (
+                      <span className="font-mono font-black text-purple-300 text-lg">
+                        {acc.usdtAmount?.toLocaleString("en-US")} USDT
+                      </span>
+                    ) : (
+                      <span className={`font-mono font-black text-lg ${
+                        isShop ? "text-cyan-300" : "text-emerald-300"
+                      }`}>
+                        {formatVND(acc.amount)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Card Footer: STK/Address + Copy + Meta */}
+                  <div className="pt-2.5 border-t border-slate-800/80 space-y-1">
+                    {hasAccountNumber && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-slate-200 text-xs truncate" title={acc.accountNumber}>
+                          {acc.accountNumber}
+                        </span>
+                        <CopyButton text={acc.accountNumber} size="xs" />
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400">
+                      <span className="truncate max-w-[190px]" title={acc.accountHolder || acc.note || ""}>
+                        {acc.accountHolder
+                          ? (acc.accountHolder.startsWith("Chủ TK:") ? acc.accountHolder : `Chủ TK: ${acc.accountHolder}`)
+                          : (acc.note || "—")}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {acc.cardLastDigits && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-cyan-300 border border-slate-700">
+                            •••• {acc.cardLastDigits}
                           </span>
                         )}
-                      </td>
-
-                      {/* Cột 5: Thao Tác */}
-                      <td className="py-3 px-4 text-center">
+                        {acc.profitRate ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/10 text-purple-300 border border-purple-500/20">
+                            +{acc.profitRate}%/năm
+                          </span>
+                        ) : null}
                         {(acc.subType === "SHOP_BANK" || acc.subType === "PERSONAL_BANK") &&
                           (acc.subType === "SHOP_BANK" || acc.rawItem.bankAccountId) &&
                           /vp\s*bank|việt nam thịnh vượng/i.test(acc.bankName) && (
                             <button
                               type="button"
-                              className="mb-1 text-xs text-cyan-300 hover:underline"
+                              className="text-[11px] font-semibold text-cyan-300 hover:underline cursor-pointer"
                               onClick={() => setVpbankTarget({
                                 id: Number(acc.subType === "SHOP_BANK" ? acc.rawItem.id : acc.rawItem.bankAccountId),
                                 name: acc.bankName,
@@ -504,61 +529,27 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
                                 cardNumber: acc.cardLastDigits,
                               })}
                             >
-                              Cấu hình VPBank
+                              VPBank
                             </button>
                           )}
-                        {acc.subType === "SHOP_BANK" ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSetDefaultShopBank(acc.rawItem.id)}
-                            disabled={Boolean(acc.rawItem.isDefault) || settingDefaultBankId !== null}
-                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer disabled:cursor-default disabled:opacity-100 ${
-                              acc.rawItem.isDefault
-                                ? "border-amber-400/40 bg-amber-400/10 text-amber-300"
-                                : "border-slate-700 bg-slate-800/70 text-slate-400 hover:border-cyan-400/50 hover:bg-cyan-400/10 hover:text-cyan-300"
-                            }`}
-                            title={
-                              acc.rawItem.isDefault
-                                ? "Tài khoản mặc định nhận tiền đơn"
-                                : "Đặt làm tài khoản nhận tiền đơn"
-                            }
-                          >
-                            <Star className="w-3.5 h-3.5" fill={acc.rawItem.isDefault ? "currentColor" : "none"} />
-                          </button>
-                        ) : (
-                          <div className="flex items-center justify-center gap-1">
-                            <button
-                              onClick={() => handleOpenEdit(acc.rawItem)}
-                              className="p-1.5 text-slate-400 hover:text-cyan-300 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-                              title="Chỉnh sửa tài khoản"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => confirmDelete(acc.rawItem)}
-                              className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-                              title="Xóa tài khoản"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </GlassCard>
 
       {/* 3. Nhật Ký Chốt Tài Chính & Stat Tròn Biến Động */}
-      <PersonalFinanceBalanceLogSection
-        assets={assets}
-        shopBalanceTotal={shopBalanceTotal}
-        onSyncComplete={onRefresh}
-      />
+      {!hideBalanceLog && (
+        <PersonalFinanceBalanceLogSection
+          assets={assets}
+          shopBalanceTotal={shopBalanceTotal}
+          onSyncComplete={onRefresh}
+        />
+      )}
 
 
       {/* Modals */}

@@ -126,8 +126,12 @@ export const FinanceOverviewPanel: React.FC<Props> = ({
   const estimatedOrdersNeededToday =
     remainingToday > 0 ? Math.max(1, Math.ceil(remainingToday / avgProfitPerOrder)) : 0;
 
-  // Radial Gauge Computations
+  // Radial Gauge Computations (cung 240 độ đối xứng theo chu vi thực 2*PI*r)
   const gaugePercent = Math.min(100, Math.max(0, breakEven.breakEvenPercent || 0));
+  const gaugeRadius = 68;
+  const gaugeCircumference = 2 * Math.PI * gaugeRadius;
+  const gaugeArcLength = gaugeCircumference * (240 / 360);
+  const gaugeProgressLength = (gaugeArcLength * gaugePercent) / 100;
 
   return (
     <section className="space-y-4" aria-labelledby="finance-break-even-heading">
@@ -509,52 +513,103 @@ export const FinanceOverviewPanel: React.FC<Props> = ({
                 </span>
               </div>
 
-              {/* Radial Circular Gauge Chart */}
-              <div className="flex items-center justify-center relative py-3">
-                <svg viewBox="0 0 160 160" className="w-36 h-36">
-                  {/* Track ngầm */}
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="62"
-                    fill="none"
-                    stroke="#1e293b"
-                    strokeWidth="12"
-                    strokeLinecap="round"
-                    strokeDasharray="320"
-                    strokeDashoffset="60"
-                    transform="rotate(135 80 80)"
-                  />
-                  {/* Active Progress */}
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="62"
-                    fill="none"
-                    stroke={breakEven.isBreakEvenPassed ? "#10b981" : "#f59e0b"}
-                    strokeWidth="12"
-                    strokeLinecap="round"
-                    strokeDasharray="320"
-                    strokeDashoffset={320 - (260 * gaugePercent) / 100}
-                    transform="rotate(135 80 80)"
-                    className="transition-all duration-700 ease-out"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Tiến Độ
-                  </span>
-                  <span
-                    className={`text-2xl font-black font-mono tracking-tight mt-0.5 ${
-                      breakEven.isBreakEvenPassed ? "text-emerald-300" : "text-amber-300"
-                    }`}
-                  >
-                    {Math.round(breakEven.breakEvenPercent)}%
-                  </span>
-                  {/* Định dạng rút gọn 103.4M / 12.4M để không bị tràn chữ mờ */}
-                  <span className="text-[10px] text-slate-400 font-mono mt-0.5 font-semibold">
-                    Đã bù {formatCompactCurrency(breakEven.shopGrossProfit)} / {formatCompactCurrency(breakEven.breakEvenTarget)}
-                  </span>
+              {/* Radial 240° Gauge Chart */}
+              <div className="flex flex-col items-center pt-2 pb-1">
+                <div className="relative w-48 h-40 flex items-center justify-center">
+                  <svg viewBox="0 0 180 144" className="w-full h-full overflow-visible">
+                    <defs>
+                      <linearGradient id="breakEvenGaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                        {breakEven.isBreakEvenPassed ? (
+                          <>
+                            <stop offset="0%" stopColor="#10b981" />
+                            <stop offset="100%" stopColor="#22d3ee" />
+                          </>
+                        ) : (
+                          <>
+                            <stop offset="0%" stopColor="#f59e0b" />
+                            <stop offset="100%" stopColor="#fb923c" />
+                          </>
+                        )}
+                      </linearGradient>
+                    </defs>
+
+                    {/* Track ngầm 240° đối xứng */}
+                    <circle
+                      cx="90"
+                      cy="90"
+                      r={gaugeRadius}
+                      fill="none"
+                      stroke="#1e293b"
+                      strokeWidth="12"
+                      strokeLinecap="round"
+                      strokeDasharray={`${gaugeArcLength} ${gaugeCircumference}`}
+                      transform="rotate(150 90 90)"
+                    />
+
+                    {/* Vòng tiến độ thực (chỉ vẽ khi > 0% để 0% không bị chấm/vạch thừa) */}
+                    {gaugePercent > 0 && (
+                      <circle
+                        cx="90"
+                        cy="90"
+                        r={gaugeRadius}
+                        fill="none"
+                        stroke="url(#breakEvenGaugeGradient)"
+                        strokeWidth="12"
+                        strokeLinecap="round"
+                        strokeDasharray={`${gaugeProgressLength} ${gaugeCircumference}`}
+                        transform="rotate(150 90 90)"
+                        className="transition-all duration-700 ease-out"
+                      />
+                    )}
+                  </svg>
+
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none pt-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                      {breakEven.isBreakEvenPassed ? "Đã Hòa Vốn" : "Tiến Độ"}
+                    </span>
+                    <span
+                      className={`text-3xl font-black font-mono tracking-tight mt-0.5 ${
+                        breakEven.isBreakEvenPassed ? "text-emerald-300" : "text-amber-300"
+                      }`}
+                    >
+                      {Math.round(breakEven.breakEvenPercent)}%
+                    </span>
+                    <span
+                      className={`mt-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                        breakEven.isBreakEvenPassed
+                          ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                          : "bg-slate-800/80 text-slate-300 border-slate-700/80"
+                      }`}
+                    >
+                      {breakEven.isBreakEvenPassed
+                        ? `Thặng dư +${formatCompactCurrency(breakEven.netProfit)}`
+                        : `Thiếu ${formatCompactCurrency(breakEven.remainingToBreakEven)}`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 2 chỉ số Đã bù / Mục tiêu tách gọn dưới cung đồng hồ */}
+                <div className="grid grid-cols-2 gap-2 w-full mt-1">
+                  <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/80 text-center">
+                    <span className="text-[10px] font-semibold text-slate-400 uppercase block">
+                      Đã bù
+                    </span>
+                    <span
+                      className={`text-xs font-bold font-mono ${
+                        breakEven.shopGrossProfit >= 0 ? "text-emerald-300" : "text-rose-300"
+                      }`}
+                    >
+                      {formatCompactCurrency(breakEven.shopGrossProfit)}
+                    </span>
+                  </div>
+                  <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/80 text-center">
+                    <span className="text-[10px] font-semibold text-slate-400 uppercase block">
+                      Mục tiêu
+                    </span>
+                    <span className="text-xs font-bold font-mono text-slate-200">
+                      {formatCompactCurrency(breakEven.breakEvenTarget)}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

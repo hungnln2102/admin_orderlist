@@ -7,7 +7,10 @@ const { EVENTS, publishEventInTrx } = require("@/events");
 const creditLedgerService = require("../credit/creditLedgerService");
 const { getVpbankCreditHistory } = require("./vpbankCreditProvider");
 const { getVpbankOverdraftLogs } = require("./vpbankOverdraftProvider");
-const { receiptMonth, snapshotObligation } = require("./profitObligationService");
+const { receiptMonth, snapshotObligation, syncFinancialObligationInTrx, deleteFinancialObligationInTrx, resolveObligationIdInTrx } = require("./profitObligationService");
+const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+
+const PERSONAL_ASSET_DELTA_TYPES = new Set(["SAVINGS", "CASH_BANK", "GOLD_INVESTMENT"]);
 
 const toNumber = (val) => {
   const n = Number(val);
@@ -20,6 +23,37 @@ const DEBT_REPAYMENT_FREQUENCIES = new Set(["DAILY", "MONTHLY"]);
 
 function isDebtProfile(asset) {
   return asset?.type === "DEBT_PAYABLE";
+}
+
+function withDebtType(row) {
+  return row ? { ...row, type: "DEBT_PAYABLE" } : null;
+}
+
+function mapDebtRowToDto(row) {
+  return {
+    id: Number(row.id),
+    name: row.name,
+    type: "DEBT_PAYABLE",
+    amount: toNumber(row.amount),
+    note: row.note || "",
+    cardLastDigits: row.card_last_digits || null,
+    bankName: row.bank_name || null,
+    profitEnabled: false,
+    profitFrequency: null,
+    annualInterestRate: 0,
+    profitDestination: null,
+    profitAccountId: null,
+    profitCreditTime: null,
+    debtInterestEnabled: Boolean(row.debt_interest_enabled),
+    debtInterestFrequency: row.debt_interest_frequency || null,
+    debtAnnualInterestRate: toNumber(row.debt_annual_interest_rate),
+    debtDueDay: row.debt_due_day ? Number(row.debt_due_day) : null,
+    debtEndDate: row.debt_end_date || null,
+    debtRepaymentFrequency: row.debt_repayment_frequency || null,
+    debtKind: row.debt_kind || null,
+    debtInitialLimit: toNumber(row.debt_initial_limit),
+    debtAccountNumber: row.debt_account_number || null,
+  };
 }
 
 async function publishDebtProfileMutationInTrx(trx, { action, beforeState = null, afterState = null, changedFields = {} }) {
@@ -235,6 +269,22 @@ async function createPersonalAsset(payload) {
   const bankName = payload.bankName !== undefined ? (payload.bankName ? String(payload.bankName).trim() : null) : null;
 
   const created = await withTransaction(async (trx) => {
+    if (type === "DEBT_PAYABLE") {
+      const [row] = await trx(TABLES.PERSONAL_DEBTS)
+        .insert({
+          name: payload.name,
+          amount: normalizePersonalAssetAmount(type, payload.amount),
+          note: payload.note || "",
+          card_last_digits: cardLastDigits,
+          bank_name: bankName,
+          ...debtConfig,
+        })
+        .returning("*");
+      await syncFinancialObligationInTrx(trx, "PERSONAL_DEBT", row);
+      await publishDebtProfileMutationInTrx(trx, { action: "CREATE", afterState: withDebtType(row) });
+      return row;
+    }
+
     const [row] = await trx(TABLES.PERSONAL_ASSETS)
     .insert({
       name: payload.name,
@@ -248,8 +298,18 @@ async function createPersonalAsset(payload) {
     })
     .returning("*");
     await publishDebtProfileMutationInTrx(trx, { action: "CREATE", afterState: row });
+    if (PERSONAL_ASSET_DELTA_TYPES.has(type) && toNumber(row.amount) !== 0) {
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: toNumber(row.amount),
+        context: `Tạo tài sản cá nhân #${row.id}: ${row.name}`,
+      });
+    }
     return row;
   });
+
+  if (type === "DEBT_PAYABLE") {
+    return mapDebtRowToDto(created);
+  }
 
   return {
     id: Number(created.id),
@@ -279,6 +339,40 @@ async function createPersonalAsset(payload) {
 
 async function updatePersonalAsset(id, payload) {
   return await withTransaction(async (trx) => {
+    const existingDebt = await trx(TABLES.PERSONAL_DEBTS).where("id", id).forUpdate().first();
+    if (existingDebt) {
+      const debtConfig = normalizeDebtConfig({
+        type: "DEBT_PAYABLE",
+        debtKind: payload.debtKind !== undefined ? payload.debtKind : existingDebt.debt_kind,
+        debtInitialLimit: payload.debtInitialLimit !== undefined ? payload.debtInitialLimit : existingDebt.debt_initial_limit,
+        debtAccountNumber: payload.debtAccountNumber !== undefined ? payload.debtAccountNumber : existingDebt.debt_account_number,
+        debtInterestEnabled: payload.debtInterestEnabled !== undefined ? Boolean(payload.debtInterestEnabled) : Boolean(existingDebt.debt_interest_enabled),
+        debtInterestFrequency: payload.debtInterestFrequency !== undefined ? payload.debtInterestFrequency : existingDebt.debt_interest_frequency,
+        debtAnnualInterestRate: payload.debtAnnualInterestRate !== undefined ? payload.debtAnnualInterestRate : existingDebt.debt_annual_interest_rate,
+        debtDueDay: payload.debtDueDay !== undefined ? payload.debtDueDay : existingDebt.debt_due_day,
+        debtEndDate: payload.debtEndDate !== undefined ? payload.debtEndDate : existingDebt.debt_end_date,
+        debtRepaymentFrequency: payload.debtRepaymentFrequency !== undefined ? payload.debtRepaymentFrequency : existingDebt.debt_repayment_frequency,
+        preserveExternalInterest: existingDebt.debt_kind === "PERSONAL_EXTERNAL" && Boolean(existingDebt.debt_interest_enabled),
+      });
+      const updateData = { updated_at: trx.fn.now(), ...debtConfig };
+      if (payload.name !== undefined) updateData.name = payload.name;
+      if (payload.amount !== undefined) updateData.amount = normalizePersonalAssetAmount("DEBT_PAYABLE", payload.amount);
+      if (payload.note !== undefined) updateData.note = payload.note;
+      if (payload.cardLastDigits !== undefined) updateData.card_last_digits = payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null;
+      if (payload.bankName !== undefined) updateData.bank_name = payload.bankName ? String(payload.bankName).trim() : null;
+
+      const [updated] = await trx(TABLES.PERSONAL_DEBTS).where("id", id).update(updateData).returning("*");
+      if (!updated) return null;
+      await syncFinancialObligationInTrx(trx, "PERSONAL_DEBT", updated);
+      await publishDebtProfileMutationInTrx(trx, {
+        action: "UPDATE",
+        beforeState: withDebtType(existingDebt),
+        afterState: withDebtType(updated),
+        changedFields: updateData,
+      });
+      return mapDebtRowToDto(updated);
+    }
+
     const existing = await trx(TABLES.PERSONAL_ASSETS).where("id", id).forUpdate().first();
     if (!existing) return null;
 
@@ -333,6 +427,15 @@ async function updatePersonalAsset(id, payload) {
       afterState: updated,
       changedFields: updateData,
     });
+    const beforeAmt = PERSONAL_ASSET_DELTA_TYPES.has(existing.type) ? toNumber(existing.amount) : 0;
+    const afterAmt = PERSONAL_ASSET_DELTA_TYPES.has(updated.type) ? toNumber(updated.amount) : 0;
+    const assetDelta = afterAmt - beforeAmt;
+    if (assetDelta !== 0) {
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: assetDelta,
+        context: `Cập nhật tài sản cá nhân #${updated.id}: ${updated.name}`,
+      });
+    }
     return {
     id: Number(updated.id),
     name: updated.name,
@@ -362,10 +465,23 @@ async function updatePersonalAsset(id, payload) {
 
 async function deletePersonalAsset(id) {
   return await withTransaction(async (trx) => {
+    const existingDebt = await trx(TABLES.PERSONAL_DEBTS).where("id", id).forUpdate().first();
+    if (existingDebt) {
+      const deleted = await trx(TABLES.PERSONAL_DEBTS).where("id", id).del();
+      await deleteFinancialObligationInTrx(trx, "PERSONAL_DEBT", id);
+      await publishDebtProfileMutationInTrx(trx, { action: "DELETE", beforeState: withDebtType(existingDebt) });
+      return deleted;
+    }
     const existing = await trx(TABLES.PERSONAL_ASSETS).where("id", id).forUpdate().first();
     if (!existing) return 0;
     const deleted = await trx(TABLES.PERSONAL_ASSETS).where("id", id).del();
     await publishDebtProfileMutationInTrx(trx, { action: "DELETE", beforeState: existing });
+    if (PERSONAL_ASSET_DELTA_TYPES.has(existing.type) && toNumber(existing.amount) !== 0) {
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: -toNumber(existing.amount),
+        context: `Xóa tài sản cá nhân #${id}: ${existing.name}`,
+      });
+    }
     return deleted;
   });
 }
@@ -394,9 +510,13 @@ async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
       : null;
     if (!receiptAccount) throw new Error("Webhook receipt account must be resolved before allocation");
   }
-  const asset = await trx(TABLES.PERSONAL_ASSETS).where("id", id).forUpdate().first();
-  if (!asset) throw new Error("Không tìm thấy mục nợ");
-  if (asset.type !== "DEBT_PAYABLE") throw new Error("Invalid debt target");
+  const debtRow = await trx(TABLES.PERSONAL_DEBTS).where("id", id).forUpdate().first();
+  if (!debtRow) {
+    const legacyAsset = await trx(TABLES.PERSONAL_ASSETS).where("id", id).first();
+    if (legacyAsset && legacyAsset.type !== "DEBT_PAYABLE") throw new Error("Invalid debt target");
+    throw new Error("Không tìm thấy mục nợ");
+  }
+  const asset = withDebtType(debtRow);
 
   const creditAccount = await creditLedgerService.getAccountForPersonalAssetInTrx(trx, id, true);
   const paymentKey = String(idempotencyKey || referenceCode || "").trim();
@@ -477,13 +597,15 @@ async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
     if (creditResult.unallocatedAmount > 0) throw new Error("Debt payment exceeds outstanding credit ledger balance");
     newAmount = Math.max(0, creditResult.balances.total);
   } else {
-    await trx(TABLES.PERSONAL_ASSETS)
+    await trx(TABLES.PERSONAL_DEBTS)
       .where("id", id)
       .update({ amount: newAmount, updated_at: trx.fn.now() });
   }
 
+  const obligationId = await resolveObligationIdInTrx(trx, "PERSONAL_DEBT", id);
   const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS)
     .insert({
+      [logs.OBLIGATION_ID]: obligationId,
       target_type: "PERSONAL_DEBT",
       [logs.RECEIPT_ALLOCATION_ID]: receiptAllocation?.allocationId || null,
       [logs.REFERENCE_CODE]: dedupeReference,
@@ -511,8 +633,9 @@ async function borrowPersonalAssetInTrx(trx, id, payload) {
   const { financialAccountId, receiptId, amount, note, merchantName, referenceCode, directExpense } = payload;
   const numAmount = toNumber(amount);
   if (numAmount <= 0) throw new Error("So tien vay them phai lon hon 0");
-  const asset = await trx(TABLES.PERSONAL_ASSETS).where("id", id).forUpdate().first();
-  if (!asset) throw new Error("Khong tim thay muc no");
+  const debtRow = await trx(TABLES.PERSONAL_DEBTS).where("id", id).forUpdate().first();
+  if (!debtRow) throw new Error("Khong tim thay muc no");
+  const asset = withDebtType(debtRow);
   const durableReference = String(referenceCode || payload.idempotencyKey || "").trim() || null;
   if (durableReference) {
     const existingLog = await trx(TABLES.DEBT_PAYMENT_LOGS).where("reference_code", durableReference).first();
@@ -537,8 +660,10 @@ async function borrowPersonalAssetInTrx(trx, id, payload) {
     });
     newAmount = Math.max(0, creditResult.balances.total);
   }
-  await trx(TABLES.PERSONAL_ASSETS).where("id", id).update({ amount: newAmount, updated_at: trx.fn.now() });
+  await trx(TABLES.PERSONAL_DEBTS).where("id", id).update({ amount: newAmount, updated_at: trx.fn.now() });
+  const obligationId = await resolveObligationIdInTrx(trx, "PERSONAL_DEBT", id);
   const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS).insert({
+    [COLS.DEBT_PAYMENT_LOGS.OBLIGATION_ID]: obligationId,
     target_type: "PERSONAL_DEBT_BORROW",
     target_id: id,
     financial_account_id: (financialAccountId && !isDirect) ? Number(financialAccountId) : null,
@@ -574,9 +699,8 @@ async function autoMatchCardTransaction(payload) {
   }
 
   const cleanLastDigits = String(cardLastDigits).trim();
-  let query = db(TABLES.PERSONAL_ASSETS)
-    .where("card_last_digits", cleanLastDigits)
-    .whereIn("type", ["DEBT_PAYABLE"]);
+  let query = db(TABLES.PERSONAL_DEBTS)
+    .where("card_last_digits", cleanLastDigits);
 
   if (bankName && bankName.trim()) {
     query = query.whereILike("bank_name", `%${bankName.trim()}%`);
@@ -616,8 +740,8 @@ async function getDebtPaymentLogs(options = {}) {
   const { limit = 50, targetType } = options;
 
   let query = db(TABLES.DEBT_PAYMENT_LOGS)
-    .leftJoin(TABLES.PERSONAL_ASSETS, function() {
-      this.on(`${TABLES.DEBT_PAYMENT_LOGS}.target_id`, '=', `${TABLES.PERSONAL_ASSETS}.id`)
+    .leftJoin(TABLES.PERSONAL_DEBTS, function() {
+      this.on(`${TABLES.DEBT_PAYMENT_LOGS}.target_id`, '=', `${TABLES.PERSONAL_DEBTS}.id`)
         .andOnIn(`${TABLES.DEBT_PAYMENT_LOGS}.target_type`, ['PERSONAL_DEBT', 'PERSONAL_DEBT_BORROW']);
     })
     .leftJoin(TABLES.INSTALLMENTS, function() {
@@ -627,9 +751,9 @@ async function getDebtPaymentLogs(options = {}) {
     .leftJoin(TABLES.FINANCIAL_ACCOUNTS, `${TABLES.DEBT_PAYMENT_LOGS}.financial_account_id`, `${TABLES.FINANCIAL_ACCOUNTS}.id`)
     .select(
       `${TABLES.DEBT_PAYMENT_LOGS}.*`,
-      `${TABLES.PERSONAL_ASSETS}.name as asset_name`,
-      `${TABLES.PERSONAL_ASSETS}.card_last_digits as asset_card_last_digits`,
-      `${TABLES.PERSONAL_ASSETS}.bank_name as asset_bank_name`,
+      `${TABLES.PERSONAL_DEBTS}.name as asset_name`,
+      `${TABLES.PERSONAL_DEBTS}.card_last_digits as asset_card_last_digits`,
+      `${TABLES.PERSONAL_DEBTS}.bank_name as asset_bank_name`,
       `${TABLES.INSTALLMENTS}.name as installment_name`,
       `${TABLES.FINANCIAL_ACCOUNTS}.label as financial_account_label`,
       `${TABLES.FINANCIAL_ACCOUNTS}.bank_display_name as financial_bank_name`,
@@ -677,7 +801,7 @@ async function getDebtPaymentLogs(options = {}) {
     };
   });
   const vpbankLogs = options.vpbankLogs ?? (await getVpbankCreditHistory(
-    await db(TABLES.PERSONAL_ASSETS).where(COLS.PERSONAL_ASSETS.DEBT_KIND, "CREDIT_CARD"),
+    (await db(TABLES.PERSONAL_DEBTS).where(COLS.PERSONAL_DEBTS.DEBT_KIND, "CREDIT_CARD")).map(withDebtType),
     limit
   )).logs;
   const overdraftLogs = !targetType || targetType === "VPBANK_OVERDRAFT_INTEREST_COLLECTION"

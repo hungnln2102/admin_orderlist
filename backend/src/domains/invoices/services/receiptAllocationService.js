@@ -1,6 +1,7 @@
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { syncReceiptProfit, coverReceiptObligation } = require("@/domains/finance/services/receiptProfitService");
+const { resolveObligationIdInTrx } = require("@/domains/finance/services/profitObligationService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR, TRANSFER_TYPE } = require("@/constants/receiptStatus");
@@ -10,6 +11,8 @@ const { processOrderPayment } = require("@/domains/orders/services/orderPaymentS
 const { resolveOrdersWithCatalogPrices } = require("./batchPaymentService");
 const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
 const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
+const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+const { getVietnamMonthString } = require("@/utils/time");
 
 async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targetCode, note, obligation = null, createdBy = ALLOCATION_CREATOR.ADMIN) {
   if (!Number.isFinite(allocAmount) || allocAmount <= 0) {
@@ -52,6 +55,12 @@ async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targ
     .where({ id: receipt.id })
     .update(changedFields);
   await syncReceiptProfit(trx, receipt.id);
+  scheduleMonthlyFinanceDeltaInTrx(trx, {
+    unlistedAmountDelta: -allocAmount,
+    unlistedCountDelta: newUnallocated <= 0 ? -1 : 0,
+    forceNotify: true,
+    context: `allocation.${allocType}:#${receipt.id}`,
+  });
 
   if (obligation?.type === ALLOCATION_TYPE.PERSONAL_DEBT) {
     await publishEventInTrx(trx, {
@@ -233,6 +242,8 @@ async function allocateReceipt(receiptId, payload) {
       orderResult = await processOrderPayment(trx, order, allocAmount, {
         receiptId: id,
         action: "ADMIN_MANUAL_ALLOCATE",
+        unlistedAmountDelta: -allocAmount,
+        unlistedCountDelta: newUnallocated <= 0 ? -1 : 0,
       });
     }
 
@@ -257,7 +268,9 @@ async function allocateReceipt(receiptId, payload) {
           throw new Error(`Khoản chi phí cố định này đã được thanh toán cho tháng ${periodMonth}!`);
         }
 
+        const obligationId = await resolveObligationIdInTrx(trx, "FIXED_COST", fixedCostId);
         await trx(TABLES.DEBT_PAYMENT_LOGS).insert({
+          [COLS.DEBT_PAYMENT_LOGS.OBLIGATION_ID]: obligationId,
           [COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]: allocationId,
           target_type: "FIXED_COST",
           target_id: fixedCostId,
@@ -295,7 +308,9 @@ async function allocateReceipt(receiptId, payload) {
         throw new Error(`Kỳ ${periodMonth} của khoản trả góp "${installment.name}" đã được thanh toán trước đó, không thể thanh toán trùng lặp!`);
       }
 
+      const obligationId = await resolveObligationIdInTrx(trx, "INSTALLMENT", instId);
       await trx(TABLES.DEBT_PAYMENT_LOGS).insert({
+        [COLS.DEBT_PAYMENT_LOGS.OBLIGATION_ID]: obligationId,
         [COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]: allocationId,
         target_type: "INSTALLMENT",
         target_id: instId,
@@ -321,23 +336,11 @@ async function allocateReceipt(receiptId, payload) {
         status: "completed",
       });
 
-      trx.afterCommit(() => {
-        try {
-          const { financeNotifier } = require("@/domains/notifications/telegram");
-          const { getVietnamMonthString } = require("@/utils/time");
-          if (typeof financeNotifier.notifyFinanceMonthlyDelta === "function") {
-            financeNotifier.notifyFinanceMonthlyDelta({
-              monthKey: getVietnamMonthString(expenseDate),
-              revenueDelta: 0,
-              importDelta: allocAmount,
-              profitDelta: receipt.shop_out_expense_id ? 0 : -allocAmount,
-              bankBalanceDelta: 0,
-              context: `allocation.externalImport:#${id}${code ? ` (${code})` : ""}`,
-            }).catch((e) => console.error("[InvoiceService] Lỗi gửi thông báo external_import:", e.message));
-          }
-        } catch (e) {
-          console.error("[InvoiceService] Lỗi afterCommit external_import:", e.message);
-        }
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        monthKey: getVietnamMonthString(expenseDate),
+        importDelta: allocAmount,
+        profitDelta: receipt.shop_out_expense_id ? 0 : -allocAmount,
+        context: `allocation.externalImport:#${id}${code ? ` (${code})` : ""}`,
       });
     } else if (
       postExpense && (resolvedAllocType === ALLOCATION_TYPE.MONTHLY_EXPENSE ||
@@ -363,6 +366,14 @@ async function allocateReceipt(receiptId, payload) {
     }
 
     await syncReceiptProfit(trx, id);
+    if (!order) {
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        unlistedAmountDelta: -allocAmount,
+        unlistedCountDelta: newUnallocated <= 0 ? -1 : 0,
+        forceNotify: true,
+        context: `allocation.${resolvedAllocType}:#${id}${code ? ` (${code})` : ""}`,
+      });
+    }
 
     const updatedReceipt = {
       ...receipt,

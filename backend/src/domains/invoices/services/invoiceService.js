@@ -601,8 +601,23 @@ async function completeBatchPayment({ orderCodes = [], financialAccountId, gatew
   });
 }
 
+async function getUnlistedReceiptsSummary(connection = db) {
+  const row = await connection(TABLES.PAYMENT_RECEIPT)
+    .where(applyUnlistedTabFilter)
+    .select(
+      connection.raw(`COALESCE(SUM(COALESCE(${TABLES.PAYMENT_RECEIPT}.unallocated_amount, ${TABLES.PAYMENT_RECEIPT}.amount, 0)), 0)::numeric as total_amount`),
+      connection.raw(`COUNT(${TABLES.PAYMENT_RECEIPT}.id)::int as count`)
+    )
+    .first();
+  return {
+    totalAmount: Number(row?.total_amount || 0),
+    count: Number(row?.count || 0),
+  };
+}
+
 module.exports = {
   getInvoices,
+  getUnlistedReceiptsSummary,
   allocateReceipt,
   allocateReceiptInTrx,
   getMatchableOrders,

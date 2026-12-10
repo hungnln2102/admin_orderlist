@@ -3,7 +3,7 @@ import { GlassCard } from "@/shared/components/GlassCard";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { formatNumber, formatVND } from "@/shared/utils";
 import { useNotification } from "@/shared/context/NotificationContext";
-import { DebtPaymentLogItem, Installment, PersonalAsset } from "../types";
+import { DebtPaymentLogItem, FixedCostPaymentLog, Installment, PersonalAsset } from "../types";
 import {
   Calendar,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   CreditCard,
   Edit2,
   History,
+  Home,
   Plus,
   PlusCircle,
   RefreshCw,
@@ -33,6 +34,8 @@ interface Props {
   remainingToBreakEven: number;
   dailyBurden?: number;
   debtLogs?: DebtPaymentLogItem[];
+  fixedCostPayments?: FixedCostPaymentLog[];
+  hideSummaryCards?: boolean;
   onRefresh?: () => Promise<void>;
   onAddInstallment: (payload: any) => Promise<void>;
   onEditInstallment: (id: number, payload: any) => Promise<void>;
@@ -103,6 +106,8 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   remainingToBreakEven,
   dailyBurden = 0,
   debtLogs,
+  fixedCostPayments = [],
+  hideSummaryCards = false,
   onRefresh,
   onAddInstallment,
   onEditInstallment,
@@ -127,7 +132,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   const [logs, setLogs] = useState<DebtPaymentLogItem[]>(debtLogs || []);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logPage, setLogPage] = useState(1);
-  const [logFilter, setLogFilter] = useState<"ALL" | "BORROW" | "PAY" | "INSTALLMENT">("ALL");
+  const [logFilter, setLogFilter] = useState<"ALL" | "BORROW" | "PAY" | "INSTALLMENT" | "FIXED_COST">("ALL");
 
   useEffect(() => {
     if (debtLogs) {
@@ -301,12 +306,38 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   const isDebtPayment = (item: DebtPaymentLogItem) =>
     item.targetType === "PERSONAL_DEBT" || item.targetType === "VPBANK_OVERDRAFT_INTEREST_COLLECTION";
 
+  // Gộp nhật ký Nợ/Trả góp + Chi phí cố định thành 1 bảng nhật ký thống nhất
+  const mergedLogs: DebtPaymentLogItem[] = [
+    ...logs,
+    ...(fixedCostPayments || []).map((p): DebtPaymentLogItem => ({
+      id: `fixed-cost-${p.id}`,
+      targetType: "FIXED_COST",
+      targetId: p.targetId,
+      targetName: p.targetName || `Chi phí cố định #${p.targetId}`,
+      periodMonth: p.periodMonth,
+      amount: p.amount,
+      paymentDate: p.paymentDate,
+      note: p.note || "",
+      referenceCode: p.receiptCode ? String(p.receiptCode) : null,
+      merchantName: null,
+      cardLastDigits: null,
+      bankName: null,
+      financialAccountName: p.accountLabel || null,
+      createdAt: p.paymentDate || "",
+    })),
+  ].sort((a, b) => {
+    const tA = new Date(a.createdAt || a.paymentDate || 0).getTime();
+    const tB = new Date(b.createdAt || b.paymentDate || 0).getTime();
+    return tB - tA;
+  });
+
   // Lọc nhật ký log
-  const filteredLogs = logs.filter((item) => {
+  const filteredLogs = mergedLogs.filter((item) => {
     if (logFilter === "ALL") return true;
     if (logFilter === "BORROW") return item.targetType === "PERSONAL_DEBT_BORROW";
     if (logFilter === "PAY") return isDebtPayment(item);
     if (logFilter === "INSTALLMENT") return item.targetType === "INSTALLMENT";
+    if (logFilter === "FIXED_COST") return item.targetType === "FIXED_COST";
     return true;
   });
 
@@ -314,13 +345,15 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   const logTotalPages = Math.max(1, Math.ceil(filteredLogs.length / logPageSize));
   const currentLogPage = Math.min(logPage, logTotalPages);
   const logPageOffset = (currentLogPage - 1) * logPageSize;
-  const borrowCount = logs.filter((l) => l.targetType === "PERSONAL_DEBT_BORROW").length;
-  const payCount = logs.filter(isDebtPayment).length;
-  const installmentCount = logs.filter((l) => l.targetType === "INSTALLMENT").length;
+  const borrowCount = mergedLogs.filter((l) => l.targetType === "PERSONAL_DEBT_BORROW").length;
+  const payCount = mergedLogs.filter(isDebtPayment).length;
+  const installmentCount = mergedLogs.filter((l) => l.targetType === "INSTALLMENT").length;
+  const fixedCostCount = mergedLogs.filter((l) => l.targetType === "FIXED_COST").length;
 
   return (
     <div className="space-y-6">
       {/* 1. Contextual Stat Cards for Debts & Installments */}
+      {!hideSummaryCards && (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <GlassCard className="!p-4 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border-amber-500/20 rounded-2xl flex flex-col justify-between">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng Tiền Ngày Hôm Nay Cần Trả</span>
@@ -338,6 +371,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
           <span className="text-[11px] text-slate-500 mt-1 block">Tổng dư nợ trả góp + Nợ cá nhân phải trả</span>
         </GlassCard>
       </div>
+      )}
 
       {/* 2. Hàng Ngang Chứa Trả Góp (Trái) & Sổ Nợ Cá Nhân (Phải) - 2-Column Responsive Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -680,13 +714,13 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
             <History className="w-5 h-5 text-cyan-400" />
             <div>
               <h4 className="text-base font-bold text-white flex items-center gap-2">
-                3. Nhật Ký Biến Động Nợ & Trả Góp
+                3. Nhật Ký Biến Động Nghĩa Vụ &amp; Công Nợ
                 <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300 border border-slate-700">
                   {filteredLogs.length} giao dịch
                 </span>
               </h4>
               <p className="text-[11px] text-slate-400">
-                Theo dõi chi tiết toàn bộ lịch sử quẹt thẻ, vay thêm, trả bớt nợ và đóng tiền trả góp theo kỳ.
+                Theo dõi toàn bộ lịch sử thanh toán chi phí cố định, quẹt thẻ, vay thêm, trả bớt nợ và đóng tiền trả góp theo kỳ.
               </p>
             </div>
           </div>
@@ -703,7 +737,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Tất Cả ({logs.length})
+                Tất Cả ({mergedLogs.length})
               </button>
               <button
                 type="button"
@@ -737,6 +771,18 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                 }`}
               >
                 ⏱ Trả Góp ({installmentCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLogFilter("FIXED_COST"); setLogPage(1); }}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer flex items-center gap-1 ${
+                  logFilter === "FIXED_COST"
+                    ? "bg-orange-500/20 text-orange-300 border border-orange-500/30"
+                    : "text-slate-400 hover:text-orange-300"
+                }`}
+              >
+                <Home className="w-3 h-3" />
+                Cố Định ({fixedCostCount})
               </button>
             </div>
 
@@ -780,6 +826,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                   const isPay = isDebtPayment(item);
                   const isOverdraftInterest = item.targetType === "VPBANK_OVERDRAFT_INTEREST_COLLECTION";
                   const isInstallment = item.targetType === "INSTALLMENT";
+                  const isFixedCost = item.targetType === "FIXED_COST";
                   const isStatement = item.targetType === "VPBANK_CREDIT_STATEMENT";
 
                   const timeStr = formatTimeVN(item.createdAt);
@@ -810,6 +857,12 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 inline-flex items-center gap-1 shadow-sm">
                             <Clock3 className="w-3 h-3 text-cyan-400" />
                             ⏱ Trả Góp {item.periodMonth ? `(Kỳ ${item.periodMonth})` : ""}
+                          </span>
+                        )}
+                        {isFixedCost && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30 inline-flex items-center gap-1 shadow-sm">
+                            <Home className="w-3 h-3 text-orange-400" />
+                            Cố Định {item.periodMonth ? `(${item.periodMonth})` : ""}
                           </span>
                         )}
                         {isStatement && (

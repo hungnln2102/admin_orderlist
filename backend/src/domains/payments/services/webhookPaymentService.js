@@ -227,7 +227,7 @@ async function processPaymentWebhook(payload = {}) {
         action: "PAYMENT_PROCESSED",
         source: "PAYMENT_WEBHOOK",
         idempotencyKey: `webhook:${bankTransactionId || `receipt:${receiptId}`}`,
-        payload: { ...eventData, payment: paymentResult },
+        payload: { ...eventData, financeDelta: paymentResult.financeDelta || null, payment: paymentResult },
       });
 
       return paymentResult;

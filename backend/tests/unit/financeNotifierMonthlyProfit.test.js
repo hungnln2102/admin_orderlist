@@ -39,14 +39,30 @@ test("monthly finance notification starts with profit reduced by all monthly obl
             shopRevenue: 0,
             shopCogs: 0,
             shopRefunds: 0,
-            shopGrossProfit: 0,
+            shopGrossProfit: -225153,
             netProfit: -15000000,
-            totalOperationalExpenses: 0,
+            totalOperationalExpenses: 225153,
             activeFixedCostsTotal: 5000000,
             monthlyDebtBurden: 10000000,
             breakEvenTarget: 15000000,
+            paidMonthlyObligationsTotal: 4000000,
+          },
+          netWorth: {
+            breakdown: {
+              personalCashBankTotal: 20000000,
+              personalSavingsTotal: 25000000,
+              personalInvestmentsTotal: 5000000,
+            },
+          },
+          savingGoals: {
+            currentFund: 10000000,
           },
         }),
+      };
+    }
+    if (request === "@/domains/invoices/services/invoiceService") {
+      return {
+        getUnlistedReceiptsSummary: async () => ({ totalAmount: 190000, count: 1 }),
       };
     }
     return originalLoad(request, parent, isMain);
@@ -54,20 +70,32 @@ test("monthly finance notification starts with profit reduced by all monthly obl
 
   try {
     delete require.cache[notifierPath];
-    const { notifyFinanceMonthlyDelta, notifyWebhookTransfer } = require(notifierPath);
+    const { notifyFinanceMonthlyDelta, notifyWebhookTransfer, scheduleMonthlyFinanceDeltaInTrx } = require(notifierPath);
     await notifyFinanceMonthlyDelta({
       monthKey: "2026-12",
       bankBalanceDelta: 300003,
+      operationalExpensesDelta: 190000,
+      unlistedAmountDelta: 190000,
+      unlistedCountDelta: 1,
       context: "month opening",
     });
 
     assert.equal(messages.length, 1);
     const message = messages[0].text;
+    assert.doesNotMatch(message, /Tiền thuế/);
+    assert.match(message, /<b>📊 BIẾN ĐỘNG THÁNG 2026-12<\/b>/);
     assert.ok(message.includes("-15.000.000"));
-    assert.ok(message.includes("5.000.000"));
-    assert.ok(message.includes("10.000.000"));
-    assert.ok(message.includes("15.000.000"));
-    assert.ok(message.includes("6.951.555 --> 7.251.558 (+300.003)"));
+    assert.ok(message.includes("4.000.000 / 15.000.000"));
+    assert.ok(message.includes("Cố định 5.000.000 + Nợ 10.000.000"));
+    assert.ok(message.includes("📦 Nhập: <b>0</b> | 🔄 Hoàn: <b>0</b>"));
+    assert.ok(message.includes("🧾 Vận hành: 35.153 → <b>225.153</b> (<code>+190.000</code>)"));
+    assert.ok(message.includes("💵 Ngoài luồng: <b>0</b>"));
+    assert.ok(message.includes("6.951.555 → <b>7.251.558</b> (<code>+300.003</code>)"));
+    assert.ok(message.includes("💎 Tài sản cá nhân: <b>50.000.000</b>"));
+    assert.ok(message.includes("🐷 Quỹ cá nhân: <b>10.000.000</b>"));
+    assert.ok(message.includes("📋 Tổng tiền chưa liệt kê: 0 → <b>190.000</b> (<code>+190.000</code>)"));
+    assert.ok(message.includes("🧾 Số biên lai chờ gán: 0 → <b>1</b> (<code>+1</code>)"));
+    assert.ok(message.includes("📌 Nguồn: month opening"));
     assert.deepEqual(filters, [
       ["account_type", "bank"],
       ["account_scope", "SHOP"],
@@ -85,31 +113,39 @@ test("monthly finance notification starts with profit reduced by all monthly obl
       transactionDate: "2026-12-07 10:28:51",
       payment: { receiptId: 42, matched: false },
     };
-    notifyWebhookTransfer(transfer, "WEBHOOK_MONEY_IN");
+    await notifyWebhookTransfer(transfer, "WEBHOOK_MONEY_IN");
     assert.equal(messages[1].message_thread_id, "7009");
-    assert.match(messages[1].text, /TIỀN VÀO CHƯA PHÂN BỔ/);
-    assert.match(messages[1].text, /850\.000 đồng/);
-    assert.match(messages[1].text, /0378304963/);
-    assert.match(messages[1].text, /A &lt; B &amp; C/);
-    assert.match(messages[1].text, /07\/12\/2026 · 10:28:51/);
+    assert.match(messages[1].text, /BIẾN ĐỘNG THÁNG/);
+    assert.match(messages[1].text, /Webhook tiền vào #42 \(MBBank · 0378304963\)/);
+    assert.match(messages[1].text, /\+850\.000/);
 
     topic = "7010";
-    notifyWebhookTransfer(transfer, "WEBHOOK_MONEY_IN");
+    await notifyWebhookTransfer(transfer, "WEBHOOK_MONEY_IN");
     assert.equal(messages[2].message_thread_id, "7010");
     assert.equal(deliveries[1].idempotencyKey, deliveries[2].idempotencyKey);
 
-    const paid = { ...transfer, payment: { receiptId: 43, matched: true, id_order: "ORDER-1" } };
-    notifyWebhookTransfer(paid, "WEBHOOK_MONEY_IN");
-    assert.match(messages[3].text, /Đơn hàng <code>ORDER-1<\/code>/);
-    assert.doesNotMatch(messages[3].text, /Chưa tìm thấy/);
+    const paid = {
+      ...transfer,
+      payment: { receiptId: 43, matched: true, id_order: "ORDER-1" },
+      financeDelta: { monthKey: "2026-12", revenueDelta: 850000, bankBalanceDelta: 850000 },
+    };
+    await notifyWebhookTransfer(paid, "WEBHOOK_MONEY_IN");
+    assert.match(messages[3].text, /Đơn ORDER-1/);
 
     const outgoing = { ...transfer, transferType: "out", transactionDate: "2026-12-07T03:28:51Z" };
-    notifyWebhookTransfer(outgoing, "WEBHOOK_MONEY_OUT");
-    assert.match(messages[4].text, /BIẾN ĐỘNG TIỀN RA/);
-    assert.match(messages[4].text, /Biên lai chờ gán/);
-    assert.match(messages[4].text, /07\/12\/2026 · 10:28:51/);
-    notifyWebhookTransfer({ ...outgoing, payment: paid.payment }, "WEBHOOK_MONEY_OUT");
-    assert.doesNotMatch(messages[5].text, /Biên lai chờ gán|Đơn hàng/);
+    await notifyWebhookTransfer(outgoing, "WEBHOOK_MONEY_OUT");
+    assert.match(messages[4].text, /Webhook tiền ra #42/);
+
+    // Verify scheduleMonthlyFinanceDeltaInTrx accumulates deltas and fires once on afterCommit
+    const callbacks = [];
+    const mockTrx = { afterCommit: (fn) => callbacks.push(fn) };
+    scheduleMonthlyFinanceDeltaInTrx(mockTrx, { monthKey: "2026-12", personalFundDelta: 500000, context: "Nạp quỹ #1" });
+    scheduleMonthlyFinanceDeltaInTrx(mockTrx, { monthKey: "2026-12", personalAssetsDelta: -500000, context: "Trừ bank cá nhân #2" });
+    assert.equal(callbacks.length, 1);
+    await callbacks[0]();
+    assert.equal(messages.length, 6);
+    assert.ok(messages[5].text.includes("<code>+500.000</code>"));
+    assert.ok(messages[5].text.includes("<code>-500.000</code>"));
   } finally {
     Module._load = originalLoad;
     delete require.cache[notifierPath];
@@ -130,7 +166,8 @@ test("notifyWebhookTransfer resolves unredacted account number from receipt when
   const makeReceiptQuery = () => ({
     leftJoin: () => makeReceiptQuery(),
     where: () => makeReceiptQuery(),
-    first: async () => dbReceiptRow,
+    sum: () => makeReceiptQuery(),
+    first: async () => ({ ...dbReceiptRow, total_balance: 0 }),
   });
 
   Module._load = (request, parent, isMain) => {
@@ -169,6 +206,31 @@ test("notifyWebhookTransfer resolves unredacted account number from receipt when
     if (request === "@/domains/notifications/telegram/core/constants") {
       return { get TELEGRAM_FINANCE_TOPIC_ID() { return "33"; }, TELEGRAM_CHAT_ID: "chat" };
     }
+    if (request === "@/domains/finance/services/financeHubService") {
+      return {
+        getFinanceSummary: async () => ({
+          breakEven: {
+            shopRevenue: 0,
+            shopCogs: 0,
+            shopRefunds: 0,
+            shopGrossProfit: 0,
+            netProfit: 0,
+            totalOperationalExpenses: 0,
+            activeFixedCostsTotal: 0,
+            monthlyDebtBurden: 0,
+            breakEvenTarget: 0,
+            paidMonthlyObligationsTotal: 0,
+          },
+          netWorth: { breakdown: {} },
+          savingGoals: { currentFund: 0 },
+        }),
+      };
+    }
+    if (request === "@/domains/invoices/services/invoiceService") {
+      return {
+        getUnlistedReceiptsSummary: async () => ({ totalAmount: 0, count: 0 }),
+      };
+    }
     return originalLoad(request, parent, isMain);
   };
 
@@ -190,7 +252,7 @@ test("notifyWebhookTransfer resolves unredacted account number from receipt when
 
     assert.equal(messages.length, 1);
     assert.equal(messages[0].payload.message_thread_id, "33");
-    assert.match(messages[0].payload.text, /MBBank · <code>0378304963<\/code>/);
+    assert.match(messages[0].payload.text, /MBBank · 0378304963/);
     assert.doesNotMatch(messages[0].payload.text, /\[REDACTED\]/);
 
     dbReceiptRow = {
@@ -213,7 +275,7 @@ test("notifyWebhookTransfer resolves unredacted account number from receipt when
     }, "WEBHOOK_MONEY_OUT");
 
     assert.equal(messages.length, 2);
-    assert.match(messages[1].payload.text, /VPBank · <code>03\*\*\*\*63<\/code>/);
+    assert.match(messages[1].payload.text, /VPBank · 03\*\*\*\*63/);
     assert.doesNotMatch(messages[1].payload.text, /\[REDACTED\]/);
   } finally {
     Module._load = originalLoad;

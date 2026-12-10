@@ -29,9 +29,10 @@ import { SavingFundModal } from "./SavingFundModal";
 interface Props {
   data?: SavingGoalsOverviewData;
   onRefresh: () => void;
+  compactHeader?: boolean;
 }
 
-export const SavingGoalsSection: React.FC<Props> = ({ data, onRefresh }) => {
+export const SavingGoalsSection: React.FC<Props> = ({ data, onRefresh, compactHeader = false }) => {
   const notify = useNotification();
 
   const [goalModalOpen, setGoalModalOpen] = useState(false);
@@ -174,94 +175,9 @@ export const SavingGoalsSection: React.FC<Props> = ({ data, onRefresh }) => {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* 1. HERO FUND BANNER - QUỸ TÍCH LŨY MỤC TIÊU CHUNG */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900/95 to-slate-950 p-6 sm:p-7 rounded-3xl border border-cyan-500/30 shadow-2xl backdrop-blur-2xl">
-        {/* Glow ambient background */}
-        <div className="absolute top-0 right-1/4 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 w-60 h-60 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-cyan-400 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-cyan-400" />
-                QUỸ TÍCH LŨY MỤC TIÊU CHUNG
-              </span>
-              <span className="text-xs text-slate-400">
-                ({activeGoals.length} mục tiêu đang phấn đấu)
-              </span>
-            </div>
-
-            <div className="flex items-baseline gap-3 pt-1">
-              <span className="text-3xl sm:text-5xl font-black font-mono tracking-tight text-white drop-shadow-[0_0_20px_rgba(6,182,212,0.3)]">
-                {formatVND(currentFund)}
-              </span>
-            </div>
-
-            <p className="text-xs sm:text-sm text-slate-400 max-w-xl">
-              Hũ tiền tích lũy duy nhất của Master. Tiền trong quỹ dâng lên chạm mốc mục tiêu nào trước, Master có thể thực hiện ngay mục tiêu đó!
-            </p>
-          </div>
-
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-3 self-start lg:self-center">
-            <button
-              onClick={handleOpenDeposit}
-              className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white flex items-center gap-2 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer active:scale-95"
-            >
-              <ArrowDownRight className="w-4 h-4" />
-              <span>+ Nạp Tiền Vào Quỹ</span>
-            </button>
-
-            <button
-              onClick={handleOpenWithdraw}
-              disabled={currentFund <= 0}
-              className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <ArrowUpRight className="w-4 h-4 text-amber-400" />
-              <span>- Rút Tiền</span>
-            </button>
-
-            <button
-              onClick={handleOpenAddGoal}
-              className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 flex items-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ Đặt Mục Tiêu Mới</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 3 Metric Pills */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 mt-6 border-t border-slate-800/80">
-          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-            <span className="text-xs text-slate-400">Đã đủ tiền thực hiện:</span>
-            <span className="font-mono font-bold text-emerald-400 text-sm">
-              {data?.reachedGoalsCount || 0} / {activeGoals.length} mục tiêu
-            </span>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-            <span className="text-xs text-slate-400">Đã hoàn thành trước đây:</span>
-            <span className="font-mono font-bold text-teal-300 text-sm">
-              {completedGoals.length} thành tựu
-            </span>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
-            <span className="text-xs text-slate-400">Trạng thái dòng tiền:</span>
-            <span className="font-mono font-bold text-cyan-300 text-sm flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-              Sẵn sàng phân bổ
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. THANG CỘT MỐC MỤC TIÊU (MILESTONE TARGET LADDER) */}
+  const goalLadder = (
       <div className="space-y-4">
+        {!compactHeader && (
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
@@ -307,6 +223,7 @@ export const SavingGoalsSection: React.FC<Props> = ({ data, onRefresh }) => {
             )}
           </div>
         </div>
+        )}
 
         {/* Empty state */}
         {activeGoals.length === 0 ? (
@@ -471,6 +388,144 @@ export const SavingGoalsSection: React.FC<Props> = ({ data, onRefresh }) => {
           </div>
         )}
       </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      {compactHeader ? (
+        <GlassCard className="!p-5 bg-slate-900/90 border-slate-800 rounded-2xl space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                <Target className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-white">
+                    2. Quỹ &amp; Mục Tiêu Tương Lai ({activeGoals.length})
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                    Quỹ: {formatVND(currentFund)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Sắp xếp theo thứ tự số tiền từ nhỏ đến lớn · Đủ tiền: {data?.reachedGoalsCount || 0}/{activeGoals.length} mục tiêu
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleOpenDeposit}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              >
+                <ArrowDownRight className="w-3.5 h-3.5" />
+                <span>+ Nạp Quỹ</span>
+              </button>
+              <button
+                onClick={handleOpenWithdraw}
+                disabled={currentFund <= 0}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5 text-amber-400" />
+                <span>- Rút Tiền</span>
+              </button>
+              <button
+                onClick={handleOpenAddGoal}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Đặt Mục Tiêu</span>
+              </button>
+              {recentTransactions.length > 0 && (
+                <button
+                  onClick={() => setShowHistory(!showHistory)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
+                    showHistory
+                      ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
+                      : "bg-slate-800 text-slate-400 border-slate-700/60 hover:text-white"
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>Nhật Ký ({recentTransactions.length})</span>
+                </button>
+              )}
+              {completedGoals.length > 0 && (
+                <button
+                  onClick={() => setShowCompleted(!showCompleted)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
+                    showCompleted
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                      : "bg-slate-800 text-slate-400 border-slate-700/60 hover:text-white"
+                  }`}
+                >
+                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Hoàn Thành ({completedGoals.length})</span>
+                </button>
+              )}
+            </div>
+          </div>
+          {goalLadder}
+        </GlassCard>
+      ) : (
+        <>
+          <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900/95 to-slate-950 p-6 sm:p-7 rounded-3xl border border-cyan-500/30 shadow-2xl backdrop-blur-2xl">
+            <div className="absolute top-0 right-1/4 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute bottom-0 left-1/3 w-60 h-60 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+            <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-cyan-400 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-cyan-400" />
+                    QUỸ TÍCH LŨY MỤC TIÊU CHUNG
+                  </span>
+                  <span className="text-xs text-slate-400">({activeGoals.length} mục tiêu đang phấn đấu)</span>
+                </div>
+                <div className="flex items-baseline gap-3 pt-1">
+                  <span className="text-3xl sm:text-5xl font-black font-mono tracking-tight text-white drop-shadow-[0_0_20px_rgba(6,182,212,0.3)]">
+                    {formatVND(currentFund)}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-400 max-w-xl">
+                  Hũ tiền tích lũy duy nhất của Master. Tiền trong quỹ dâng lên chạm mốc mục tiêu nào trước, Master có thể thực hiện ngay mục tiêu đó!
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 self-start lg:self-center">
+                <button onClick={handleOpenDeposit} className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white flex items-center gap-2 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer active:scale-95">
+                  <ArrowDownRight className="w-4 h-4" />
+                  <span>+ Nạp Tiền Vào Quỹ</span>
+                </button>
+                <button onClick={handleOpenWithdraw} disabled={currentFund <= 0} className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  <ArrowUpRight className="w-4 h-4 text-amber-400" />
+                  <span>- Rút Tiền</span>
+                </button>
+                <button onClick={handleOpenAddGoal} className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 flex items-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm">
+                  <Plus className="w-4 h-4" />
+                  <span>+ Đặt Mục Tiêu Mới</span>
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 mt-6 border-t border-slate-800/80">
+              <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
+                <span className="text-xs text-slate-400">Đã đủ tiền thực hiện:</span>
+                <span className="font-mono font-bold text-emerald-400 text-sm">{data?.reachedGoalsCount || 0} / {activeGoals.length} mục tiêu</span>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
+                <span className="text-xs text-slate-400">Đã hoàn thành trước đây:</span>
+                <span className="font-mono font-bold text-teal-300 text-sm">{completedGoals.length} thành tựu</span>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
+                <span className="text-xs text-slate-400">Trạng thái dòng tiền:</span>
+                <span className="font-mono font-bold text-cyan-300 text-sm flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                  Sẵn sàng phân bổ
+                </span>
+              </div>
+            </div>
+          </div>
+          {goalLadder}
+        </>
+      )}
 
       {/* 3. NHẬT KÝ BIẾN ĐỘNG QUỸ (RECENT FUND TRANSACTIONS) */}
       {showHistory && recentTransactions.length > 0 && (

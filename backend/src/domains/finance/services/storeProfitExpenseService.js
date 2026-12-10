@@ -213,6 +213,7 @@ async function createExpense(payload) {
         expense_meta: expense_meta ? JSON.stringify(expense_meta) : null,
         payment_receipt_id: payment_receipt_id ? Number(payment_receipt_id) : null,
         shop_bank_account_id: accountIdNum,
+        financial_account_ledger_id: debitInfo?.ledgerId ? Number(debitInfo.ledgerId) : null,
         status: "completed",
       })
       .returning("*");
@@ -316,12 +317,15 @@ async function updateExpense(id, payload) {
         });
       }
       if (newAccountId && toNumber(newAmount) > 0) {
-        await debitFinancialAccount(trx, {
+        const debitRes = await debitFinancialAccount(trx, {
           accountId: newAccountId,
           amount: toNumber(newAmount),
           sourceKind: "store_profit_expenses",
           note: `[Chuyển đổi tài khoản chi] Khoản chi #${targetId}: ${updateData.reason || existing.reason || ""}`,
         });
+        updateData.financial_account_ledger_id = debitRes?.ledgerId ? Number(debitRes.ledgerId) : null;
+      } else if (!newAccountId) {
+        updateData.financial_account_ledger_id = null;
       }
     } else if (newAccountId && oldAmount !== toNumber(newAmount)) {
       // Cùng tài khoản nhưng đổi số tiền

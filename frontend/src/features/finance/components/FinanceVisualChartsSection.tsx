@@ -30,19 +30,21 @@ export const FinanceVisualChartsSection: React.FC<Props> = ({ data }) => {
   const usdtDash = (c * usdtPercent) / 100;
   const bankDash = (c * bankPercent) / 100;
 
-  // 2. Dữ liệu Thu - Chi cho Multi-Bar Chart
+  // 2. Dữ liệu Thu - Chi cho Multi-Bar Chart (đồng bộ 100% với P&L trong financeHubService)
   const revenue = data.breakEven.shopRevenue || 0;
   const ordersCount = data.breakEven.shopOrdersCount || 0;
-  const cogsAndImports = (data.breakEven.shopCogs || 0) + (data.breakEven.totalExternalImport || 0);
+  const cogsAndRefunds = (data.breakEven.shopCogs || 0) + (data.breakEven.shopRefunds || 0);
+  const operationalCosts = data.breakEven.totalOperationalExpenses || 0;
   const fixedCosts = data.breakEven.activeFixedCostsTotal || 0;
   const debtBurden = data.breakEven.monthlyDebtBurden || 0;
-  const totalExpense = cogsAndImports + fixedCosts + debtBurden;
+  const totalExpense = cogsAndRefunds + operationalCosts + fixedCosts + debtBurden;
 
   const maxCompare = Math.max(revenue, totalExpense, 1);
   const revenueBarWidth = revenue > 0 ? Math.min(100, Math.max(5, (revenue / maxCompare) * 100)) : 0;
   const expenseBarWidth = totalExpense > 0 ? Math.min(100, Math.max(5, (totalExpense / maxCompare) * 100)) : 0;
 
-  const cogsRatio = totalExpense > 0 ? (cogsAndImports / totalExpense) * 100 : 0;
+  const cogsRatio = totalExpense > 0 ? (cogsAndRefunds / totalExpense) * 100 : 0;
+  const operationalRatio = totalExpense > 0 ? (operationalCosts / totalExpense) * 100 : 0;
   const fixedRatio = totalExpense > 0 ? (fixedCosts / totalExpense) * 100 : 0;
   const debtRatio = totalExpense > 0 ? (debtBurden / totalExpense) * 100 : 0;
 
@@ -181,7 +183,7 @@ export const FinanceVisualChartsSection: React.FC<Props> = ({ data }) => {
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-slate-300 font-semibold flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-xs bg-rose-400" /> Tổng Chi Phí (Vốn + Định phí + Nợ)
+                  <span className="w-2 h-2 rounded-xs bg-rose-400" /> Tổng Chi Phí (Vốn + Vận hành + Định phí + Nợ)
                 </span>
                 <span className="font-mono font-bold text-rose-300">
                   -{formatVND(totalExpense)} {revenue > 0 && totalExpense <= revenue * 5 ? `(${Math.round((totalExpense / revenue) * 100)}% DT)` : ""}
@@ -191,7 +193,12 @@ export const FinanceVisualChartsSection: React.FC<Props> = ({ data }) => {
                 <div
                   className="h-full bg-rose-500 transition-all duration-700"
                   style={{ width: `${(expenseBarWidth * cogsRatio) / 100}%` }}
-                  title={`Vốn: ${formatVND(cogsAndImports)}`}
+                  title={`Vốn & Hoàn: ${formatVND(cogsAndRefunds)}`}
+                />
+                <div
+                  className="h-full bg-orange-500 transition-all duration-700"
+                  style={{ width: `${(expenseBarWidth * operationalRatio) / 100}%` }}
+                  title={`Vận hành: ${formatVND(operationalCosts)}`}
                 />
                 <div
                   className="h-full bg-amber-500 transition-all duration-700"
@@ -204,9 +211,12 @@ export const FinanceVisualChartsSection: React.FC<Props> = ({ data }) => {
                   title={`Nợ: ${formatVND(debtBurden)}`}
                 />
               </div>
-              <div className="flex items-center gap-3 text-[10px] text-slate-400 mt-1 font-mono">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400 mt-1 font-mono">
                 <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-xs bg-rose-500" /> Vốn: {formatM(cogsAndImports)}
+                  <span className="w-2 h-2 rounded-xs bg-rose-500" /> Vốn/Hoàn: {formatM(cogsAndRefunds)}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-orange-500" /> Vận hành: {formatM(operationalCosts)}
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-xs bg-amber-500" /> Định phí: {formatM(fixedCosts)}

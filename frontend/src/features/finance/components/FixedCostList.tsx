@@ -30,6 +30,8 @@ interface Props {
   onEdit: (id: number, payload: any) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
   onRefresh?: () => void;
+  hidePaymentHistory?: boolean;
+  hideSummaryCards?: boolean;
 }
 
 export const FixedCostList: React.FC<Props> = ({
@@ -40,6 +42,8 @@ export const FixedCostList: React.FC<Props> = ({
   onEdit,
   onDelete,
   onRefresh,
+  hidePaymentHistory = false,
+  hideSummaryCards = false,
 }) => {
   const notify = useNotification();
   const [modalOpen, setModalOpen] = useState(false);
@@ -121,6 +125,7 @@ export const FixedCostList: React.FC<Props> = ({
   return (
     <div className="space-y-4">
       {/* 1. Contextual Stat Cards for Fixed Costs */}
+      {!hideSummaryCards && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <GlassCard className="!p-4 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border-amber-500/20 rounded-2xl flex flex-col justify-between">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng Chi Phí Cố Định / Tháng</span>
@@ -144,9 +149,11 @@ export const FixedCostList: React.FC<Props> = ({
           </button>
         </GlassCard>
       </div>
+      )}
 
       {/* 2. Category Filters */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto">
         <button
           onClick={() => setSelectedCategory("ALL")}
           className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
@@ -187,6 +194,16 @@ export const FixedCostList: React.FC<Props> = ({
         >
           Phần mềm ({items.filter((i) => i.category === "SOFTWARE").length})
         </button>
+      </div>
+      {hideSummaryCards && (
+        <button
+          onClick={handleOpenAdd}
+          className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Thêm Chi Phí
+        </button>
+      )}
       </div>
 
       {/* 3. Items List / Table */}
@@ -265,7 +282,7 @@ export const FixedCostList: React.FC<Props> = ({
         </div>
       )}
 
-      <FixedCostPaymentHistory payments={payments} />
+      {!hidePaymentHistory && <FixedCostPaymentHistory payments={payments} />}
 
       {/* Modal Add/Edit */}
       <FixedCostModal

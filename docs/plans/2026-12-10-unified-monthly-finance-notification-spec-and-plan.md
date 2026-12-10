@@ -1,7 +1,7 @@
 # Đặc Tả & Kế Hoạch Triển Khai: Hợp Nhất Thông Báo Biến Động Tháng (Telegram)
 
 - **Ngày lập**: `2026-12-10`
-- **Trạng thái**: Chờ phê duyệt & triển khai
+- **Trạng thái**: Đã hoàn thành & nghiệm thu (228/228 unit tests + integration tests PASS)
 - **Phạm vi**: Backend (`notifications/telegram`, `finance`, `invoices`, `payments`, `wallets`, `scheduler`) & Unit/Integration Tests
 
 ---
@@ -161,9 +161,9 @@ python scripts/scan_text_errors.py <danh_sách_file_vừa_sửa>
 
 ## 6. Checklist Thực Thi (Ngày Mai)
 
-- [ ] Bước 1: Cập nhật `financeHubService.js` (`paidMonthlyObligationsTotal`) và `invoiceService.js` (`getUnlistedReceiptsSummary`).
-- [ ] Bước 2: Cập nhật `financeNotifier.js` (template Option 1, gộp `notifyWebhookTransfer`, thêm `scheduleMonthlyFinanceDeltaInTrx`).
-- [ ] Bước 3: Gắn `financeDelta` vào luồng Webhook (`webhookPaymentService`, `webhookInboundOrderService`, `webhookOutboundReceiptService`, `vpbankNotificationReceiptService`).
-- [ ] Bước 4: Gắn trigger cho Gán biên lai (`receiptAllocationService`, `dailySummaryService`).
-- [ ] Bước 5: Gắn trigger cho Quỹ cá nhân & Tài sản/Bank cá nhân (`savingGoalService`, `personalAssetService`, `creditSavingsProfitTask`, `walletService`, `personalDebitTransactionService`).
-- [ ] Bước 6: Cập nhật unit tests, chạy bộ test liên quan + `scan_text_errors.py`, ghi nhận vào `report/YYYY-MM-DD-daily-review.md`.
+- [x] Bước 1: Cập nhật `financeHubService.js` (`paidMonthlyObligationsTotal`) và `invoiceService.js` (`getUnlistedReceiptsSummary`).
+- [x] Bước 2: Cập nhật `financeNotifier.js` (template Option 1, gộp `notifyWebhookTransfer`, thêm `scheduleMonthlyFinanceDeltaInTrx`).
+- [x] Bước 3: Gắn `financeDelta` vào luồng Webhook (`webhookPaymentService`, `webhookInboundOrderService`, `webhookOutboundReceiptService`, `vpbankNotificationReceiptService`, `vpbankAppNotificationService`).
+- [x] Bước 4: Gắn trigger cho Gán biên lai (`receiptAllocationService`, `orderPaymentService`, `dailySummaryService`).
+- [x] Bước 5: Gắn trigger cho Quỹ cá nhân & Tài sản/Bank cá nhân (`savingGoalService`, `personalAssetService`, `creditSavingsProfitTask`, `walletService`, `personalDebitTransactionService`).
+- [x] Bước 6: Cập nhật unit/integration tests, chạy bộ test liên quan + `scan_text_errors.py`, ghi nhận vào `report/2026-12-10-daily-review.md`.

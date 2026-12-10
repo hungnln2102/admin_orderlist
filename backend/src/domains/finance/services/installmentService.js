@@ -1,23 +1,27 @@
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { debitFinancialAccount } = require("@/domains/wallets/services/walletService");
 const { allocateReceiptInTrx } = require("@/domains/invoices/services/invoiceService");
-const { snapshotObligation, receiptMonth } = require("./profitObligationService");
+const { snapshotObligation, receiptMonth, syncFinancialObligationInTrx, deleteFinancialObligationInTrx, resolveObligationIdInTrx } = require("./profitObligationService");
 
 const toNumber = require("./financeNumber");
 
 async function createInstallment(payload) {
-  const [created] = await db(TABLES.INSTALLMENTS)
-    .insert({
-      name: payload.name,
-      monthly_amount: toNumber(payload.monthlyAmount),
-      total_periods: Number(payload.totalPeriods || 1),
-      start_period: payload.startPeriod, // 'YYYY-MM'
-      due_day: Number(payload.dueDay || 15),
-      status: payload.status || "ACTIVE",
-      is_active: payload.isActive !== false,
-      note: payload.note || "",
-    })
-    .returning("*");
+  const created = await withTransaction(async (trx) => {
+    const [row] = await trx(TABLES.INSTALLMENTS)
+      .insert({
+        name: payload.name,
+        monthly_amount: toNumber(payload.monthlyAmount),
+        total_periods: Number(payload.totalPeriods || 1),
+        start_period: payload.startPeriod, // 'YYYY-MM'
+        due_day: Number(payload.dueDay || 15),
+        status: payload.status || "ACTIVE",
+        is_active: payload.isActive !== false,
+        note: payload.note || "",
+      })
+      .returning("*");
+    await syncFinancialObligationInTrx(trx, "INSTALLMENT", row);
+    return row;
+  });
 
   return {
     id: Number(created.id),
@@ -33,21 +37,25 @@ async function createInstallment(payload) {
 }
 
 async function updateInstallment(id, payload) {
-  const updateData = { updated_at: db.fn.now() };
-  if (payload.name !== undefined) updateData.name = payload.name;
-  if (payload.monthlyAmount !== undefined) updateData.monthly_amount = toNumber(payload.monthlyAmount);
-  if (payload.totalPeriods !== undefined) updateData.total_periods = Number(payload.totalPeriods);
-  if (payload.startPeriod !== undefined) updateData.start_period = payload.startPeriod;
-  if (payload.dueDay !== undefined) updateData.due_day = Number(payload.dueDay);
-  if (payload.status !== undefined) updateData.status = payload.status;
-  if (payload.isActive !== undefined) updateData.is_active = Boolean(payload.isActive);
-  if (payload.note !== undefined) updateData.note = payload.note;
+  const updated = await withTransaction(async (trx) => {
+    const updateData = { updated_at: trx.fn.now() };
+    if (payload.name !== undefined) updateData.name = payload.name;
+    if (payload.monthlyAmount !== undefined) updateData.monthly_amount = toNumber(payload.monthlyAmount);
+    if (payload.totalPeriods !== undefined) updateData.total_periods = Number(payload.totalPeriods);
+    if (payload.startPeriod !== undefined) updateData.start_period = payload.startPeriod;
+    if (payload.dueDay !== undefined) updateData.due_day = Number(payload.dueDay);
+    if (payload.status !== undefined) updateData.status = payload.status;
+    if (payload.isActive !== undefined) updateData.is_active = Boolean(payload.isActive);
+    if (payload.note !== undefined) updateData.note = payload.note;
 
-
-  const [updated] = await db(TABLES.INSTALLMENTS)
-    .where("id", id)
-    .update(updateData)
-    .returning("*");
+    const [row] = await trx(TABLES.INSTALLMENTS)
+      .where("id", id)
+      .update(updateData)
+      .returning("*");
+    if (!row) return null;
+    await syncFinancialObligationInTrx(trx, "INSTALLMENT", row);
+    return row;
+  });
 
   if (!updated) return null;
   return {
@@ -64,7 +72,11 @@ async function updateInstallment(id, payload) {
 }
 
 async function deleteInstallment(id) {
-  return await db(TABLES.INSTALLMENTS).where("id", id).del();
+  return withTransaction(async (trx) => {
+    const deleted = await trx(TABLES.INSTALLMENTS).where("id", id).del();
+    await deleteFinancialObligationInTrx(trx, "INSTALLMENT", id);
+    return deleted;
+  });
 }
 
 async function payInstallment(id, payload) {
@@ -101,8 +113,10 @@ async function payInstallment(id, payload) {
       });
     }
 
+    const obligationId = await resolveObligationIdInTrx(trx, "INSTALLMENT", id);
     const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS)
       .insert({
+        [COLS.DEBT_PAYMENT_LOGS.OBLIGATION_ID]: obligationId,
         target_type: "INSTALLMENT",
         [COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]: receiptAllocation?.allocationId || null,
         target_id: id,

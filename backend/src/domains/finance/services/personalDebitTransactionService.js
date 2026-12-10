@@ -257,6 +257,11 @@ async function recordPersonalDebitTransactionInTrx(trx, payload, { vpbankEmailFa
   };
   if (!skipAccountBalanceUpdate) {
     accountUpdates[A.BALANCE] = balanceAfter;
+    const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+    scheduleMonthlyFinanceDeltaInTrx(trx, {
+      personalAssetsDelta: signedAmount,
+      context: `Giao dịch bank cá nhân #${financialAccountId}: ${merchant}`,
+    });
   }
   await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, financialAccountId).update(accountUpdates);
 

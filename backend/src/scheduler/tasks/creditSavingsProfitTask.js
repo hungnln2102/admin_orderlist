@@ -109,6 +109,11 @@ async function creditSavingsProfitTask(triggerSource = "cron_minutely", now = ne
           await trx(TABLES.PERSONAL_SAVINGS)
             .where({ id: lockedAsset.id })
             .update({ amount: principal + roundedProfit });
+          const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+          scheduleMonthlyFinanceDeltaInTrx(trx, {
+            personalAssetsDelta: roundedProfit,
+            context: `Lãi tiết kiệm tự động #${lockedAsset.id}: ${lockedAsset.name}`,
+          });
         } else {
           throw new Error(`Nơi nhận lãi không hợp lệ: ${destination}`);
         }

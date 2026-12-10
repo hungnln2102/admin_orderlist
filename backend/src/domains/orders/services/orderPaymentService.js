@@ -199,7 +199,7 @@ async function calculateNewExpiry(orderOrExpiry, optionsOrDays = {}) {
  * @returns {Promise<{updatedOrder: object, isRenewal: boolean, newExpiredAt: string|null, newOrderDate: string|null}>}
  */
 async function processOrderPayment(trx, order, amount, options = {}) {
-  const { receiptId, action = "PAYMENT_RECEIVED", transactionDate } = options;
+  const { receiptId, action = "PAYMENT_RECEIVED", transactionDate, unlistedAmountDelta = 0, unlistedCountDelta = 0 } = options;
 
   if (
     ![
@@ -285,6 +285,8 @@ async function processOrderPayment(trx, order, amount, options = {}) {
       receiptId,
       isRenewal,
       action,
+      unlistedAmountDelta,
+      unlistedCountDelta,
     },
   });
 

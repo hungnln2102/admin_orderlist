@@ -189,6 +189,13 @@ async function createBankAccount(payload) {
       accountId: inserted.id,
       afterState: inserted,
     });
+    if (inserted.account_scope === "PERSONAL" && inserted.is_active !== false && !inserted.is_deleted && toNumber(inserted.balance) !== 0) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: toNumber(inserted.balance),
+        context: `Tạo bank cá nhân #${inserted.id}`,
+      });
+    }
     return { id: inserted.id };
   });
 }
@@ -273,6 +280,19 @@ async function updateBankAccount(id, payload) {
       afterState,
       payload: { changedFields: updateData },
     });
+    const personalContrib = (row) => (
+      row && row.account_type === "bank" && row.account_scope === "PERSONAL" && row.is_active !== false && !row.is_deleted
+        ? toNumber(row.balance)
+        : 0
+    );
+    const personalDelta = personalContrib(afterState) - personalContrib(beforeState);
+    if (personalDelta !== 0) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: personalDelta,
+        context: `Cập nhật bank cá nhân #${numericId}`,
+      });
+    }
     return { success: true };
   });
 }
@@ -302,6 +322,13 @@ async function deleteBankAccount(id) {
     await trx(BANK_TABLE).where("account_type", "bank").where("id", id).update({ is_deleted: true, is_active: false, updated_at: trx.fn.now() });
     const afterState = await trx(BANK_TABLE).where("id", id).first();
     await publishAccountEvent(trx, { action: "DELETE", accountType: "bank", accountId: id, beforeState, afterState });
+    if (beforeState.account_scope === "PERSONAL" && beforeState.is_active !== false && !beforeState.is_deleted && toNumber(beforeState.balance) !== 0) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: -toNumber(beforeState.balance),
+        context: `Xóa bank cá nhân #${id}`,
+      });
+    }
     return { success: true };
   });
 }
@@ -344,6 +371,13 @@ async function recordBankWithdrawal(id, amount, note = "") {
       payload: { amount: numAmount, balanceAfter: newBalance, note },
       reason: note || "Manual withdrawal",
     });
+    if (account.account_scope === "PERSONAL" && account.is_active !== false && !account.is_deleted) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: -numAmount,
+        context: `Rút tiền bank cá nhân #${id}`,
+      });
+    }
 
     return { success: true, balanceRemaining: newBalance, totalWithdrawn: newWithdrawn };
   });
@@ -512,6 +546,13 @@ async function recordUsdtWithdrawal(id, amount, note = "") {
       payload: { amount: numAmount, balanceAfter: newBalance, note },
       reason: note || "Manual withdrawal",
     });
+    if (account.account_scope === "PERSONAL" && account.is_active !== false && !account.is_deleted) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: -numAmount,
+        context: `Rút tiền bank cá nhân #${id}`,
+      });
+    }
 
     return { success: true, balanceRemaining: newBalance, totalWithdrawn: newWithdrawn };
   });
@@ -744,6 +785,13 @@ async function creditFinancialAccount(trxContext, {
     console.log(
       `💰 [WalletService] Đã cộng +${numAmount.toLocaleString("vi-VN")} ₫ vào TK #${lockedAccount.id} (${lockedAccount.account_number || lockedAccount.label}). Số dư mới: ${newBalance.toLocaleString("vi-VN")} ₫`
     );
+    if (lockedAccount.account_type === "bank" && lockedAccount.account_scope === "PERSONAL" && lockedAccount.is_active !== false && !lockedAccount.is_deleted) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: numAmount,
+        context: `Cộng tiền bank cá nhân #${lockedAccount.id}`,
+      });
+    }
 
     return {
       success: true,
@@ -850,6 +898,13 @@ async function debitFinancialAccount(trxContext, {
     console.log(
       `💸 [WalletService] Đã trừ -${numAmount.toLocaleString("vi-VN")} ₫ từ TK #${lockedAccount.id} (${lockedAccount.account_number || lockedAccount.label}). Số dư mới: ${newBalance.toLocaleString("vi-VN")} ₫`
     );
+    if (lockedAccount.account_type === "bank" && lockedAccount.account_scope === "PERSONAL" && lockedAccount.is_active !== false && !lockedAccount.is_deleted) {
+      const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+      scheduleMonthlyFinanceDeltaInTrx(trx, {
+        personalAssetsDelta: -numAmount,
+        context: `Trừ tiền bank cá nhân #${lockedAccount.id}`,
+      });
+    }
 
     return {
       success: true,

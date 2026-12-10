@@ -24,7 +24,7 @@ let transactionId = Date.now();
 beforeEach(async () => {
   const tables = [TABLES.PAYMENT_RECEIPT, TABLES.PAYMENT_RECEIPT_ALLOCATIONS, TABLES.STORE_PROFIT_EXPENSES,
     TABLES.PROFIT_OBLIGATION_SNAPSHOTS, TABLES.DEBT_PAYMENT_LOGS, TABLES.FINANCIAL_ACCOUNTS,
-    TABLES.FIXED_COSTS, TABLES.INSTALLMENTS, TABLES.PERSONAL_ASSETS, TABLES.SUPPLIER,
+    TABLES.FIXED_COSTS, TABLES.INSTALLMENTS, TABLES.FINANCIAL_OBLIGATIONS, TABLES.PERSONAL_DEBTS, TABLES.PERSONAL_ASSETS, TABLES.SUPPLIER,
     TABLES.SUPPLIER_ORDER_COST_LOG, TABLES.DAILY_REVENUE_SUMMARY, TABLES.DOMAIN_EVENT_STORE];
   await db.raw("TRUNCATE " + tables.map(() => "??").join(",") + " RESTART IDENTITY CASCADE", tables);
   [shop] = await db(TABLES.FINANCIAL_ACCOUNTS).insert({ account_number: "990001", account_scope: "SHOP", account_type: "bank", bank_short_code: "MB", balance: 10000000, is_active: true, is_deleted: false, is_default: true }).returning("*");
@@ -45,8 +45,8 @@ async function fixed(amount = 1000000) {
   return row;
 }
 async function debt(amount = 2000000) {
-  const [row] = await db(TABLES.PERSONAL_ASSETS).insert({ name: "Debt test", type: "DEBT_PAYABLE", amount, debt_interest_enabled: false }).returning("*");
-  return row;
+  const [row] = await db(TABLES.PERSONAL_DEBTS).insert({ name: "Debt test", amount, debt_interest_enabled: false }).returning("*");
+  return { ...row, type: "DEBT_PAYABLE" };
 }
 async function summary() { return (await finance.getFinanceSummary(month)).breakEven; }
 

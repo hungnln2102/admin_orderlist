@@ -90,7 +90,10 @@ async function getCurrentRuleInTrx(trx, account, lock = false) {
 }
 
 async function getAccountForPersonalAssetInTrx(trx, personalAssetId, lock = false) {
-  let query = trx(TABLES.CREDIT_ACCOUNTS).where(COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID, personalAssetId);
+  let query = trx(TABLES.CREDIT_ACCOUNTS).where((qb) => {
+    qb.where(COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID, personalAssetId)
+      .orWhere(COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID, personalAssetId);
+  });
   if (lock) query = query.forUpdate();
   return query.first();
 }
@@ -108,12 +111,13 @@ async function getBalancesInTrx(trx, accountId, effectiveAt = null) {
 }
 
 async function syncPersonalAssetDebtBalanceInTrx(trx, account, balances) {
-  if (!account.personal_asset_id) return;
-  await trx(TABLES.PERSONAL_ASSETS)
-    .where(COLS.PERSONAL_ASSETS.ID, account.personal_asset_id)
+  const debtId = account.personal_debt_id ?? account.personal_asset_id;
+  if (!debtId) return;
+  await trx(TABLES.PERSONAL_DEBTS)
+    .where(COLS.PERSONAL_DEBTS.ID, debtId)
     .update({
-      [COLS.PERSONAL_ASSETS.AMOUNT]: Math.max(0, asNumber(balances.total)),
-      [COLS.PERSONAL_ASSETS.UPDATED_AT]: trx.fn.now(),
+      [COLS.PERSONAL_DEBTS.AMOUNT]: Math.max(0, asNumber(balances.total)),
+      [COLS.PERSONAL_DEBTS.UPDATED_AT]: trx.fn.now(),
     });
 }
 async function insertLedgerInTrx(trx, input) {
@@ -165,14 +169,16 @@ async function createCreditAccount(payload) {
   if (!displayName) throw new Error("displayName là bắt buộc");
 
   return withTransaction(async (trx) => {
-    const personalAssetId = payload.personalAssetId ? Number(payload.personalAssetId) : null;
-    if (personalAssetId) {
-      const asset = await trx(TABLES.PERSONAL_ASSETS).where(COLS.PERSONAL_ASSETS.ID, personalAssetId).forUpdate().first();
-      if (!asset || asset.type !== "DEBT_PAYABLE") throw new Error("personalAssetId phải là một khoản DEBT_PAYABLE tồn tại");
+    const personalDebtId = payload.personalDebtId ?? payload.personalAssetId
+      ? Number(payload.personalDebtId ?? payload.personalAssetId)
+      : null;
+    if (personalDebtId) {
+      const debt = await trx(TABLES.PERSONAL_DEBTS).where(COLS.PERSONAL_DEBTS.ID, personalDebtId).forUpdate().first();
+      if (!debt) throw new Error("personalDebtId phải là một khoản nợ tồn tại");
     }
 
     const [account] = await trx(TABLES.CREDIT_ACCOUNTS).insert({
-      [COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID]: personalAssetId,
+      [COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID]: personalDebtId,
       [COLS.CREDIT_ACCOUNTS.PRODUCT_KIND]: productKind,
       [COLS.CREDIT_ACCOUNTS.BANK_NAME]: payload.bankName ? String(payload.bankName).trim() : null,
       [COLS.CREDIT_ACCOUNTS.DISPLAY_NAME]: displayName,

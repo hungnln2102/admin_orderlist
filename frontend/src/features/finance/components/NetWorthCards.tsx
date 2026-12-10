@@ -1,19 +1,53 @@
 import React from "react";
 import { GlassCard } from "@/shared/components/GlassCard";
 import { formatVND } from "@/shared/utils";
-import { NetWorthMetrics, BreakEvenMetrics } from "../types";
+import { NetWorthMetrics, BreakEvenMetrics, DailyBreakEvenPoint } from "../types";
 
 interface Props {
   metrics: NetWorthMetrics;
   breakEven: BreakEvenMetrics;
+  chartData?: DailyBreakEvenPoint[];
 }
 
-export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven }) => {
+function buildSparklinePaths(values: number[], width = 120, height = 28) {
+  const clean = values.filter((v) => Number.isFinite(v));
+  if (clean.length < 2) {
+    const midY = Math.round(height / 2);
+    return {
+      line: `M 0 ${midY} L ${width} ${midY}`,
+      area: `M 0 ${midY} L ${width} ${midY} L ${width} ${height} L 0 ${height} Z`,
+    };
+  }
+  const min = Math.min(...clean);
+  const max = Math.max(...clean);
+  const span = max - min || 1;
+  const padY = 3;
+  const usableH = height - padY * 2;
+  const points = clean.map((val, idx) => {
+    const x = (idx / (clean.length - 1)) * width;
+    const y = height - padY - ((val - min) / span) * usableH;
+    return `${x.toFixed(1)} ${y.toFixed(1)}`;
+  });
+  const line = `M ${points.join(" L ")}`;
+  return {
+    line,
+    area: `${line} L ${width} ${height} L 0 ${height} Z`,
+  };
+}
+
+export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData = [] }) => {
   const isNetPositive = metrics.netWorth >= 0;
   const isProfitPositive = breakEven.netProfit >= 0;
   const debtRatio = metrics.totalAssets > 0 
     ? ((metrics.totalLiabilities / metrics.totalAssets) * 100).toFixed(2)
     : "0.00";
+
+  const observedPoints = chartData.filter((p) => !p.isFuture);
+  const rollingSpark = buildSparklinePaths(observedPoints.map((p) => p.rollingBalance));
+  const profitSpark = buildSparklinePaths(observedPoints.map((p) => p.cumulativeProfit));
+  let cumRev = 0;
+  const revenueSpark = buildSparklinePaths(observedPoints.map((p) => { cumRev += p.dailyRevenue || 0; return cumRev; }));
+  const deficitSpark = buildSparklinePaths(observedPoints.map((p) => p.cumulativeDeficit));
 
   return (
     <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Tóm tắt tài sản ròng và sức khỏe tài chính">
@@ -53,20 +87,11 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven }) => {
           </div>
         </div>
 
-        {/* Mini Sparkline Chart */}
+        {/* Mini Sparkline Chart (Real Daily Trajectory) */}
         <div className="h-8 w-full mt-1.5 opacity-85 group-hover:opacity-100 transition-opacity">
           <svg viewBox="0 0 120 28" className="w-full h-full overflow-visible">
-            {isNetPositive ? (
-              <>
-                <path d="M 0 24 Q 30 19, 60 14 T 120 4" fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" />
-                <path d="M 0 24 Q 30 19, 60 14 T 120 4 L 120 28 L 0 28 Z" fill="rgba(16, 185, 129, 0.15)" />
-              </>
-            ) : (
-              <>
-                <path d="M 0 8 Q 40 14, 80 20 T 120 26" fill="none" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" />
-                <path d="M 0 8 Q 40 14, 80 20 T 120 26 L 120 28 L 0 28 Z" fill="rgba(244, 63, 94, 0.15)" />
-              </>
-            )}
+            <path d={rollingSpark.line} fill="none" stroke={isNetPositive ? "#10b981" : "#f43f5e"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={rollingSpark.area} fill={isNetPositive ? "rgba(16, 185, 129, 0.15)" : "rgba(244, 63, 94, 0.15)"} />
           </svg>
         </div>
       </GlassCard>
@@ -107,20 +132,11 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven }) => {
           </div>
         </div>
 
-        {/* Mini Sparkline Chart */}
+        {/* Mini Sparkline Chart (Real Cumulative Profit) */}
         <div className="h-8 w-full mt-1.5 opacity-85 group-hover:opacity-100 transition-opacity">
           <svg viewBox="0 0 120 28" className="w-full h-full overflow-visible">
-            {isProfitPositive ? (
-              <>
-                <path d="M 0 24 Q 40 18, 80 12 T 120 4" fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" />
-                <path d="M 0 24 Q 40 18, 80 12 T 120 4 L 120 28 L 0 28 Z" fill="rgba(16, 185, 129, 0.15)" />
-              </>
-            ) : (
-              <>
-                <path d="M 0 8 Q 40 12, 80 18 T 120 24" fill="none" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" />
-                <path d="M 0 8 Q 40 12, 80 18 T 120 24 L 120 28 L 0 28 Z" fill="rgba(244, 63, 94, 0.15)" />
-              </>
-            )}
+            <path d={profitSpark.line} fill="none" stroke={isProfitPositive ? "#10b981" : "#f43f5e"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={profitSpark.area} fill={isProfitPositive ? "rgba(16, 185, 129, 0.15)" : "rgba(244, 63, 94, 0.15)"} />
           </svg>
         </div>
       </GlassCard>
@@ -145,11 +161,11 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven }) => {
           </div>
         </div>
 
-        {/* Mini Sparkline Chart */}
+        {/* Mini Sparkline Chart (Real Cumulative Revenue) */}
         <div className="h-8 w-full mt-1.5 opacity-85 group-hover:opacity-100 transition-opacity">
           <svg viewBox="0 0 120 28" className="w-full h-full overflow-visible">
-            <path d="M 0 20 Q 30 16, 70 10 T 120 4" fill="none" stroke="#22d3ee" strokeWidth="2.5" strokeLinecap="round" />
-            <path d="M 0 20 Q 30 16, 70 10 T 120 4 L 120 28 L 0 28 Z" fill="rgba(34, 211, 238, 0.15)" />
+            <path d={revenueSpark.line} fill="none" stroke="#22d3ee" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={revenueSpark.area} fill="rgba(34, 211, 238, 0.15)" />
           </svg>
         </div>
       </GlassCard>
@@ -174,10 +190,10 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven }) => {
           </div>
         </div>
 
-        {/* Mini Sparkline Chart */}
+        {/* Mini Sparkline Chart (Real Cumulative Deficit) */}
         <div className="h-8 w-full mt-1.5 opacity-85 group-hover:opacity-100 transition-opacity">
           <svg viewBox="0 0 120 28" className="w-full h-full overflow-visible">
-            <path d="M 0 8 Q 40 14, 80 20 T 120 26" fill="none" stroke="#fb7185" strokeWidth="2" strokeDasharray="3 3" strokeLinecap="round" />
+            <path d={deficitSpark.line} fill="none" stroke="#fb7185" strokeWidth="2" strokeDasharray="3 3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
       </GlassCard>

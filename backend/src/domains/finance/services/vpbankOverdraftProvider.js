@@ -8,7 +8,7 @@ const STATEMENT = COLS.CREDIT_STATEMENTS;
 const LEDGER = COLS.CREDIT_ACCOUNT_LEDGER;
 const ALLOCATION = COLS.CREDIT_PAYMENT_ALLOCATIONS;
 const RECEIPT = COLS.EMAIL_INGESTION_RECEIPTS;
-const ASSET = COLS.PERSONAL_ASSETS;
+const ASSET = COLS.PERSONAL_DEBTS;
 const OBS = COLS.CREDIT_RECONCILIATION_RECORDS;
 
 function bankDay(instant) {
@@ -97,7 +97,9 @@ async function getVpbankOverdraftProfiles(assets, connection = db) {
 async function getVpbankOverdraftLogs(limit, connection = db) {
   const rows = await connection({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
     .join({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `entry.${LEDGER.ACCOUNT_ID}`)
-    .leftJoin({ asset: TABLES.PERSONAL_ASSETS }, `asset.${ASSET.ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`)
+    .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, function joinDebt() {
+      this.on(`asset.${ASSET.ID}`, "=", connection.raw("COALESCE(??, ??)", [`account.${ACCOUNT.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`]));
+    })
     .where(`entry.${LEDGER.EVENT_TYPE}`, "INTEREST_COLLECTION")
     .whereExists(connection(TABLES.EMAIL_INGESTION_RECEIPTS)
       .where(RECEIPT.DOCUMENT_KIND, KIND)
@@ -132,7 +134,9 @@ async function getVpbankOverdraftLogs(limit, connection = db) {
   }));
   const observations = await connection({ observation: TABLES.CREDIT_RECONCILIATION_RECORDS })
     .join({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `observation.${OBS.ACCOUNT_ID}`)
-    .leftJoin({ asset: TABLES.PERSONAL_ASSETS }, `asset.${ASSET.ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`)
+    .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, function joinDebt() {
+      this.on(`asset.${ASSET.ID}`, "=", connection.raw("COALESCE(??, ??)", [`account.${ACCOUNT.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`]));
+    })
     .where(`account.${ACCOUNT.PRODUCT_KIND}`, "OVERDRAFT")
     .where(`observation.${OBS.SOURCE_KIND}`, "VPBANK_APP_NOTIFICATION")
     .whereRaw("?? ->> 'observationKind' = ?", [`observation.${OBS.EVIDENCE}`, "OVERDRAFT_INTEREST_DEBIT"])

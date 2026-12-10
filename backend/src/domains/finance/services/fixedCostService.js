@@ -2,7 +2,7 @@ const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { debitFinancialAccount, creditFinancialAccount } = require("@/domains/wallets/services/walletService");
 const { allocateReceiptInTrx } = require("@/domains/invoices/services/invoiceService");
 const { EVENTS, publishEventInTrx } = require("@/events");
-const { snapshotObligation, receiptMonth } = require("./profitObligationService");
+const { snapshotObligation, receiptMonth, syncFinancialObligationInTrx, deleteFinancialObligationInTrx, resolveObligationIdInTrx } = require("./profitObligationService");
 
 const toNumber = (val) => {
   const n = Number(val);
@@ -29,6 +29,7 @@ async function createFixedCost(payload) {
       })
       .returning("*");
 
+    await syncFinancialObligationInTrx(trx, "FIXED_COST", created);
     await publishFixedCostMutation(trx, "CREATE", Number(created.id), created.name);
 
     return {
@@ -58,6 +59,7 @@ async function updateFixedCost(id, payload) {
 
     if (!updated) return null;
 
+    await syncFinancialObligationInTrx(trx, "FIXED_COST", updated);
     await publishFixedCostMutation(trx, "UPDATE", Number(updated.id), updated.name);
 
     return {
@@ -77,6 +79,7 @@ async function deleteFixedCost(id) {
     if (!fixedCost) return 0;
 
     const res = await trx(TABLES.FIXED_COSTS).where("id", id).del();
+    await deleteFinancialObligationInTrx(trx, "FIXED_COST", id);
     await publishFixedCostMutation(trx, "DELETE", Number(id), fixedCost.name);
     return res;
   });
@@ -124,8 +127,10 @@ async function payFixedCost(id, payload = {}) {
       });
     }
 
+    const obligationId = await resolveObligationIdInTrx(trx, "FIXED_COST", id);
     const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS)
       .insert({
+        [COLS.DEBT_PAYMENT_LOGS.OBLIGATION_ID]: obligationId,
         target_type: "FIXED_COST",
         [COLS.DEBT_PAYMENT_LOGS.RECEIPT_ALLOCATION_ID]: receiptAllocation?.allocationId || null,
         target_id: id,

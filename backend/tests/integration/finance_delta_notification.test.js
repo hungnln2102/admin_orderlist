@@ -43,22 +43,22 @@ async function runTest() {
 
     assert(capturedMessage != null, "TC-01 FAILED: Không bắt được tin nhắn Telegram");
     assert(
-      !capturedMessage.includes("-250.001 --> 0"),
-      "TC-01 FAILED: Doanh thu vẫn bị hiển thị từ âm về 0 (-250.001 --> 0)"
+      !capturedMessage.includes("-250.001 → <b>0</b>"),
+      "TC-01 FAILED: Doanh thu vẫn bị hiển thị từ âm về 0 (-250.001 → 0)"
     );
     assert(
-      capturedMessage.includes("0 --> 250.001 (+250.001)"),
-      `TC-01 FAILED: Doanh thu không hiển thị 0 --> 250.001 (+250.001). Tin nhắn: ${capturedMessage}`
+      capturedMessage.includes("0 → <b>250.001</b> (<code>+250.001</code>)"),
+      `TC-01 FAILED: Doanh thu không hiển thị 0 → 250.001 (+250.001). Tin nhắn: ${capturedMessage}`
     );
     assert(
-      capturedMessage.includes("0 --> 125.001 (+125.001)"),
-      `TC-01 FAILED: Lợi nhuận không hiển thị 0 --> 125.001 (+125.001). Tin nhắn: ${capturedMessage}`
+      capturedMessage.includes("0 → <b>125.001</b> (<code>+125.001</code>)"),
+      `TC-01 FAILED: Lợi nhuận không hiển thị 0 → 125.001 (+125.001). Tin nhắn: ${capturedMessage}`
     );
     assert(
-      capturedMessage.includes("Nguồn: order.completed:TEST_ORDER_01"),
+      capturedMessage.includes("📌 Nguồn: order.completed:TEST_ORDER_01"),
       `TC-01 FAILED: Nguồn không hiển thị order.completed. Tin nhắn: ${capturedMessage}`
     );
-    console.log("✅ [TC-01] PASS: Đơn hàng đầu tiên hiển thị chính xác 0 --> 250.001 (+250.001)");
+    console.log("✅ [TC-01] PASS: Đơn hàng đầu tiên hiển thị chính xác 0 → 250.001 (+250.001)");
 
     // ----------------------------------------------------
     // TEST CASE 2: Đơn hàng thứ hai (+100.000đ, chi phí 40.000đ)
@@ -77,14 +77,14 @@ async function runTest() {
 
     assert(capturedMessage != null, "TC-02 FAILED: Không bắt được tin nhắn Telegram cho đơn 2");
     assert(
-      capturedMessage.includes("250.001 --> 350.001 (+100.000)"),
+      capturedMessage.includes("250.001 → <b>350.001</b> (<code>+100.000</code>)"),
       `TC-02 FAILED: Doanh thu lũy kế không đúng. Tin nhắn: ${capturedMessage}`
     );
     assert(
-      capturedMessage.includes("125.001 --> 185.001 (+60.000)"),
+      capturedMessage.includes("125.001 → <b>185.001</b> (<code>+60.000</code>)"),
       `TC-02 FAILED: Lợi nhuận lũy kế không đúng. Tin nhắn: ${capturedMessage}`
     );
-    console.log("✅ [TC-02] PASS: Đơn hàng thứ hai cộng dồn chuẩn xác 250.001 --> 350.001 (+100.000)");
+    console.log("✅ [TC-02] PASS: Đơn hàng thứ hai cộng dồn chuẩn xác 250.001 → 350.001 (+100.000)");
 
     console.log("\n────────────────────────────────────");
     console.log("📊 KẾT QUẢ: 2 PASS / 0 FAIL");

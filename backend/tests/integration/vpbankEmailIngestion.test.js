@@ -100,9 +100,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(resetCheckpoint.uid_validity, "test-uid-validity-2");
       assert.equal(Number(resetCheckpoint.last_terminal_uid), 1);
 
-      const [creditDebtAsset] = await db(TABLES.PERSONAL_ASSETS).insert({
+      const [creditDebtAsset] = await db(TABLES.PERSONAL_DEBTS).insert({
         name: `VPBank Credit Card ${creditSuffix}`,
-        type: "DEBT_PAYABLE",
         amount: 6568258,
         bank_name: "VPBank",
         card_last_digits: creditSuffix,
@@ -132,7 +131,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         ingestEmailMessage(creditEmail, { mailboxAlias: "test.vpbank@gmail.com", uidValidity: "test-uid-validity-2" }),
       ]);
       assert.equal([creditFirst.status, creditSecond.status].every((status) => status === "APPLIED"), true);
-      const creditAssetAfter = await db(TABLES.PERSONAL_ASSETS).where("id", creditDebtAssetId).first();
+      const creditAssetAfter = await db(TABLES.PERSONAL_DEBTS).where("id", creditDebtAssetId).first();
       assert.equal(Number(creditAssetAfter.amount), 6631808);
       const creditReceipt = await db(TABLES.EMAIL_INGESTION_RECEIPTS).where("email_uid", 99903).first();
       assert.equal(creditReceipt.status, "APPLIED");
@@ -157,15 +156,14 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         text: creditEmail.text.replace(`\n${creditReference}\nMa giao dich / Transaction Code`, ""),
       }, debtOptions);
       assert.equal(missingDebtReference.failureCode, "PERSONAL_DEBT_REFERENCE_REQUIRED");
-      const debtAfterRetries = await db(TABLES.PERSONAL_ASSETS).where("id", creditDebtAssetId).first();
+      const debtAfterRetries = await db(TABLES.PERSONAL_DEBTS).where("id", creditDebtAssetId).first();
       assert.equal(Number(debtAfterRetries.amount), 6631808);
 
       const replayEmail = { ...creditEmail, uid: 99904, text: creditEmail.text.replace(`*${creditSuffix}`, `*${replaySuffix}`).replace(creditReference, replayReference) };
       const awaitingMapping = await ingestEmailMessage(replayEmail, { mailboxAlias: "test.vpbank@gmail.com", uidValidity: "test-uid-validity-2" });
       assert.equal(awaitingMapping.status, "MANUAL_REVIEW");
-      const [replayDebtAsset] = await db(TABLES.PERSONAL_ASSETS).insert({
+      const [replayDebtAsset] = await db(TABLES.PERSONAL_DEBTS).insert({
         name: `VPBank Replay Card ${replaySuffix}`,
-        type: "DEBT_PAYABLE",
         amount: 100000,
         bank_name: "VPBank",
         card_last_digits: replaySuffix,
@@ -183,7 +181,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         reprocessManualReview: true,
       });
       assert.equal(replayed.status, "APPLIED");
-      const replayedAsset = await db(TABLES.PERSONAL_ASSETS).where("id", replayDebtAssetId).first();
+      const replayedAsset = await db(TABLES.PERSONAL_DEBTS).where("id", replayDebtAssetId).first();
       assert.equal(Number(replayedAsset.amount), 163550);
     } finally {
       await db(TABLES.EMAIL_INGESTION_RECEIPTS).where("mailbox_alias", "test.vpbank@gmail.com")
@@ -191,8 +189,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       if (creditDebtAssetId || replayDebtAssetId) {
         await db(TABLES.DEBT_PAYMENT_LOGS).whereIn("reference_code", [creditReference, replayReference]).del();
       }
-      if (creditDebtAssetId) await db(TABLES.PERSONAL_ASSETS).where("id", creditDebtAssetId).del();
-      if (replayDebtAssetId) await db(TABLES.PERSONAL_ASSETS).where("id", replayDebtAssetId).del();
+      if (creditDebtAssetId) await db(TABLES.PERSONAL_DEBTS).where("id", creditDebtAssetId).del();
+      if (replayDebtAssetId) await db(TABLES.PERSONAL_DEBTS).where("id", replayDebtAssetId).del();
       if (mappingId) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("id", mappingId).del();
       if (ambiguousMappingId) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("id", ambiguousMappingId).del();
       if (ambiguousAccountId) await db(TABLES.FINANCIAL_ACCOUNTS).where("id", ambiguousAccountId).del();
@@ -310,9 +308,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
     const mailboxAlias = `vpbank-credit-${suffix}@example.test`;
     let assetId;
     try {
-      const [asset] = await db(TABLES.PERSONAL_ASSETS).insert({
+      const [asset] = await db(TABLES.PERSONAL_DEBTS).insert({
         name: `VPBank credit observation ${suffix}`,
-        type: "DEBT_PAYABLE",
         amount: 1000000,
         debt_kind: "CREDIT_CARD",
         debt_initial_limit: 20000000,
@@ -348,7 +345,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(changed.failureCode, "VPBANK_CREDIT_EVIDENCE_CONFLICT");
       const duplicateReceipt = await db(TABLES.EMAIL_INGESTION_RECEIPTS).where("id", duplicate.receiptId).first();
       assert.equal(String(duplicateReceipt.metadata.duplicateOf), String(older.receiptId));
-      const storedAsset = await db(TABLES.PERSONAL_ASSETS).where("id", assetId).first();
+      const storedAsset = await db(TABLES.PERSONAL_DEBTS).where("id", assetId).first();
       const history = await getVpbankCreditHistory([storedAsset]);
       const profile = history.profiles.get(Number(assetId));
       assert.equal(profile.availableLimit, 18500000);
@@ -360,7 +357,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
       if (assetId) {
         await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
-        await db(TABLES.PERSONAL_ASSETS).where("id", assetId).del();
+        await db(TABLES.PERSONAL_DEBTS).where("id", assetId).del();
       }
     }
   });
@@ -373,8 +370,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
     };
     let assetId;
     try {
-      const [asset] = await db(TABLES.PERSONAL_ASSETS).insert({
-        name: "VPBank manual payment fixture", type: "DEBT_PAYABLE", amount: 1000000,
+      const [asset] = await db(TABLES.PERSONAL_DEBTS).insert({
+        name: "VPBank manual payment fixture", amount: 1000000,
         debt_kind: "CREDIT_CARD", debt_initial_limit: 20000000, bank_name: "VPBank", card_last_digits: "2340",
       }).returning("*");
       assetId = asset.id;
@@ -423,7 +420,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       if (assetId) {
         await db(TABLES.DEBT_PAYMENT_LOGS).where({ target_type: "PERSONAL_DEBT", target_id: assetId }).del();
         await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
-        await db(TABLES.PERSONAL_ASSETS).where("id", assetId).del();
+        await db(TABLES.PERSONAL_DEBTS).where("id", assetId).del();
       }
     }
   });
@@ -440,8 +437,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       html: `<p>VISA *2340</p><p>Statement period: ${start} to ${end}</p><table><tr><td>Closing balance</td><td>${closing.toLocaleString("en-US")} VND</td></tr></table>`,
     });
     try {
-      const [asset] = await db(TABLES.PERSONAL_ASSETS).insert({
-        name: `VPBank interest observation ${suffix}`, type: "DEBT_PAYABLE", amount: 1000000,
+      const [asset] = await db(TABLES.PERSONAL_DEBTS).insert({
+        name: `VPBank interest observation ${suffix}`, amount: 1000000,
         debt_kind: "CREDIT_CARD", debt_initial_limit: 20000000, bank_name: "VPBank", card_last_digits: "2340",
       }).returning("*");
       assetId = asset.id;
@@ -490,7 +487,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
       if (assetId) {
         await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
-        await db(TABLES.PERSONAL_ASSETS).where("id", assetId).del();
+        await db(TABLES.PERSONAL_DEBTS).where("id", assetId).del();
       }
     }
   });
