@@ -506,6 +506,7 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
               <tr className="bg-slate-950/80 text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800 text-[10.5px]">
                 <th className="py-2.5 px-3">Thời gian / Thẻ</th>
                 <th className="py-2.5 px-3">Nơi GD & Danh Mục</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Nhận / Chuyển</th>
                 <th className="py-2.5 px-3 text-right">Số Tiền</th>
                 <th className="py-2.5 px-3 text-right">Số Dư & Đối Soát</th>
               </tr>
@@ -602,6 +603,14 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
                     </td>
 
                     {/* Cột 3: Số tiền (+ / -) */}
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span className="font-mono text-xs text-slate-200">
+                        {tx.direction === "OUTFLOW" ? tx.destinationAccountNumber : tx.sourceAccountNumber}
+                      </span>
+                      {tx.direction === "OUTFLOW" && tx.destinationAccountNumber && tx.beneficiaryName && (
+                        <div className="text-xs text-slate-400">{tx.beneficiaryName}</div>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="flex flex-col items-end">
                         <span

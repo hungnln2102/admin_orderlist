@@ -295,7 +295,35 @@ test("VPBank Email Parser Suite", async (t) => {
     assert.equal(result.amount, 607410);
     assert.equal(result.referenceCode, "FT2631154771090");
     assert.equal(result.isFinancial, true);
-  });});
+  });
+
+  await t.test("reads the transfer counterparty from HTML cells and inline text", () => {
+    const fields = [
+      ["Ma giao dich", "FT26343483063616"],
+      ["Ngay, gio giao dich", "12/12/2026 23:21:46"],
+      ["Tai khoan trich no", "0378304963"],
+      ["So tien trich no", "10,000 VND"],
+      ["Tai khoan ghi co", "4786XXXXXXXX2340"],
+      ["So tien ghi co", "10,000 VND"],
+      ["Ten nguoi huong", "LE VAN A"],
+      ["Noi dung chuyen tien", "Thanh toan the tin dung"],
+    ];
+    const html = fields.map(([name, value]) => `<tr><td>${name}:</td><td><a>${value}</a></td></tr>`).join("");
+    const text = fields.map(([name, value]) => `${name}: ${value}`).join("\n");
+    for (const body of [{ html }, { text }]) {
+      const result = parseVpbankEmail({ subject: "Transfer successful", ...body });
+      assert.deepEqual(result.transferDetails, {
+        sourceAccountNumber: "0378304963",
+        destinationAccountNumber: "4786XXXXXXXX2340",
+        beneficiaryName: "LE VAN A",
+        debitAmount: 10000,
+        creditAmount: 10000,
+        occurredAt: "2026-12-12T16:21:46.000Z",
+        referenceCode: "FT26343483063616",
+      });
+    }
+  });
+});
 
 
 

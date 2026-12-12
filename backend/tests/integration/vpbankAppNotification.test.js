@@ -12,8 +12,66 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   const { db, TABLES, COLS, withTransaction } = require("@/db");
   const { applyVpbankBankMovementInTrx, processVpbankAppNotification, validateAndNormalizePayload } = require("@/domains/finance/services/vpbankAppNotificationService");
   const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
+  const { processEmailMessageInTrx } = require("@/domains/finance/services/vpbankEmailIngestionService");
 
   test.after(() => db.destroy());
+
+  test("transfer email enriches an App log in either arrival order without changing its ledger", async () => {
+    const rollback = new Error("Rollback transfer details fixture");
+    await assert.rejects(withTransaction(async (trx) => {
+      const accountNumber = "0399867512";
+      const [account] = await trx(TABLES.FINANCIAL_ACCOUNTS).insert({
+        label: "VPBank transfer details test", account_type: "bank", account_scope: "PERSONAL",
+        account_number: accountNumber, bank_bin: "970432", bank_short_code: "VPB",
+        bank_display_name: "VPBank", balance: 200000, is_active: true, is_deleted: false,
+      }).returning("id");
+      for (const [index, direction] of ["OUTFLOW", "INFLOW", "OUTFLOW", "OUTFLOW"].entries()) {
+        const isOutgoing = direction === "OUTFLOW";
+        const time = `2026-12-12T23:2${index}:46+07:00`;
+        const reference = `FT2634348306361${index}`;
+        const remoteAccount = "0938701455";
+        const email = () => processEmailMessageInTrx(trx, {
+          uid: index + 1,
+          subject: "Transfer successful",
+          from: "vpbankonline@vpb.com.vn",
+          authenticationResults: "mx.google.com; dkim=pass header.d=vpb.com.vn;",
+          text: [
+            `Ma giao dich: ${reference}`,
+            `Ngay, gio giao dich: 12/12/2026 23:2${index}:46`,
+            `Tai khoan trich no: ${isOutgoing ? accountNumber : remoteAccount}`,
+            "So tien trich no: 10,000 VND",
+            `Tai khoan ghi co: ${isOutgoing ? remoteAccount : accountNumber}`,
+            "So tien ghi co: 10,000 VND",
+            "Ten nguoi huong: LE VAN A",
+          ].join("\n"),
+        }, { mailboxAlias: "transfer-fixture@example.test", folderName: "INBOX", uidValidity: 1 });
+        const app = (offset = 0) => applyVpbankBankMovementInTrx(trx, account.id, validateAndNormalizePayload({
+          accountMask: accountNumber, direction, amount: 10000,
+          balance: 190000 + index * 10000 - offset,
+          occurredAt: new Date(new Date(time).getTime() + 3000 + offset).toISOString(),
+          ...(index === 1 ? { bankReference: reference } : {}),
+        }));
+        if (index === 1) await email();
+        const result = await app();
+        if (index === 2) await app(1000);
+        if (index !== 1) await email();
+        if (index === 3) await email();
+        const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("id", result.transactionId).first();
+        if (index === 2) {
+          assert.equal(log.metadata.vpbankTransfer, undefined);
+        } else {
+          assert.equal(log.metadata.vpbankTransfer[isOutgoing ? "destinationAccountNumber" : "sourceAccountNumber"], remoteAccount);
+          assert.equal(log.metadata.vpbankTransfer.beneficiaryName, "LE VAN A");
+        }
+        const transfers = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", account.id);
+        assert.equal(transfers.length, index + (index >= 2 ? 2 : 1));
+      }
+      throw rollback;
+    }), (error) => {
+      if (error !== rollback) throw error;
+      return true;
+    });
+  });
 
   test("VPBank app notifications update financial_accounts by mask, respect observed balance, prevent duplicates and guard late arrivals", async () => {
     const [ledgerSchema, ledgerTable] = TABLES.FINANCIAL_ACCOUNT_LEDGER.split(".");

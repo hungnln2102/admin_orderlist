@@ -11,7 +11,7 @@ const { TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { recordVpbankNotificationReceiptInTrx } = require("@/domains/payments/services/vpbankNotificationReceiptService");
 const { isVpbankAccountRow } = require("@/domains/finance/services/vpbankBalanceSource");
-const { resolveVpbankProductMappingInTrx, recordVpbankCreditObservationInTrx } = require("./vpbankAppProductService");
+const { resolveVpbankAppProductInTrx, matchesAppBankAccount, recordVpbankCreditObservationInTrx } = require("./vpbankAppProductService");
 const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
 
 const A = COLS.FINANCIAL_ACCOUNTS;
@@ -19,9 +19,87 @@ const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
 const C = COLS.PERSONAL_SPENDING_CATEGORIES;
 const T = COLS.PERSONAL_DEBIT_TRANSACTION_LOGS;
 const M = COLS.BANK_INSTRUMENT_MAPPINGS;
+const E = COLS.EMAIL_INGESTION_RECEIPTS;
 
 const VPBANK_SOURCE = "VPBANK_APP_NOTIFICATION";
 const SHOP_LEDGER_REFERENCE_TYPE = "vpbank_app_notification";
+const TRANSFER_MATCH_WINDOW_MS = 10_000;
+
+function transferWindow(occurredAt) {
+  const time = new Date(occurredAt).getTime();
+  return [-1, 1].map((sign) => new Date(time + sign * TRANSFER_MATCH_WINDOW_MS).toISOString());
+}
+
+async function linkPersonalVpbankTransferInTrx(trx, account, log) {
+  if (!log || log[T.METADATA]?.vpbankTransfer || account[A.ACCOUNT_SCOPE] !== "PERSONAL") return;
+  const accountNumber = normalizeDigits(account[A.ACCOUNT_NUMBER]);
+  if (!accountNumber) return;
+
+  const outgoing = log[T.DIRECTION] === "OUTFLOW";
+  const accountKey = outgoing ? "sourceAccountNumber" : "destinationAccountNumber";
+  const amountKey = outgoing ? "debitAmount" : "creditAmount";
+  const logReference = log[T.BUSINESS_KEY]?.split(":REF:")[1]?.toUpperCase();
+  // Transfer emails do not identify the destination bank. Require a shared
+  // reference before attaching sender details to a destination-side log.
+  if (!outgoing && !logReference) return;
+  const receipts = await trx(TABLES.EMAIL_INGESTION_RECEIPTS)
+    .where(E.PROVIDER, "VPBANK_GMAIL")
+    .whereNot(E.STATUS, "REJECTED")
+    .whereRaw("?? #>> ? = ?", [E.METADATA, ["vpbankTransfer", accountKey], accountNumber])
+    .whereRaw("?? #>> ? = ?", [E.METADATA, ["vpbankTransfer", amountKey], String(Number(log[T.AMOUNT]))])
+    .whereRaw("(?? #>> ?) BETWEEN ? AND ?", [E.METADATA, ["vpbankTransfer", "occurredAt"], ...transferWindow(log[T.OCCURRED_AT])])
+    .select(E.ID, E.METADATA);
+  const exactReceipts = logReference ? receipts.filter(({ metadata }) =>
+    metadata.vpbankTransfer.referenceCode?.toUpperCase().split(/\s*\/\s*/).includes(logReference)) : [];
+  const usableReceipts = exactReceipts.length ? exactReceipts
+    : receipts.filter(({ metadata }) => outgoing && (!logReference || !metadata.vpbankTransfer.referenceCode));
+  if (usableReceipts.length !== 1) return;
+  const receipt = usableReceipts[0];
+  const transfer = receipt[E.METADATA].vpbankTransfer;
+  const matchingLogs = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+    .where(T.FINANCIAL_ACCOUNT_ID, account[A.ID])
+    .where(T.DIRECTION, log[T.DIRECTION])
+    .where(T.AMOUNT, log[T.AMOUNT])
+    .whereIn(T.SOURCE, [VPBANK_SOURCE, "VPBANK_EMAIL_SYNC"])
+    .whereBetween(T.OCCURRED_AT, transferWindow(transfer.occurredAt))
+    .select(T.ID, T.BUSINESS_KEY);
+  const references = transfer.referenceCode?.toUpperCase().split(/\s*\/\s*/) ?? [];
+  const exactLogs = matchingLogs.filter((row) => references.includes(row[T.BUSINESS_KEY]?.split(":REF:")[1]?.toUpperCase()));
+  const candidates = exactLogs.length ? exactLogs : matchingLogs.filter((row) => !row[T.BUSINESS_KEY]?.includes(":REF:") || !references.length);
+  if (candidates.length !== 1 || candidates[0][T.ID] !== log[T.ID]) return;
+
+  await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, log[T.ID]).update({
+    [T.METADATA]: { ...log[T.METADATA], vpbankTransfer: { ...transfer, emailReceiptId: receipt[E.ID] } },
+    [T.UPDATED_AT]: trx.fn.now(),
+  });
+  await publishEventInTrx(trx, {
+    eventName: EVENTS.FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED,
+    aggregateType: "FINANCE_PERSONAL_DEBIT",
+    aggregateId: log[T.ID],
+    action: "VPBANK_TRANSFER_DETAILS_LINKED",
+    source: "VPBANK_EMAIL_SYNC",
+    payload: { transactionId: Number(log[T.ID]), financialAccountId: Number(account[A.ID]) },
+  });
+}
+
+async function reconcileVpbankTransferEmailInTrx(trx, transfer) {
+  const accounts = await trx(TABLES.FINANCIAL_ACCOUNTS)
+    .where(A.ACCOUNT_SCOPE, "PERSONAL").where(A.IS_ACTIVE, true).where(A.IS_DELETED, false)
+    .whereIn(A.ACCOUNT_NUMBER, [transfer.sourceAccountNumber, transfer.destinationAccountNumber])
+    .orderBy(A.ID).forUpdate();
+  const vpbankAccounts = accounts.filter(isVpbankAccountRow);
+  for (const account of vpbankAccounts) {
+    if (vpbankAccounts.some((row) => row[A.ID] !== account[A.ID] && row[A.ACCOUNT_NUMBER] === account[A.ACCOUNT_NUMBER])) continue;
+    const outgoing = account[A.ACCOUNT_NUMBER] === transfer.sourceAccountNumber;
+    const logs = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+      .where(T.FINANCIAL_ACCOUNT_ID, account[A.ID])
+      .where(T.DIRECTION, outgoing ? "OUTFLOW" : "INFLOW")
+      .where(T.AMOUNT, outgoing ? transfer.debitAmount : transfer.creditAmount)
+      .whereIn(T.SOURCE, [VPBANK_SOURCE, "VPBANK_EMAIL_SYNC"])
+      .whereBetween(T.OCCURRED_AT, transferWindow(transfer.occurredAt));
+    for (const log of logs) await linkPersonalVpbankTransferInTrx(trx, account, log);
+  }
+}
 
 function normalizeText(value) {
   return String(value || "")
@@ -77,6 +155,11 @@ function parseAccountMask(rawMask) {
 function matchesAccountPattern(parsedMask, accountRow, activeMappings, instrumentKind) {
   const accountDigits = normalizeDigits(accountRow[A.ACCOUNT_NUMBER]);
   const cardDigits = normalizeDigits(accountRow[A.CARD_LAST_DIGITS]);
+
+  if (instrumentKind === "BANK_ACCOUNT") {
+    return matchesAppBankAccount(accountDigits, parsedMask)
+      || activeMappings.some((mapping) => matchesAppBankAccount(normalizeDigits(mapping[M.ACCOUNT_NUMBER]), parsedMask));
+  }
 
   if (parsedMask.kind === "PREFIX_SUFFIX") {
     const minLen = parsedMask.prefix.length + parsedMask.suffix.length;
@@ -410,6 +493,10 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
         [L.METADATA]: JSON.stringify({ ...match.match_metadata, vpbankMatchedKey: normalized.businessKey }),
       });
     }
+    if (isPersonal && match.transaction_id) {
+      const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, match.transaction_id).first();
+      await linkPersonalVpbankTransferInTrx(trx, account, log);
+    }
     return {
       applied: true,
       duplicate: true,
@@ -429,8 +516,9 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
   const existingPersonalLog = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
     .where(T.FINANCIAL_ACCOUNT_ID, accountId)
     .where(T.BUSINESS_KEY, normalized.businessKey)
-    .first(T.ID);
+    .first();
   if (existingPersonalLog) {
+    await linkPersonalVpbankTransferInTrx(trx, account, existingPersonalLog);
     return {
       applied: true,
       duplicate: true,
@@ -466,6 +554,10 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
     instrumentMask: `VPBank ${normalized.accountMask}`,
     note: `VPBank App (${normalized.accountMask})`,
   }, { vpbankEmailFallback: fromEmail });
+  if (result.transaction?.id) {
+    const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, result.transaction.id).first();
+    await linkPersonalVpbankTransferInTrx(trx, account, log);
+  }
 
   if (!result.alreadyProcessed && !newerLog) {
     await publishEventInTrx(trx, {
@@ -503,7 +595,25 @@ async function processVpbankAppNotification(payload = {}) {
   const normalized = validateAndNormalizePayload(payload);
 
   return withTransaction(async (trx) => {
-    const product = await resolveVpbankProductMappingInTrx(trx, normalized);
+    const product = await resolveVpbankAppProductInTrx(trx, normalized);
+    const bankMatch = normalized.instrumentKind === "BANK_ACCOUNT"
+      ? await resolveVpbankAccountByMaskInTrx(trx, normalized.parsedMask, normalized.instrumentKind)
+      : null;
+    if (bankMatch?.reason === "AMBIGUOUS_ACCOUNT"
+      || (bankMatch?.account && (product.target === "OVERDRAFT" || product.status === "MISSING_CREDIT_ACCOUNT"
+        || (product.target === "PERSONAL_BANK_ACCOUNT"
+          && String(bankMatch.account[A.ID]) !== String(product.mapping[M.LINKED_FINANCIAL_ACCOUNT_ID]))))) {
+      return { applied: false, duplicate: false, reason: "AMBIGUOUS_ACCOUNT", accountMask: normalized.accountMask };
+    }
+    if (product.status === "MISSING_CREDIT_ACCOUNT") {
+      return {
+        applied: false,
+        duplicate: false,
+        reason: "MISSING_CREDIT_ACCOUNT",
+        message: "Đã khớp hồ sơ nợ VPBank. Hồ sơ chưa liên kết sổ tín dụng đang hoạt động.",
+        accountMask: normalized.accountMask,
+      };
+    }
     if (product.status === "AMBIGUOUS" || product.status === "INVALID_TARGET") {
       return {
         applied: false,
@@ -528,7 +638,7 @@ async function processVpbankAppNotification(payload = {}) {
       ? { account: { [A.ID]: product.mapping[M.LINKED_FINANCIAL_ACCOUNT_ID] }, reason: null }
       : normalized.instrumentKind === "CARD"
         ? { account: null, reason: "ACCOUNT_NOT_FOUND" }
-        : await resolveVpbankAccountByMaskInTrx(trx, normalized.parsedMask, normalized.instrumentKind);
+        : bankMatch ?? await resolveVpbankAccountByMaskInTrx(trx, normalized.parsedMask, normalized.instrumentKind);
     if (!matchedAccount) {
       return {
         applied: false,
@@ -546,5 +656,6 @@ module.exports = {
   applyVpbankBankMovementInTrx,
   parseAccountMask,
   processVpbankAppNotification,
+  reconcileVpbankTransferEmailInTrx,
   validateAndNormalizePayload,
 };

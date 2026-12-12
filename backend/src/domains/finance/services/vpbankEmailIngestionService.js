@@ -11,7 +11,7 @@ const { parseVpbankEmail } = require("./vpbankEmailParser");
 const { resolveVpbankProductMappingInTrx } = require("./vpbankAppProductService");
 const { recordPrincipalInTrx, recordPaymentInTrx } = require("../credit/creditLedgerService");
 const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
-const { applyVpbankBankMovementInTrx, validateAndNormalizePayload } = require("./vpbankAppNotificationService");
+const { applyVpbankBankMovementInTrx, reconcileVpbankTransferEmailInTrx, validateAndNormalizePayload } = require("./vpbankAppNotificationService");
 const { usesVpbankNotificationBalance } = require("./vpbankBalanceSource");
 const { recordVpbankCreditObservationInTrx } = require("./vpbankAppProductService");
 const { borrowPersonalAssetInTrx } = require("./financeHubService");
@@ -236,6 +236,14 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     return { status: "REJECTED", failureCode, receiptId };
   }
 
+  const transferMetadata = parsed.transferDetails ? { vpbankTransfer: parsed.transferDetails } : {};
+  if (parsed.transferDetails) {
+    await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
+      [C_REC.METADATA]: { ...existingReceipt?.[C_REC.METADATA], ...transferMetadata },
+    });
+    await reconcileVpbankTransferEmailInTrx(trx, parsed.transferDetails);
+  }
+
   if (parsed.documentKind === OVERDRAFT_COLLECTION) {
     const { mapping, ambiguous } = await resolveInstrumentMappingInTrx(trx, {
       ...parsed, instrumentKind: "BANK_ACCOUNT",
@@ -311,6 +319,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       [C_REC.FAILURE_MESSAGE]: null,
       [C_REC.METADATA]: {
         ...(vpbankCredit.metadata || existingReceipt?.[C_REC.METADATA] || {}),
+        ...transferMetadata,
         ...(creditObservationId ? { creditObservationId } : {}),
       },
       [C_REC.TERMINAL_AT]: trx.fn.now(),
@@ -570,6 +579,9 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
         note: parsed.referenceCode ? `Ref: ${parsed.referenceCode}` : null,
       });
       personalDebitLogId = res.transaction?.id ?? null;
+      if (personalDebitLogId && parsed.transferDetails) {
+        await reconcileVpbankTransferEmailInTrx(trx, parsed.transferDetails);
+      }
     }
   } else {
     throw new Error("Mapped bank instrument has no valid target");
@@ -588,6 +600,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       [C_REC.FAILURE_CODE]: null,
       [C_REC.FAILURE_MESSAGE]: null,
       [C_REC.METADATA]: {
+        ...transferMetadata,
         availableLimitObserved: parsed.availableLimitObserved ?? null,
         observedBalanceAfter: parsed.observedBalanceAfter ?? null,
         ...(bankMovementReceiptId ? { bankMovementReceiptId } : {}),

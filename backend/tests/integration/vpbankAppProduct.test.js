@@ -11,8 +11,10 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   const { db, TABLES, withTransaction } = require("@/db");
   const {
     resolveVpbankProductMappingInTrx,
+    resolveVpbankAppProductInTrx,
     recordVpbankCreditObservationInTrx,
   } = require("@/domains/finance/services/vpbankAppProductService");
+  const { parseAccountMask } = require("@/domains/finance/services/vpbankAppNotificationService");
   const { getVpbankCreditHistory } = require("@/domains/finance/services/vpbankCreditProvider");
   const { getVpbankOverdraftLogs, getVpbankOverdraftProfiles } = require("@/domains/finance/services/vpbankOverdraftProvider");
 
@@ -34,6 +36,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         debt_kind: "OVERDRAFT",
         amount: 2000000,
         debt_initial_limit: 3000000,
+        debt_account_number: "9180034998",
         bank_name: "VPBank",
       }).returning("*");
       const products = [
@@ -41,12 +44,18 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         { kind: "OVERDRAFT", instrument: "BANK_ACCOUNT", number: "882251007654", suffix: "7654", assetId: overdraftAsset.id },
       ];
       for (const product of products) {
+        const resolveAppProduct = () => resolveVpbankAppProductInTrx(trx, {
+          instrumentKind: product.instrument === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "CARD",
+          parsedMask: parseAccountMask(product.kind === "OVERDRAFT" ? "91****98" : "4786********2340"),
+        });
+        assert.equal((await resolveAppProduct()).status, "MISSING_CREDIT_ACCOUNT");
         const [account] = await trx(TABLES.CREDIT_ACCOUNTS).insert({
           display_name: `VPBank ${product.kind} test`,
           personal_debt_id: product.assetId,
           product_kind: product.kind,
           timezone: "Asia/Bangkok",
         }).returning("id");
+        assert.equal((await resolveAppProduct()).creditAccount.id, account.id);
         await trx(TABLES.BANK_INSTRUMENT_MAPPINGS).insert({
           provider: "VPBANK", status: "ACTIVE", instrument_kind: product.instrument,
           account_number: product.number, masked_suffix: product.suffix, linked_credit_account_id: account.id,

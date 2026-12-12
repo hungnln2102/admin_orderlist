@@ -85,17 +85,17 @@ test("monthly finance notification starts with profit reduced by all monthly obl
     assert.doesNotMatch(message, /Tiền thuế/);
     assert.match(message, /<b>📊 BIẾN ĐỘNG THÁNG 2026-12<\/b>/);
     assert.ok(message.includes("-15.000.000"));
-    assert.ok(message.includes("4.000.000 / 15.000.000"));
-    assert.ok(message.includes("Cố định 5.000.000 + Nợ 10.000.000"));
-    assert.ok(message.includes("📦 Nhập: <b>0</b> | 🔄 Hoàn: <b>0</b>"));
-    assert.ok(message.includes("🧾 Vận hành: 35.153 → <b>225.153</b> (<code>+190.000</code>)"));
-    assert.ok(message.includes("💵 Ngoài luồng: <b>0</b>"));
-    assert.ok(message.includes("6.951.555 → <b>7.251.558</b> (<code>+300.003</code>)"));
-    assert.ok(message.includes("💎 Tài sản cá nhân: <b>50.000.000</b>"));
-    assert.ok(message.includes("🐷 Quỹ cá nhân: <b>10.000.000</b>"));
-    assert.ok(message.includes("📋 Tổng tiền chưa liệt kê: 0 → <b>190.000</b> (<code>+190.000</code>)"));
-    assert.ok(message.includes("🧾 Số biên lai chờ gán: 0 → <b>1</b> (<code>+1</code>)"));
-    assert.ok(message.includes("📌 Nguồn: month opening"));
+    assert.ok(message.includes("<code>4.000.000 / 15.000.000</code>"));
+    assert.ok(message.includes("Cố định <code>5.000.000</code> + Nợ <code>10.000.000</code>"));
+    assert.ok(message.includes("📦 Nhập: <code>0</code> | 🔄 Hoàn: <code>0</code>"));
+    assert.ok(message.includes("🧾 Vận hành: <code>35.153</code> → <code>225.153</code> (<code>+190.000</code>)"));
+    assert.ok(message.includes("💵 Ngoài luồng: <code>0</code>"));
+    assert.ok(message.includes("<code>6.951.555</code> → <code>7.251.558</code> (<code>+300.003</code>)"));
+    assert.ok(message.includes("💎 Tài sản cá nhân: <code>50.000.000</code>"));
+    assert.ok(message.includes("🐷 Quỹ cá nhân: <code>10.000.000</code>"));
+    assert.ok(message.includes("📋 Tổng tiền chưa liệt kê: <code>0</code> → <code>190.000</code> (<code>+190.000</code>)"));
+    assert.ok(message.includes("🧾 Số biên lai chờ gán: <code>0</code> → <code>1</code> (<code>+1</code>)"));
+    assert.ok(message.includes("📌 Nguồn: <code>month opening</code>"));
     assert.deepEqual(filters, [
       ["account_type", "bank"],
       ["account_scope", "SHOP"],

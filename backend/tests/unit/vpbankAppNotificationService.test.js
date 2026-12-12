@@ -7,7 +7,8 @@ const {
   validateAndNormalizePayload,
 } = require("@/domains/finance/services/vpbankAppNotificationService");
 const { requireVpbankMobileIngestKey } = require("@/domains/webhooks/services/sepayAuth");
-const { resolveVpbankProductMappingInTrx } = require("@/domains/finance/services/vpbankAppProductService");
+const { TABLES } = require("@/db");
+const { resolveVpbankProductMappingInTrx, resolveVpbankAppProductInTrx } = require("@/domains/finance/services/vpbankAppProductService");
 
 test("parseAccountMask parses prefix-suffix, suffix-only and exact account masks", () => {
   assert.deepEqual(parseAccountMask("03****63"), {
@@ -53,6 +54,46 @@ test("VPBank identifies account and card aliases by kind, prefix and suffix", as
   assert.equal((await route("CARD", "4786\u20262340")).mapping.linked_financial_account_id, 1);
   assert.equal((await route("CARD", "*2340")).status, "AMBIGUOUS");
   assert.equal((await route("BANK_ACCOUNT", "4786\u20262340")).status, "UNMAPPED");
+});
+
+test("VPBank App identifies stored debt instruments without a dedicated mapping", async () => {
+  const debts = [
+    { id: 1, debt_kind: "OVERDRAFT", debt_account_number: "9180034998", card_last_digits: "8181" },
+    { id: 2, debt_kind: "PERSONAL_EXTERNAL", card_last_digits: "2340" },
+  ];
+  const credits = [];
+  const trx = (table) => {
+    const filters = {};
+    return {
+      where(column, value) {
+        if (typeof column === "function") column(this);
+        else filters[column] = value;
+        return this;
+      },
+      whereRaw() { return this; },
+      select() { return table === TABLES.PERSONAL_DEBTS ? debts : []; },
+      then(resolve) {
+        resolve(credits.filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value)));
+      },
+    };
+  };
+  const route = (instrumentKind, mask) => resolveVpbankAppProductInTrx(trx, {
+    instrumentKind, parsedMask: parseAccountMask(mask),
+  });
+  assert.equal((await route("BANK_ACCOUNT", "91****98")).status, "MISSING_CREDIT_ACCOUNT");
+  assert.equal((await route("CARD", "4786********2340")).status, "MISSING_CREDIT_ACCOUNT");
+  assert.equal((await route("CARD", "4786********8181")).status, "UNMAPPED");
+  assert.equal((await route("BANK_ACCOUNT", "9180034798")).status, "UNMAPPED");
+
+  credits.push(
+    { id: 21, personal_debt_id: 1, product_kind: "OVERDRAFT", status: "ACTIVE" },
+    { id: 22, personal_debt_id: 2, product_kind: "CREDIT_CARD", status: "ACTIVE" },
+  );
+  assert.equal((await route("BANK_ACCOUNT", "91****98")).creditAccount.id, 21);
+  assert.equal((await route("BANK_ACCOUNT", "9180034998")).target, "OVERDRAFT");
+  assert.equal((await route("CARD", "4786********2340")).creditAccount.id, 22);
+  debts.push({ id: 3, debt_kind: "CREDIT_CARD", card_last_digits: "2340" });
+  assert.equal((await route("CARD", "4786********2340")).status, "AMBIGUOUS");
 });
 
 test("validateAndNormalizePayload normalizes VPBank app payload and rejects invalid inputs", () => {

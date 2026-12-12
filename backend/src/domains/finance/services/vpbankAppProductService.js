@@ -3,6 +3,7 @@ const { EVENTS, publishEventInTrx } = require("@/events");
 
 const M = COLS.BANK_INSTRUMENT_MAPPINGS;
 const C = COLS.CREDIT_ACCOUNTS;
+const D = COLS.PERSONAL_DEBTS;
 const R = COLS.CREDIT_RECONCILIATION_RECORDS;
 const SOURCE = "VPBANK_APP_NOTIFICATION";
 
@@ -10,7 +11,7 @@ function digits(value) {
   return String(value || "").replace(/\D/g, "");
 }
 
-function maskMatches(mapping, parsedMask, instrumentKind) {
+function maskMatches(mapping, parsedMask, instrumentKind, appNotification) {
   const account = digits(mapping[M.ACCOUNT_NUMBER]);
   const card = String(mapping[M.MASKED_SUFFIX] || "").replace(/\s/g, "").replace(/[*xX.…•]+/g, "*");
   const kind = mapping[M.INSTRUMENT_KIND];
@@ -20,6 +21,12 @@ function maskMatches(mapping, parsedMask, instrumentKind) {
       ? value.endsWith(parsedMask.suffix)
       : value.length >= parsedMask.prefix.length + parsedMask.suffix.length
         && value.startsWith(parsedMask.prefix) && value.endsWith(parsedMask.suffix);
+  if (appNotification && instrumentKind === "BANK_ACCOUNT") {
+    return account !== "" && matchesAppBankAccount(account, parsedMask);
+  }
+  if (appNotification && instrumentKind === "CARD") {
+    return kind !== "BANK_ACCOUNT" && matchesAppCard(digits(card), parsedMask);
+  }
   if ((!instrumentKind || instrumentKind === "BANK_ACCOUNT") && account && matchesFull(account)) return true;
   if (instrumentKind === "BANK_ACCOUNT" || kind === "BANK_ACCOUNT") return false;
   if (instrumentKind && instrumentKind !== "CARD" && instrumentKind !== kind) return false;
@@ -36,14 +43,14 @@ function maskMatches(mapping, parsedMask, instrumentKind) {
  * Resolves the VPBank product target without changing any balance or ledger.
  * BANK_ACCOUNT mappings may intentionally target a credit account for an overdraft.
  */
-async function resolveVpbankProductMappingInTrx(trx, { parsedMask, instrumentKind = null } = {}) {
+async function resolveVpbankProductMappingInTrx(trx, { parsedMask, instrumentKind = null, appNotification = false } = {}) {
   if (!parsedMask) return { status: "UNMAPPED", target: null, mapping: null };
   const mappings = await trx(TABLES.BANK_INSTRUMENT_MAPPINGS)
     .where(M.PROVIDER, "VPBANK")
     .where(M.STATUS, "ACTIVE")
     .select("*");
 
-  const matches = mappings.filter((mapping) => maskMatches(mapping, parsedMask, instrumentKind));
+  const matches = mappings.filter((mapping) => maskMatches(mapping, parsedMask, instrumentKind, appNotification));
   if (matches.length === 0) return { status: "UNMAPPED", target: null, mapping: null };
   const targetKeys = new Set(matches.map((mapping) => mapping[M.LINKED_CREDIT_ACCOUNT_ID]
     ? `credit:${mapping[M.LINKED_CREDIT_ACCOUNT_ID]}`
@@ -67,6 +74,54 @@ async function resolveVpbankProductMappingInTrx(trx, { parsedMask, instrumentKin
     target: mapping[M.LINKED_FINANCIAL_ACCOUNT_ID] ? "PERSONAL_BANK_ACCOUNT" : null,
     mapping,
   };
+}
+
+function matchesAppBankAccount(account, mask) {
+  if (mask.kind === "EXACT") return account === mask.digits;
+  return account.length >= 4 && mask.kind === "PREFIX_SUFFIX"
+    && account.startsWith(mask.prefix.slice(0, 2)) && account.endsWith(mask.suffix.slice(-2));
+}
+
+function matchesAppCard(card, mask) {
+  const suffix = (mask.digits ?? mask.suffix ?? "").slice(-4);
+  return suffix.length === 4 && card.endsWith(suffix);
+}
+
+async function resolveVpbankAppProductInTrx(trx, normalized) {
+  const mapped = await resolveVpbankProductMappingInTrx(trx, { ...normalized, appNotification: true });
+  const { instrumentKind, parsedMask } = normalized;
+  if (!instrumentKind || ["AMBIGUOUS", "INVALID_TARGET"].includes(mapped.status)) return mapped;
+
+  const overdraft = instrumentKind === "BANK_ACCOUNT";
+  const productKind = overdraft ? "OVERDRAFT" : "CREDIT_CARD";
+  const debts = await trx(TABLES.PERSONAL_DEBTS)
+    .whereRaw("LOWER(TRIM(??)) = ?", [D.BANK_NAME, "vpbank"])
+    .select(D.ID, D.LEGACY_PERSONAL_ASSET_ID, D.DEBT_KIND, D.DEBT_ACCOUNT_NUMBER, D.CARD_LAST_DIGITS);
+  const matches = debts.filter((debt) => overdraft
+    ? debt[D.DEBT_KIND] === "OVERDRAFT" && matchesAppBankAccount(digits(debt[D.DEBT_ACCOUNT_NUMBER]), parsedMask)
+    : ["CREDIT_CARD", "PERSONAL_EXTERNAL"].includes(debt[D.DEBT_KIND])
+      && matchesAppCard(digits(debt[D.CARD_LAST_DIGITS]), parsedMask));
+  if (!matches.length) return mapped;
+  if (matches.length > 1 || (mapped.status === "RESOLVED" && mapped.target !== productKind)) {
+    return { status: "AMBIGUOUS" };
+  }
+
+  const debt = matches[0];
+  const credits = await trx(TABLES.CREDIT_ACCOUNTS)
+    .where(C.STATUS, "ACTIVE")
+    .where(C.PRODUCT_KIND, productKind)
+    .where((query) => {
+      query.where(C.PERSONAL_DEBT_ID, debt[D.ID]);
+      if (debt[D.LEGACY_PERSONAL_ASSET_ID] != null) {
+        query.orWhere((legacy) => legacy.whereNull(C.PERSONAL_DEBT_ID)
+          .where(C.PERSONAL_ASSET_ID, debt[D.LEGACY_PERSONAL_ASSET_ID]));
+      }
+    });
+  if (credits.length > 1 || (mapped.creditAccount && !credits.some((credit) => credit[C.ID] === mapped.creditAccount[C.ID]))) {
+    return { status: "AMBIGUOUS" };
+  }
+  if (!credits.length) return { status: "MISSING_CREDIT_ACCOUNT" };
+  return { status: "RESOLVED", target: productKind, creditAccount: credits[0] };
 }
 
 /** Stores an observation for a card/overdraft notification without creating debt. */
@@ -184,6 +239,8 @@ function getLatestVpbankAppBalanceObservations(connection, assetIds, productKind
 
 module.exports = {
   resolveVpbankProductMappingInTrx,
+  resolveVpbankAppProductInTrx,
+  matchesAppBankAccount,
   recordVpbankCreditObservationInTrx,
   getLatestVpbankAppBalanceObservations,
 };

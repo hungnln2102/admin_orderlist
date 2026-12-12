@@ -348,6 +348,9 @@ export interface PersonalDebitTransactionLog {
   direction: PersonalTransactionDirection;
   amount: number;
   merchantNormalized: string;
+  sourceAccountNumber?: string | null;
+  destinationAccountNumber?: string | null;
+  beneficiaryName?: string | null;
   categoryId?: number | null;
   categoryCode?: string | null;
   categoryName?: string | null;

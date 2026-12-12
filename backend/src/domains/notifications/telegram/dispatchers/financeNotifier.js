@@ -2,7 +2,7 @@ const { db, TABLES, COLS } = require("@/db");
 const telegramClient = require("@/domains/notifications/telegram/core/telegramClient");
 const systemConfigService = require("@/domains/system/services/systemConfigService");
 const constants = require("@/domains/notifications/telegram/core/constants");
-const { escapeHtml } = require("@/domains/notifications/telegram/builders/formatters");
+const { escapeHtml, toInlineCode } = require("@/domains/notifications/telegram/builders/formatters");
 const { getVietnamDateTimeString, formatDateDisplay } = require("@/utils/time");
 
 function isFinanceNotificationEnabled() {
@@ -153,11 +153,11 @@ const buildFlowMetric = (label, afterVal, deltaVal, { allowNegative = false } = 
   }
 
   if (delta === 0) {
-    return { hasDelta: false, line: `${label}: <b>${formatVnd(after)}</b>` };
+    return { hasDelta: false, line: `${label}: <code>${formatVnd(after)}</code>` };
   }
   return {
     hasDelta: true,
-    line: `${label}: ${formatVnd(before)} → <b>${formatVnd(after)}</b> (<code>${formatSigned(delta)}</code>)`,
+    line: `${label}: <code>${formatVnd(before)}</code> → <code>${formatVnd(after)}</code> (<code>${formatSigned(delta)}</code>)`,
   };
 };
 
@@ -252,6 +252,7 @@ async function notifyFinanceMonthlyDelta({
     const unlistedAmountMetric = buildFlowMetric("📋 Tổng tiền chưa liệt kê", unlistedTotalAmount, unlistedAmountDelta);
     const unlistedCountMetric = buildFlowMetric("🧾 Số biên lai chờ gán", unlistedCount, unlistedCountDelta);
 
+    const sourceCode = toInlineCode(context);
     const SEP = "━━━━━━━━━━━━━━";
     const message = [
       `<b>📊 BIẾN ĐỘNG THÁNG ${escapeHtml(finalMonthKey)}</b>`,
@@ -261,7 +262,7 @@ async function notifyFinanceMonthlyDelta({
       grossProfitMetric.line,
       ...formatPairOrSplit(importMetric, refundMetric),
       ...formatPairOrSplit(opExpMetric, offFlowMetric),
-      `🎯 Nghĩa vụ: <b>${formatVnd(paidObligations)} / ${formatVnd(monthlyObligations)}</b> (Cố định ${formatVnd(totalFixedCosts)} + Nợ ${formatVnd(monthlyDebtBurden)})`,
+      `🎯 Nghĩa vụ: <code>${formatVnd(paidObligations)} / ${formatVnd(monthlyObligations)}</code> (Cố định <code>${formatVnd(totalFixedCosts)}</code> + Nợ <code>${formatVnd(monthlyDebtBurden)}</code>)`,
       SEP,
       bankMetric.line,
       personalAssetsMetric.line,
@@ -270,7 +271,7 @@ async function notifyFinanceMonthlyDelta({
       unlistedAmountMetric.line,
       unlistedCountMetric.line,
       SEP,
-      context ? `📌 Nguồn: ${escapeHtml(context)}` : "",
+      sourceCode ? `📌 Nguồn: ${sourceCode}` : "",
     ].filter(Boolean).join("\n");
 
     const options = idempotencyKey ? { eventType: eventType || "FINANCE_MONTHLY_DELTA", idempotencyKey } : undefined;
