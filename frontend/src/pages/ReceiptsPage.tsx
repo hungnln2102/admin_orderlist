@@ -79,6 +79,42 @@ interface InvoiceReceipt {
   total_allocated?: number;
 }
 
+const allocationTypeLabels: Readonly<Record<string, string>> = {
+  ORDER: "Gán đơn hàng",
+  SUPPLIER: "Thanh toán NCC",
+  SUPPLIER_ORDER: "Thanh toán NCC",
+  FIXED_COST: "Chi phí cố định",
+  PERSONAL_DEBT: "Trả nợ cá nhân",
+  INSTALLMENT: "Trả góp theo kỳ",
+  EXTERNAL_IMPORT: "Nhập ngoài luồng",
+  OPERATIONAL_EXPENSE: "Chi phí đột xuất",
+  EXPENSE: "Chi phí vận hành",
+  MONTHLY_EXPENSE: "Chi phí tháng",
+  OTHER_INCOME: "Khách tip / Tặng thêm",
+  CREDIT: "Ví credit",
+  OTHER: "Khác",
+};
+
+function renderAllocationLabel(receipt: InvoiceReceipt) {
+  const note = receipt.alloc_note?.trim();
+  const webhookSupplier = note?.match(/^Tất toán công nợ NCC từ WEBHOOK: (NCC\d+) \| settledDebt=\S+ \| bankPaidAmount=\S+ \| suffixAmount=\S+$/)?.[1];
+  const typeLabel = receipt.allocation_type && allocationTypeLabels[receipt.allocation_type];
+  const supplierName = receipt.receiver?.trim().replace(/\s+\(\d+\)$/, "").trim();
+  const label = webhookSupplier
+    ? `Tất toán ${supplierName ? `NCC ${supplierName}` : webhookSupplier}`
+    : note || typeLabel || "Chưa phân loại";
+  const badgeStyle = !note && !typeLabel
+    ? "border-slate-700 bg-slate-800 text-slate-300"
+    : receipt.transfer_type === "out"
+      ? "border-purple-500/20 bg-purple-500/10 text-purple-300"
+      : "border-emerald-500/20 bg-emerald-500/10 text-emerald-300";
+  return (
+    <span title={label} className={`inline-block max-w-full truncate rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${badgeStyle}`}>
+      {label}
+    </span>
+  );
+}
+
 interface TabCounts {
   orders: number;
   other: number;
@@ -525,37 +561,7 @@ export const ReceiptsPage: React.FC = () => {
                 }
 
                 if (activeTab === "other") {
-                  if (receipt.id_order) {
-                    return (
-                      <span className="rounded-md border border-amber-500/30 bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-                        {receipt.id_order}
-                      </span>
-                    );
-                  }
-                  const label =
-                    receipt.alloc_note ||
-                    (receipt.allocation_type === "OTHER_INCOME"
-                      ? "Khách Tip / Tặng Thêm"
-                      : receipt.allocation_type === "SUPPLIER"
-                        ? "Chi Trả NCC"
-                        : receipt.allocation_type === "EXTERNAL_IMPORT"
-                          ? "Nhập Ngoài Luồng"
-                          : receipt.allocation_type === "OPERATIONAL_EXPENSE"
-                            ? "Chi Phí Vận Hành"
-                            : !isOut
-                              ? "Tiền Vào Ngân Hàng"
-                              : "Tiền Ra Ngân Hàng");
-                  return (
-                    <span
-                      className={`truncate rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                        !isOut
-                          ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                          : "border-purple-500/30 bg-purple-500/12 text-purple-300"
-                      }`}
-                    >
-                      {label}
-                    </span>
-                  );
+                  return renderAllocationLabel(receipt);
                 }
 
                 return (
@@ -569,9 +575,7 @@ export const ReceiptsPage: React.FC = () => {
                 activeTab === "orders"
                   ? receipt.order_customer || receipt.sender || "Khách Hàng Ngân Hàng"
                   : activeTab === "other"
-                    ? isOut
-                      ? receipt.receiver || "Thanh toán chi phí"
-                      : receipt.sender || "Thu ngoài luồng"
+                    ? receipt.note
                     : receipt.sender || "Giao dịch chuyển khoản";
 
               return (
@@ -598,7 +602,7 @@ export const ReceiptsPage: React.FC = () => {
 
                   {/* Line 2: Customer / Partner & Timestamp */}
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-semibold text-slate-100">{primaryParty}</span>
+                    <span className="truncate font-semibold text-slate-100" title={primaryParty}>{primaryParty}</span>
                     <span className="shrink-0 font-mono text-[10.5px] text-slate-400">
                       {formatDate(receipt.payment_date)}
                     </span>
@@ -625,7 +629,7 @@ export const ReceiptsPage: React.FC = () => {
                       )}
                     </div>
                   ) : (
-                    (receipt.note || receipt.alloc_note) && (
+                    activeTab !== "other" && (receipt.note || receipt.alloc_note) && (
                       <p className="break-words font-mono text-[11px] text-slate-400">
                         {receipt.alloc_note ? `${receipt.alloc_note} · ` : ""}
                         {receipt.note || ""}
@@ -737,7 +741,7 @@ export const ReceiptsPage: React.FC = () => {
                     <th className="py-3.5 px-4 min-w-[160px]">HẠNG MỤC / LOẠI GIAO DỊCH</th>
                     <th className="py-3.5 px-4 min-w-[140px]">SỐ TIỀN</th>
                     <th className="py-3.5 px-4 min-w-[120px] text-center">SỐ BIÊN LAI GÁN</th>
-                    <th className="py-3.5 px-4 min-w-[200px]">ĐỐI TÁC / NỘI DUNG</th>
+                    <th className="py-3.5 px-4 min-w-[200px]">NỘI DUNG</th>
                     <th className="py-3.5 px-4 min-w-[150px]">NGÀY GIAO DỊCH</th>
                   </>
                 )}
@@ -790,63 +794,7 @@ export const ReceiptsPage: React.FC = () => {
                     }
 
                     if (activeTab === "other") {
-                      if (receipt.id_order) {
-                        return (
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20 shadow-sm font-mono font-bold">
-                            {receipt.id_order}
-                          </span>
-                        );
-                      }
-                      if (receipt.alloc_note) {
-                        const badgeStyle = !isOut
-                          ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
-                          : "bg-purple-500/10 text-purple-300 border-purple-500/20";
-                        return (
-                          <span className={`px-2.5 py-1 rounded-lg ${badgeStyle} border shadow-sm font-medium`}>
-                            {receipt.alloc_note}
-                          </span>
-                        );
-                      }
-                      if (receipt.allocation_type === "OTHER_INCOME") {
-                        return (
-                          <span className="px-2.5 py-1 rounded-lg bg-pink-500/10 text-pink-300 border border-pink-500/20 shadow-sm font-medium">
-                            Khách Tip / Tặng Thêm
-                          </span>
-                        );
-                      }
-                      if (receipt.allocation_type === "SUPPLIER") {
-                        return (
-                          <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20 shadow-sm font-medium">
-                            Chi Trả NCC
-                          </span>
-                        );
-                      }                      if (receipt.allocation_type === "EXTERNAL_IMPORT") {
-                        return (
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20 shadow-sm font-medium">
-                            Nhập Ngoài Luồng {receipt.id_order ? `(${receipt.id_order})` : ''}
-                          </span>
-                        );
-                      }
-                      if (receipt.allocation_type === "OPERATIONAL_EXPENSE") {
-                        return (
-                          <span className="px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-300 border border-purple-500/20 shadow-sm font-medium">
-                            Chi Phí Vận Hành
-                          </span>
-                        );
-                      }
-
-                      if (!isOut) {
-                        return (
-                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 shadow-sm font-medium">
-                            Tiền Vào Ngân Hàng
-                          </span>
-                        );
-                      }
-                      return (
-                        <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20 shadow-sm font-medium">
-                          Tiền Ra Ngân Hàng
-                        </span>
-                      );
+                      return renderAllocationLabel(receipt);
                     }
 
                     // Tab unlisted
@@ -868,22 +816,9 @@ export const ReceiptsPage: React.FC = () => {
                     }
 
                     if (activeTab === "other") {
-                      const displayTarget = isOut
-                        ? receipt.receiver || "Thanh toán chi phí"
-                        : receipt.sender || "Thu ngoài luồng";
                       return (
-                        <div className="truncate max-w-[280px]">
-                          <div className="font-semibold text-slate-200 truncate">{displayTarget}</div>
-                          {receipt.alloc_note && (
-                            <div className="text-[11px] text-cyan-300 font-mono truncate">
-                              Log: {receipt.alloc_note}
-                            </div>
-                          )}
-                          {receipt.note && receipt.note !== displayTarget && (
-                            <div className="text-[11px] text-slate-400 font-mono truncate">
-                              NH: {receipt.note}
-                            </div>
-                          )}
+                        <div className="max-w-[280px] truncate font-mono text-[11px] text-slate-400" title={receipt.note}>
+                          {receipt.note}
                         </div>
                       );
                     }

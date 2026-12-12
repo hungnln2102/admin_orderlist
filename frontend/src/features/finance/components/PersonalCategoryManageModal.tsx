@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { GlassCard } from "@/shared/components/GlassCard";
 import { CurrencyInputVN } from "@/shared/components";
 import { formatVND } from "@/shared/utils";
@@ -240,8 +241,10 @@ export const PersonalCategoryManageModal: React.FC<Props> = ({
     .map((k) => k.trim())
     .filter(Boolean);
 
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-100 animate-in fade-in duration-200">
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950 text-slate-100 animate-in fade-in duration-200">
       {/* 1. TOP HEADER TOÀN MÀN HÌNH */}
       <div className="h-16 px-6 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
@@ -702,6 +705,7 @@ export const PersonalCategoryManageModal: React.FC<Props> = ({
           Hoàn tất & Đóng
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
