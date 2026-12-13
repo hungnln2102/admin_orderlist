@@ -17,6 +17,14 @@ function slotProviderSettings(payload) {
   ]) {
     if (payload[property] !== undefined) values[column] = String(payload[property] ?? "").trim() || null;
   }
+  if (payload.profileName !== undefined) {
+    if (payload.profileName !== null && typeof payload.profileName !== "string") {
+      throw new TypeError("Invalid profileName");
+    }
+    const profileName = payload.profileName?.trim() || null;
+    if (profileName && profileName.length > 255) throw new TypeError("Profile name must not exceed 255 characters");
+    values[SS.PROFILE_NAME] = profileName;
+  }
   return values;
 }
 

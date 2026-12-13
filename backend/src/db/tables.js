@@ -274,6 +274,7 @@ const COLS = {
     PROVIDER_KEY: "provider_key",
     OTP_ENABLED: "otp_enabled",
     STATUS_CHECK_ENABLED: "status_check_enabled",
+    PROFILE_NAME: "profile_name",
     STATUS_PROVIDER_KEY: "status_provider_key",
     CREATED_AT: "created_at",
     UPDATED_AT: "updated_at",

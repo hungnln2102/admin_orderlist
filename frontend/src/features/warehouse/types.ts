@@ -25,6 +25,7 @@ export interface WarehouseServiceSlot {
   otp_enabled?: boolean | null;
   status_check_enabled?: boolean | null;
   status_provider_key?: string | null;
+  profile_name?: string | null;
   expires_at?: string;
   raw_expires_at?: string;
   note?: string;
@@ -46,6 +47,7 @@ export interface WarehouseSlotEditFormData {
   otpEnabled?: boolean;
   statusCheckEnabled?: boolean;
   statusProviderKey?: string;
+  profileName?: string;
   expiresAt: string;
   note: string;
   saveTagToCatalog?: boolean;

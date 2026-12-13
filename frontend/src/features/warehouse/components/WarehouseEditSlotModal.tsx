@@ -51,6 +51,7 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
   const [formData, setFormData] = useState<WarehouseSlotEditFormData>({
     accountUsername: "",
     serviceName: "",
+    profileName: "",
     variantTag: "",
     password: "",
     backupEmail: "",
@@ -94,6 +95,7 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
       setFormData({
         accountUsername: account.account || "",
         serviceName: slot.display_name || slot.category || "Dịch vụ",
+        profileName: slot.profile_name || "",
         variantTag: slot.variant_tag || "",
         password: slot.password || "",
         backupEmail: slot.backup_email || "",
@@ -394,6 +396,23 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
                     onProviderChange={(key) => setFormData({ ...formData, statusProviderKey: key })}
                   />
                 </div>
+
+                {/adobe/i.test(`${slot.display_name} ${slot.category}`) && (
+                  <div>
+                    <label htmlFor="warehouse-slot-profile-name" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                      Tên profile Adobe
+                    </label>
+                    <input
+                      id="warehouse-slot-profile-name"
+                      type="text"
+                      maxLength={255}
+                      value={formData.profileName || ""}
+                      onChange={(e) => setFormData({ ...formData, profileName: e.target.value })}
+                      placeholder="Tên profile khách cần chọn khi đăng nhập Adobe"
+                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+                    />
+                  </div>
+                )}
 
                 {/* Hàng 2: Email Backup Khôi Phục */}
                 <div>

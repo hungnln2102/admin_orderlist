@@ -83,7 +83,7 @@ describe("Adobe Recovery Package Slot Validation", () => {
   const otpPortalDispatcher = require("../../src/domains/system/services/otpPortalDispatcher");
   const servicePath = require.resolve("../../src/domains/products/services/activationKeyService");
 
-  const runRecoveryWithStatuses = async (t, slotStatuses) => {
+  const runRecoveryWithStatuses = async (t, slotStatuses, options = {}) => {
     const keyRow = {
       id: 16,
       key_code: "MAVKEYZWQUQL",
@@ -159,6 +159,20 @@ describe("Adobe Recovery Package Slot Validation", () => {
       },
     ];
 
+    if (options.current) {
+      keyRow.account_slot_id = 77;
+      keyRow.package_product_id = 49;
+      keyRow.assigned_account = "first.pkg@example.test";
+    }
+    if (options.wasAssigned) {
+      keyRow.account_slot_id = 999;
+      keyRow.assigned_account = "old.pkg@example.test";
+    }
+    if (Object.prototype.hasOwnProperty.call(options, "enabled")) {
+      slotRows.forEach((slot) => { slot.status_check_enabled = options.enabled; });
+    }
+    slotRows[0].profile_name = "Profile First";
+    const validationCalls = [];
     const deletedPackages = [];
     const updatedOrderSlots = [];
     const updatedKeyPayloads = [];
@@ -183,13 +197,14 @@ describe("Adobe Recovery Package Slot Validation", () => {
             return callback(null, { command: "SELECT", rows: [{ name: "Adobe" }] });
           }
           if (norm.includes(TABLES.PACKAGE_PRODUCT)) {
+            if (options.wasAssigned && norm.includes(" join ")) return callback(null, { command: "SELECT", rows: [] });
             return callback(null, {
               command: "SELECT",
-              rows: packages.map((p) => ({ id: p.id, account_slot_id: p.warehouseSlotId, provider_by_slot: p.providerBySlot })),
+              rows: (options.current ? packages.slice(0, 1) : packages).map((p) => ({ id: p.id, account_slot_id: p.warehouseSlotId, provider_by_slot: p.providerBySlot })),
             });
           }
           if (norm.includes(TABLES.ACCOUNT_SLOTS)) {
-            return callback(null, { command: "SELECT", rows: slotRows.map((s) => ({ ...s })) });
+            return callback(null, { command: "SELECT", rows: (options.current ? slotRows.slice(0, 1) : slotRows).map((s) => ({ ...s, password: s.slot_password })) });
           }
           return callback(null, { command: "SELECT", rows: [] });
         }
@@ -227,11 +242,53 @@ describe("Adobe Recovery Package Slot Validation", () => {
     const freshService = require(servicePath);
     const result = await freshService.activateKeyWithTransaction({
       keyCode: "MAVKEYZWQUQL",
-      recovery: "check",
-      validateReplacement: async ({ account }) => slotStatuses[account],
+      recovery: options.initial ? undefined : "check",
+      validateReplacement: async ({ account }) => {
+        validationCalls.push(account);
+        return slotStatuses[account];
+      },
     });
-    return { result, deletedPackages, updatedOrderSlots, updatedKeyPayloads, quarantinedSlots };
+    return { result, deletedPackages, updatedOrderSlots, updatedKeyPayloads, quarantinedSlots, validationCalls };
   };
+
+  it("explicit false overrides package provider and permits replacement without provider calls", async (t) => {
+    const { result, deletedPackages, validationCalls } = await runRecoveryWithStatuses(t, {}, {
+      enabled: false, wasAssigned: true,
+    });
+    assert.equal(result.account, "first.pkg@example.test");
+    assert.equal(result.profile_name, "Profile First");
+    assert.equal(result.statusCheckEnabled, false);
+    assert.equal(result.statusProviderKey, null);
+    assert.deepEqual(validationCalls, []);
+    assert.deepEqual(deletedPackages, []);
+  });
+
+  it("current account returns profile and explicit disabled status before package override", async (t) => {
+    const { result, validationCalls, deletedPackages } = await runRecoveryWithStatuses(t, {}, {
+      enabled: false, current: true,
+    });
+    assert.equal(result.account, "first.pkg@example.test");
+    assert.equal(result.profile_name, "Profile First");
+    assert.equal(result.statusCheckEnabled, false);
+    assert.equal(result.statusProviderKey, null);
+    assert.deepEqual(validationCalls, []);
+    assert.deepEqual(deletedPackages, []);
+  });
+
+  it("initial activation returns selected profile and status control", async (t) => {
+    const { result, validationCalls } = await runRecoveryWithStatuses(t, {}, { enabled: false, initial: true });
+    assert.equal(result.profile_name, "Profile First");
+    assert.equal(result.status_check_enabled, false);
+    assert.deepEqual(validationCalls, []);
+  });
+
+  it("legacy null preserves package provider validation", async (t) => {
+    const { result, validationCalls } = await runRecoveryWithStatuses(t, {
+      "first.pkg@example.test": { status_type: "active" },
+    }, { enabled: null });
+    assert.equal(result.statusProviderKey, "fix_ades_status");
+    assert.deepEqual(validationCalls, ["first.pkg@example.test"]);
+  });
 
   it("cấp slot inactive (CẦN CHUYỂN TEAM) khi kho không còn slot active nào", async (t) => {
     const { result, deletedPackages, updatedOrderSlots, updatedKeyPayloads, quarantinedSlots } =

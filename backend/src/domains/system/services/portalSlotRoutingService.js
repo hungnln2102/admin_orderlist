@@ -403,7 +403,8 @@ async function findRoutingProviderForInput({ slotKey, input }) {
       .join({ ss: TABLES.ACCOUNT_SLOTS }, `ss.${SS.ID}`, `p.${P.ACCOUNT_SLOT_ID}`)
       .join({ a: TABLES.ACCOUNTS }, `a.${ACC.ID}`, `ss.${SS.ACCOUNT_ID}`)
       .where(`p.${P.ID}`, packageId)
-      .first(`p.${P.PROVIDER_BY_SLOT}`, `a.${ACC.ACCOUNT_USERNAME}`);
+      .first(`p.${P.PROVIDER_BY_SLOT}`, `ss.${SS.STATUS_CHECK_ENABLED}`, `a.${ACC.ACCOUNT_USERNAME}`);
+    if (slotKey === "adobe_check" && packageSlot?.[SS.STATUS_CHECK_ENABLED] === false) return { disabled: true };
     const providerKey = packageSlot?.[P.PROVIDER_BY_SLOT]?.[slotKey];
     const { getActiveSlots } = require("./otpPortalDispatcher");
     const configuredSlot = getActiveSlots().find((item) => item.slot_key === slotKey && item.enabled !== false);

@@ -448,6 +448,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       return { replacementRequired: wasAssigned, outOfStock: true };
     };
     const resolveStatusProvider = (slot, providerBySlot) => {
+      if (slot[S.STATUS_CHECK_ENABLED] === false) return null;
       const configured = providerBySlot?.adobe_check;
       if (configured) {
         const { getActiveSlots } = require("@/domains/system/services/otpPortalDispatcher");
@@ -510,7 +511,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
           else query.forShare();
         })
         .first(`slot.${S.PASSWORD}`, `slot.${S.STATUS_CHECK_ENABLED}`,
-          `slot.${S.STATUS_PROVIDER_KEY}`, `slot.${S.VARIANT_TAG}`, `slot.${S.STATUS}`, `account.${A.ACCOUNT_USERNAME}`);
+          `slot.${S.STATUS_PROVIDER_KEY}`, `slot.${S.PROFILE_NAME}`, `slot.${S.VARIANT_TAG}`, `slot.${S.STATUS}`, `account.${A.ACCOUNT_USERNAME}`);
       if (assignedSlot && String(assignedSlot[S.STATUS] || "").toUpperCase() !== "UNAVAILABLE") {
         const assignedAccount = assignedSlot[A.ACCOUNT_USERNAME];
         const normalizedAccount = String(assignedAccount || "").trim().toLowerCase();
@@ -549,6 +550,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
           return {
             account: assignedAccount,
             password: assignedSlot[S.PASSWORD] || "",
+            profile_name: assignedSlot[S.PROFILE_NAME] || null,
+            statusCheckEnabled: assignedSlot[S.STATUS_CHECK_ENABLED],
             statusProviderKey,
             slotId,
             packageBacked: Boolean(currentPackage),
@@ -568,7 +571,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       const assignedSlot = key.account_slot_id
         ? await trx(TABLES.ACCOUNT_SLOTS)
           .select(COLS.ACCOUNT_SLOTS.PASSWORD, COLS.ACCOUNT_SLOTS.BACKUP_EMAIL, COLS.ACCOUNT_SLOTS.TWO_FA, COLS.ACCOUNT_SLOTS.EXPIRED_AT,
-            S.STATUS)
+            S.STATUS, S.PROFILE_NAME, S.STATUS_CHECK_ENABLED)
           .where(COLS.ACCOUNT_SLOTS.ID, key.account_slot_id)
           .first()
         : null;
@@ -581,6 +584,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         already_activated: true,
         account: key.assigned_account,
         password: assignedSlot?.[COLS.ACCOUNT_SLOTS.PASSWORD] || "",
+        profile_name: assignedSlot?.[S.PROFILE_NAME] || null,
+        status_check_enabled: assignedSlot?.[S.STATUS_CHECK_ENABLED],
         backup_email: assignedSlot?.[COLS.ACCOUNT_SLOTS.BACKUP_EMAIL] || "",
         two_fa: assignedSlot?.[COLS.ACCOUNT_SLOTS.TWO_FA] || "",
         expired_at: assignedSlot?.[COLS.ACCOUNT_SLOTS.EXPIRED_AT] || null,
@@ -627,6 +632,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         "ss.status",
         "ss.expired_at",
         "ss." + COLS.ACCOUNT_SLOTS.STATUS_CHECK_ENABLED,
+        "ss." + S.PROFILE_NAME,
         "ss." + COLS.ACCOUNT_SLOTS.STATUS_PROVIDER_KEY,
         "acc.account_username"
       )
@@ -676,7 +682,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         const candidatePackage = availablePackages.find((entry) => String(entry.warehouseSlotId) === String(candidate.slot_id));
         const statusProviderKey = await resolveStatusProvider(candidate, candidatePackage?.providerBySlot);
         if (statusProviderKey !== "fix_ades_status") {
-          if (wasAssigned || missingSubscription) continue;
+          if (candidate[S.STATUS_CHECK_ENABLED] !== false && (wasAssigned || missingSubscription)) continue;
           slot = candidate;
           break;
         }
@@ -765,6 +771,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       return {
         account: assignedAccount,
         password: slot.slot_password || "",
+        profile_name: slot[S.PROFILE_NAME] || null,
+        statusCheckEnabled: slot[S.STATUS_CHECK_ENABLED],
         replaced: wasAssigned,
         statusProviderKey,
         slotId: slot.slot_id,
@@ -778,6 +786,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       success: true,
       account: assignedAccount,
       password: slot.slot_password || "",
+      profile_name: slot[S.PROFILE_NAME] || null,
+      status_check_enabled: slot[S.STATUS_CHECK_ENABLED],
       backup_email: slot.backup_email || "",
       two_fa: slot.two_fa || "",
       slot_index: slot.slot_index,

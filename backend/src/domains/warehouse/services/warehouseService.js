@@ -41,6 +41,7 @@ const listWarehouseAccounts = async () => {
       "ss." + SS.OTP_ENABLED,
       "ss." + SS.STATUS_CHECK_ENABLED,
       "ss." + SS.STATUS_PROVIDER_KEY,
+      "ss." + SS.PROFILE_NAME,
       "pn.name as display_name",
       `pn.${COLS.PRODUCT_NAMES.IS_PACKAGE}`,
       "pn.login_url as login_url",
@@ -102,6 +103,7 @@ const listWarehouseAccounts = async () => {
       otp_enabled: srv[SS.OTP_ENABLED],
       status_check_enabled: srv[SS.STATUS_CHECK_ENABLED],
       status_provider_key: srv[SS.STATUS_PROVIDER_KEY],
+      profile_name: srv[SS.PROFILE_NAME] || null,
       password: srv.password || "",
       backup_email: srv.backup_email || "",
       two_fa: srv.two_fa || "",
@@ -180,6 +182,7 @@ const createWarehouseAccount = async (payload) => {
         status: "AVAILABLE",
         otpEnabled: payload.otpEnabled,
         statusCheckEnabled: payload.statusCheckEnabled,
+        profileName: payload.profileName,
         statusProviderKey: payload.statusProviderKey,
         providerKey: payload.providerKey,
       });

@@ -254,7 +254,8 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
       });
     }
     let account = result.account || result.providerInput;
-    let details = result.validatedStatus || await validateAdobeSlot({ account, statusProviderKey: result.providerKey });
+    let details = result.statusCheckEnabled === false ? { status_type: "unchecked" }
+      : result.validatedStatus || await validateAdobeSlot({ account, statusProviderKey: result.providerKey });
     if (isRejectedAdobeStatus(details) && result.packageBacked && result.slotId) {
       const replacement = await activateKeyWithTransaction({
         keyCode: req.body?.code,
@@ -274,7 +275,8 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
       }
       result = replacement;
       account = result.account;
-      details = result.validatedStatus || await validateAdobeSlot({ account, statusProviderKey: result.statusProviderKey });
+      details = result.statusCheckEnabled === false ? { status_type: "unchecked" }
+        : result.validatedStatus || await validateAdobeSlot({ account, statusProviderKey: result.statusProviderKey });
     }
     if (isRejectedAdobeStatus(details)) {
       if (result.packageBacked && result.slotId) {
@@ -293,6 +295,8 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
       data: {
         account,
         password: result.password,
+        profile_name: result.profile_name || null,
+        status_check_enabled: result.statusCheckEnabled,
         ...details,
         status: details.status || "CHƯA XÁC MINH ĐƯỢC",
       },

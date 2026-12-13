@@ -17,6 +17,43 @@ test("Warehouse Integration Tests (V2)", async (t) => {
     await cleanupYoutubeLoginUrl();
     await db.destroy();
   });
+  await t.test("profile and status control persist through account and slot CRUD", async (slotTest) => {
+    const account = await warehouseService.createWarehouseAccount({
+      account: `profile_${Date.now()}@example.test`,
+      serviceName: "Youtube Premium", password: "test-only",
+      profileName: "  Profile Original  ", statusCheckEnabled: false,
+      statusProviderKey: "fix_ades_status",
+    });
+    slotTest.after(() => warehouseService.deleteWarehouseAccount(account.id));
+    const load = async () => (await warehouseService.listWarehouseAccounts())
+      .find((item) => Number(item.id) === Number(account.id)).services;
+    let [slot] = await load();
+    assert.equal(slot.profile_name, "Profile Original");
+    assert.equal(slot.status_check_enabled, false);
+    const updated = await warehouseService.updateWarehouseServiceSlot(slot.id, {
+      profileName: "  Profile Updated  ", statusCheckEnabled: true,
+    });
+    assert.equal(updated.profile_name, "Profile Updated");
+    assert.equal(updated.status_check_enabled, true);
+    assert.equal(updated.status_provider_key, "fix_ades_status");
+    [slot] = await load();
+    assert.equal(slot.profile_name, "Profile Updated");
+    const cleared = await warehouseService.updateWarehouseServiceSlot(slot.id, { profileName: " " });
+    assert.equal(cleared.profile_name, null);
+    assert.equal(cleared.status_check_enabled, true);
+    const added = await warehouseService.addServiceSlotToAccount(account.id, {
+      serviceName: "Youtube Premium", profileName: "Profile Added",
+      statusCheckEnabled: false, statusProviderKey: "fix_ades_status",
+    });
+    assert.equal(added.profile_name, "Profile Added");
+    assert.equal(added.status_check_enabled, false);
+    assert.equal((await load()).find((item) => item.id === added.id).profile_name, "Profile Added");
+    await assert.rejects(warehouseService.updateWarehouseServiceSlot(slot.id, {
+      profileName: "x".repeat(256),
+    }), /255/);
+    assert.equal((await load()).find((item) => item.id === slot.id).profile_name, null);
+  });
+
   await t.test("1. listWarehouseAccounts returns accounts structure properly", async () => {
     let accounts = await warehouseService.listWarehouseAccounts();
     assert.ok(Array.isArray(accounts));
