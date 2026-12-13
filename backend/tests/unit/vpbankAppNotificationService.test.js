@@ -43,9 +43,10 @@ test("VPBank identifies account and card aliases by kind, prefix and suffix", as
     { instrument_kind: "DEBIT_CARD", masked_suffix: "4786*2340", linked_financial_account_id: 1 },
     { instrument_kind: "DEBIT_CARD", masked_suffix: "4211*2340", linked_financial_account_id: 2 },
   ];
-  const trx = () => ({
+  const trx = (table) => ({
     where() { return this; },
-    select() { return rows; },
+    whereRaw() { return this; },
+    select() { return table === TABLES.BANK_INSTRUMENT_MAPPINGS ? rows : []; },
   });
   const route = (instrumentKind, mask) => resolveVpbankProductMappingInTrx(trx, {
     instrumentKind, parsedMask: parseAccountMask(mask),
@@ -80,8 +81,8 @@ test("VPBank App identifies stored debt instruments without a dedicated mapping"
   const route = (instrumentKind, mask) => resolveVpbankAppProductInTrx(trx, {
     instrumentKind, parsedMask: parseAccountMask(mask),
   });
-  assert.equal((await route("BANK_ACCOUNT", "91****98")).status, "MISSING_CREDIT_ACCOUNT");
-  assert.equal((await route("CARD", "4786********2340")).status, "MISSING_CREDIT_ACCOUNT");
+  assert.equal((await route("BANK_ACCOUNT", "91****98")).status, "RESOLVED");
+  assert.equal((await route("CARD", "4786********2340")).status, "RESOLVED");
   assert.equal((await route("CARD", "4786********8181")).status, "UNMAPPED");
   assert.equal((await route("BANK_ACCOUNT", "9180034798")).status, "UNMAPPED");
 
@@ -195,4 +196,14 @@ test("requireVpbankMobileIngestKey enforces configured API key with timing-safe 
     if (previous === undefined) delete process.env.VPBANK_MOBILE_INGEST_KEY;
     else process.env.VPBANK_MOBILE_INGEST_KEY = previous;
   }
+});
+
+
+test("manual observation reconciliation only exposes complete finite review values", () => {
+  const { observationReconciliation, matchesAppBankAccount } = require("../../src/domains/finance/services/vpbankAppProductService");
+  assert.equal(observationReconciliation({}), undefined);
+  assert.equal(observationReconciliation({ reconciliation: { status: "REVIEW_REQUIRED", difference: "10000" } }), undefined);
+  const reconciliation = { status: "REVIEW_REQUIRED", difference: 10000, internalDebtAfter: 24325652, observedDebt: 24335652 };
+  assert.deepEqual(observationReconciliation({ reconciliation }), reconciliation);
+  assert.equal(matchesAppBankAccount("9180034998", { kind: "PREFIX_SUFFIX", prefix: "9199", suffix: "98" }), false);
 });

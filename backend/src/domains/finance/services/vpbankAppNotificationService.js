@@ -72,6 +72,22 @@ async function linkPersonalVpbankTransferInTrx(trx, account, log) {
     [T.METADATA]: { ...log[T.METADATA], vpbankTransfer: { ...transfer, emailReceiptId: receipt[E.ID] } },
     [T.UPDATED_AT]: trx.fn.now(),
   });
+  if (outgoing && transfer.sourceAccountNumber === accountNumber
+      && /^\d{4,20}$/.test(String(transfer.destinationAccountNumber || ""))
+      && transfer.debitAmount === transfer.creditAmount && (!transfer.currency || transfer.currency === "VND")) {
+    const D = COLS.PERSONAL_DEBTS;
+    const targets = await trx(TABLES.PERSONAL_DEBTS).where(D.DEBT_KIND, "OVERDRAFT")
+      .whereRaw("LOWER(BTRIM(??)) = ?", [D.BANK_NAME, "vpbank"])
+      .where(D.DEBT_ACCOUNT_NUMBER, transfer.destinationAccountNumber).limit(2).select(D.ID);
+    const references = String(transfer.referenceCode || "").toUpperCase().split(/\s*\/\s*/)
+      .filter((reference) => /^[A-Z0-9][A-Z0-9_-]{5,63}$/.test(reference));
+    if (targets.length === 1 && references.length === 1) await publishEventInTrx(trx, {
+      eventName: EVENTS.VPBANK_DEBT_REPAYMENT_REQUESTED, aggregateType: "PERSONAL_DEBT", aggregateId: targets[0][D.ID],
+      action: "VERIFIED_TRANSFER", source: "VPBANK_EMAIL_SYNC",
+      payload: { debtId: Number(targets[0][D.ID]), transactionId: Number(log[T.ID]), emailReceiptId: Number(receipt[E.ID]),
+        bankReference: references[0], amount: Number(log[T.AMOUNT]) },
+    });
+  }
   await publishEventInTrx(trx, {
     eventName: EVENTS.FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED,
     aggregateType: "FINANCE_PERSONAL_DEBIT",
@@ -604,15 +620,6 @@ async function processVpbankAppNotification(payload = {}) {
         || (product.target === "PERSONAL_BANK_ACCOUNT"
           && String(bankMatch.account[A.ID]) !== String(product.mapping[M.LINKED_FINANCIAL_ACCOUNT_ID]))))) {
       return { applied: false, duplicate: false, reason: "AMBIGUOUS_ACCOUNT", accountMask: normalized.accountMask };
-    }
-    if (product.status === "MISSING_CREDIT_ACCOUNT") {
-      return {
-        applied: false,
-        duplicate: false,
-        reason: "MISSING_CREDIT_ACCOUNT",
-        message: "Đã khớp hồ sơ nợ VPBank. Hồ sơ chưa liên kết sổ tín dụng đang hoạt động.",
-        accountMask: normalized.accountMask,
-      };
     }
     if (product.status === "AMBIGUOUS" || product.status === "INVALID_TARGET") {
       return {

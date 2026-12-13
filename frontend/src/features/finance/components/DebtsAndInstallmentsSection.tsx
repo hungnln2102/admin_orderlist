@@ -568,6 +568,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                 const statement = vpbank?.latestStatement;
                 const observedLimit = vpbank?.availableLimit ?? null;
                 const overdraft = item.vpbankOverdraft?.appBalanceObservation;
+                const reconciliation = overdraft?.reconciliation;
                 const vpbankKind = item.isPayable && /^vpbank$/i.test(item.bankName?.trim() ?? "")
                   && (item.debtKind === "CREDIT_CARD" || item.debtKind === "OVERDRAFT")
                   ? item.debtKind : null;
@@ -662,6 +663,14 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                               <span className="ml-2 text-slate-400">{formatDateVN(overdraft.observedAt)}</span>
                             </dt>
                             <dd className="font-mono font-semibold text-rose-300">{formatVND(overdraft.amount)}</dd>
+                          </div>
+                        )}
+                        {reconciliation?.status === "REVIEW_REQUIRED"
+                          && Number.isFinite(reconciliation.difference)
+                          && reconciliation.difference !== 0 && (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-amber-300">
+                            <dt>Chênh lệch cần đối soát</dt>
+                            <dd className="font-mono font-semibold">{formatVND(reconciliation.difference)}</dd>
                           </div>
                         )}
                         {observedUsed !== null && (

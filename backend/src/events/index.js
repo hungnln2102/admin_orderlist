@@ -40,6 +40,7 @@ function registerAllSubscribers() {
   registerSupplierEventSubscribers();
   registerTelegramSubscriber();
   registerWarehouseEventSubscribers();
+  require("./subscribers/vpbankDebtRepaymentSubscriber").registerVpbankDebtRepaymentSubscriber();
   registerDailySummaryListeners();
   registerRealtimeSubscriber();
 

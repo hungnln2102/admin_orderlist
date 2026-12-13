@@ -58,6 +58,12 @@ export interface VpbankInstrumentConfig {
 export interface VpbankAppBalanceObservation {
   amount: number;
   observedAt: string;
+  reconciliation?: {
+    status: "REVIEW_REQUIRED";
+    difference: number;
+    internalDebtAfter: number;
+    observedDebt: number;
+  } | null;
 }
 
 export interface VpbankCreditObservation {

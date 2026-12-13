@@ -706,7 +706,7 @@ const COLS = {
     SUMMARY: "summary", CREATED_AT: "created_at", COMPLETED_AT: "completed_at",
   },
   CREDIT_RECONCILIATION_RECORDS: {
-    ID: "id", ACCOUNT_ID: "account_id", STATEMENT_ID: "statement_id", SOURCE_KIND: "source_kind", SOURCE_REFERENCE: "source_reference",
+    ID: "id", ACCOUNT_ID: "account_id", PERSONAL_DEBT_ID: "personal_debt_id", STATEMENT_ID: "statement_id", SOURCE_KIND: "source_kind", SOURCE_REFERENCE: "source_reference",
     EXPECTED_AMOUNT: "expected_amount", OBSERVED_AMOUNT: "observed_amount", STATUS: "status", EVIDENCE: "evidence", CREATED_AT: "created_at",
   },
   PACKAGE_SLOT_DAILY_LOGS: {

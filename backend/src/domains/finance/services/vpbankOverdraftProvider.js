@@ -1,6 +1,6 @@
 const { db, TABLES, COLS } = require("@/db");
 const { recordOverdraftInterestCollectionInTrx } = require("../credit/creditLedgerService");
-const { getLatestVpbankAppBalanceObservations } = require("./vpbankAppProductService");
+const { getLatestVpbankAppBalanceObservations, observationReconciliation } = require("./vpbankAppProductService");
 
 const KIND = "OVERDRAFT_INTEREST_COLLECTION";
 const ACCOUNT = COLS.CREDIT_ACCOUNTS;
@@ -90,6 +90,7 @@ async function getVpbankOverdraftProfiles(assets, connection = db) {
     appBalanceObservation: {
       amount: row[OBS.EVIDENCE].observedBalanceAfter,
       observedAt: row[OBS.EVIDENCE].occurredAt,
+      ...(observationReconciliation(row[OBS.EVIDENCE]) ? { reconciliation: observationReconciliation(row[OBS.EVIDENCE]) } : {}),
     },
   }]));
 }
@@ -133,12 +134,12 @@ async function getVpbankOverdraftLogs(limit, connection = db) {
     note: "",
   }));
   const observations = await connection({ observation: TABLES.CREDIT_RECONCILIATION_RECORDS })
-    .join({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `observation.${OBS.ACCOUNT_ID}`)
+    .leftJoin({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `observation.${OBS.ACCOUNT_ID}`)
     .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, function joinDebt() {
-      this.on(`asset.${ASSET.ID}`, "=", connection.raw("COALESCE(??, ??)", [`account.${ACCOUNT.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`]));
+      this.on(`asset.${ASSET.ID}`, "=", connection.raw("COALESCE(??, ??, ??)", [`observation.${OBS.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`]));
     })
-    .where(`account.${ACCOUNT.PRODUCT_KIND}`, "OVERDRAFT")
-    .where(`observation.${OBS.SOURCE_KIND}`, "VPBANK_APP_NOTIFICATION")
+    .whereRaw("COALESCE(??, ??) = ?", [`account.${ACCOUNT.PRODUCT_KIND}`, `asset.${ASSET.DEBT_KIND}`, "OVERDRAFT"])
+    .whereIn(`observation.${OBS.SOURCE_KIND}`, ["VPBANK_APP_NOTIFICATION", "VPBANK_MANUAL_LINK"])
     .whereRaw("?? ->> 'observationKind' = ?", [`observation.${OBS.EVIDENCE}`, "OVERDRAFT_INTEREST_DEBIT"])
     .whereNotExists(connection({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
       .whereColumn(`entry.${LEDGER.ACCOUNT_ID}`, `observation.${OBS.ACCOUNT_ID}`)

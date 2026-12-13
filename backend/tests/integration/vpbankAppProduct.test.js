@@ -23,6 +23,9 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   test("VPBank app observations expose the latest credit limit without posting debt", async () => {
     const rollbackFixture = new Error("Rollback VPBank app observation test fixture");
     await assert.rejects(withTransaction(async (trx) => {
+      // Seeded test templates contain real VPBank aliases; isolate this fixture within its rollback.
+      await trx(TABLES.BANK_INSTRUMENT_MAPPINGS).where("provider", "VPBANK").update({ status: "INACTIVE" });
+      await trx(TABLES.PERSONAL_DEBTS).whereILike("bank_name", "VPBank").update({ bank_name: "Fixture isolated" });
       const [asset] = await trx(TABLES.PERSONAL_DEBTS).insert({
         name: "VPBank app test card",
         debt_kind: "CREDIT_CARD",
@@ -48,7 +51,19 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           instrumentKind: product.instrument === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "CARD",
           parsedMask: parseAccountMask(product.kind === "OVERDRAFT" ? "91****98" : "4786********2340"),
         });
-        assert.equal((await resolveAppProduct()).status, "MISSING_CREDIT_ACCOUNT");
+        assert.equal((await resolveAppProduct()).status, "RESOLVED");
+        const direct = await resolveAppProduct();
+        assert.equal(direct.creditAccount, null);
+        assert.equal(Number(direct.personalDebt.id), Number(product.assetId));
+        const directObservation = await recordVpbankCreditObservationInTrx(trx, direct, {
+          businessKey: `DIRECT-${product.assetId}`, direction: "INFLOW", amount: 100000,
+          balance: -2000000, accountMask: product.kind === "OVERDRAFT" ? "91****98" : "4786********2340",
+          occurredAt: new Date("2026-12-01T00:00:00Z"), content: "Direct target only",
+        });
+        assert.equal(directObservation.applied, true);
+        const directRow = await trx(TABLES.CREDIT_RECONCILIATION_RECORDS).where("id", directObservation.creditObservationId).first();
+        assert.equal(Number(directRow.personal_debt_id), Number(product.assetId));
+        assert.equal(directRow.account_id, null);
         const [account] = await trx(TABLES.CREDIT_ACCOUNTS).insert({
           display_name: `VPBank ${product.kind} test`,
           personal_debt_id: product.assetId,

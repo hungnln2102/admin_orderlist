@@ -13,7 +13,19 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   const { saveMailboxConfig } = require("@/domains/finance/services/vpbankMailboxConfigService");
   const { ingestEmailMessage } = require("@/domains/finance/services/vpbankEmailIngestionService");
   const { getVpbankCreditHistory } = require("@/domains/finance/services/vpbankCreditProvider");
-  test.after(() => db.destroy());
+  let seededDebtIds = [];
+  let seededMappings = [];
+  test.before(async () => {
+    seededDebtIds = await db(TABLES.PERSONAL_DEBTS).whereILike("bank_name", "VPBank").pluck("id");
+    seededMappings = await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where({ provider: "VPBANK", status: "ACTIVE" }).pluck("id");
+    if (seededDebtIds.length) await db(TABLES.PERSONAL_DEBTS).whereIn("id", seededDebtIds).update({ bank_name: "Fixture isolated" });
+    if (seededMappings.length) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).whereIn("id", seededMappings).update({ status: "INACTIVE" });
+  });
+  test.after(async () => {
+    if (seededDebtIds.length) await db(TABLES.PERSONAL_DEBTS).whereIn("id", seededDebtIds).update({ bank_name: "VPBank" });
+    if (seededMappings.length) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).whereIn("id", seededMappings).update({ status: "ACTIVE" });
+    await db.destroy();
+  });
 
   test("VPBank ingestion uses an isolated database and restores mailbox configuration", async () => {
     const originalKey = process.env.VPBANK_MAILBOX_ENCRYPTION_KEY;
@@ -189,8 +201,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       if (creditDebtAssetId || replayDebtAssetId) {
         await db(TABLES.DEBT_PAYMENT_LOGS).whereIn("reference_code", [creditReference, replayReference]).del();
       }
-      if (creditDebtAssetId) await db(TABLES.PERSONAL_DEBTS).where("id", creditDebtAssetId).del();
-      if (replayDebtAssetId) await db(TABLES.PERSONAL_DEBTS).where("id", replayDebtAssetId).del();
+      if (creditDebtAssetId) await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where("personal_debt_id", creditDebtAssetId).del(); await db(TABLES.PERSONAL_DEBTS).where("id", creditDebtAssetId).del();
+      if (replayDebtAssetId) await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where("personal_debt_id", replayDebtAssetId).del(); await db(TABLES.PERSONAL_DEBTS).where("id", replayDebtAssetId).del();
       if (mappingId) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("id", mappingId).del();
       if (ambiguousMappingId) await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("id", ambiguousMappingId).del();
       if (ambiguousAccountId) await db(TABLES.FINANCIAL_ACCOUNTS).where("id", ambiguousAccountId).del();
@@ -357,6 +369,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
       if (assetId) {
         await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
+        await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where("personal_debt_id", assetId).del();
         await db(TABLES.PERSONAL_DEBTS).where("id", assetId).del();
       }
     }
@@ -386,7 +399,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           subject: "VPBank VISA Super Shopee Platinum Credit statement",
           html: `<p>VISA *2340</p><p>Statement period: ${start} to ${end}</p><table><tr><td>Closing balance</td><td>-${closing} VND</td></tr></table>`,
         }, { mailboxAlias });
-        assert.equal(result.status, "APPLIED");
+        assert.equal(result.status, "APPLIED", JSON.stringify(result));
       }
 
       await db(TABLES.DEBT_PAYMENT_LOGS).insert([
@@ -420,6 +433,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       if (assetId) {
         await db(TABLES.DEBT_PAYMENT_LOGS).where({ target_type: "PERSONAL_DEBT", target_id: assetId }).del();
         await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
+        await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where("personal_debt_id", assetId).del();
         await db(TABLES.PERSONAL_DEBTS).where("id", assetId).del();
       }
     }
@@ -487,6 +501,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       await db(TABLES.EMAIL_SYNC_CHECKPOINTS).where({ mailbox_alias: mailboxAlias }).del();
       if (assetId) {
         await db(TABLES.DOMAIN_EVENT_STORE).where({ source: "VPBANK_CREDIT", aggregate_id: String(assetId) }).del();
+        await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where("personal_debt_id", assetId).del();
         await db(TABLES.PERSONAL_DEBTS).where("id", assetId).del();
       }
     }

@@ -49,7 +49,7 @@ jobs:
           TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/admin_ci_test
         run: |
           DATABASE_URL="$TEST_DATABASE_URL" npm run migrate
-          npm run test:integration -- tests/integration/vpbankEmailIngestion.test.js tests/integration/webhook_financial_account_balance.test.js
+          npm run test:integration -- tests/integration/vpbankEmailIngestion.test.js tests/integration/webhook_financial_account_balance.test.js tests/integration/vpbankAppProduct.test.js tests/integration/vpbankAppNotification.test.js tests/integration/vpbankDirectDebtObservation.test.js tests/integration/vpbankVerifiedDebtPayment.test.js tests/integration/vpbankAutomaticDebtRepayment.test.js
       - name: Verify warehouse assignment synchronization against PostgreSQL
         working-directory: backend
         env:

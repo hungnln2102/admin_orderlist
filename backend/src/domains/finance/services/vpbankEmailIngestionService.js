@@ -83,8 +83,11 @@ async function resolveInstrumentMappingInTrx(trx, { instrumentKind, maskedSuffix
   if (matched.length) {
     const [first] = matched;
     if ((matched.length !== results.length && cardMask && accountNumber)
-      || matched.some(({ mapping }) => [C_MAP.LINKED_CREDIT_ACCOUNT_ID, C_MAP.LINKED_FINANCIAL_ACCOUNT_ID]
-        .some((field) => String(mapping[field]) !== String(first.mapping[field])))) return { ambiguous: true };
+      || matched.some((candidate) => candidate.target !== first.target
+        || String(candidate.personalDebt?.[C_ASSET.ID] ?? candidate.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID]
+          ?? candidate.mapping?.[C_MAP.LINKED_CREDIT_ACCOUNT_ID] ?? candidate.mapping?.[C_MAP.LINKED_FINANCIAL_ACCOUNT_ID])
+          !== String(first.personalDebt?.[C_ASSET.ID] ?? first.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID]
+            ?? first.mapping?.[C_MAP.LINKED_CREDIT_ACCOUNT_ID] ?? first.mapping?.[C_MAP.LINKED_FINANCIAL_ACCOUNT_ID]))) return { ambiguous: true };
     return first;
   }
   if (cardMask && accountResult && cardResult) return { ambiguous: true };
@@ -278,7 +281,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     ? { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" }
     : await recordVpbankCreditEmail(trx, {
     parsed, subject, receiptId, existingReceipt,
-    linkedPersonalAssetId: configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID]
+    linkedPersonalAssetId: configured.personalDebt?.[C_ASSET.ID] ?? configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_DEBT_ID]
       ?? configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.PERSONAL_ASSET_ID],
     receivedAt: emailData.receivedAt || existingReceipt?.[C_REC.RECEIVED_AT] || emailData.date || Date.now(),
   });
@@ -286,7 +289,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     let failureCode = vpbankCredit.failureCode || null;
     let creditObservationId = null;
     const creditMask = parsed.cardMask || (parsed.maskedSuffix ? `*${parsed.maskedSuffix}` : null);
-    if (!failureCode && configured.creditAccount && creditMask
+    if (!failureCode && (configured.creditAccount || configured.personalDebt) && creditMask
       && parsed.documentKind === "CREDIT_CARD_TRANSACTION" && Number.isSafeInteger(parsed.availableLimitObserved)) {
       const normalized = validateAndNormalizePayload({
         accountMask: creditMask,
@@ -301,6 +304,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       const observation = await recordVpbankCreditObservationInTrx(trx, {
         target: "CREDIT_CARD",
         creditAccount: configured.creditAccount,
+        personalDebt: configured.personalDebt,
       }, { ...normalized, fromEmail: true, emailReceiptId: receiptId });
       creditObservationId = observation.creditObservationId ?? null;
       if (!observation.applied) failureCode = observation.reason;
@@ -412,7 +416,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       }
     }
   }
-  if (!failureCode && !mapping && !personalDebtAsset) failureCode = "UNMAPPED_BANK_INSTRUMENT";
+  if (!failureCode && !mapping && !personalDebtAsset && !configured.personalDebt) failureCode = "UNMAPPED_BANK_INSTRUMENT";
   if (failureCode) {
     await trx(TABLES.EMAIL_INGESTION_RECEIPTS)
       .where("id", receiptId)
@@ -470,13 +474,11 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       throw new Error("Personal debt reference appeared during ingestion. Retry for reconciliation.");
     }
     personalDebtPaymentLogId = debtResult.logId;
-  } else if (mapping?.linked_credit_account_id) {
-    const creditAccountId = Number(mapping.linked_credit_account_id);
-    const creditAccount = await trx(TABLES.CREDIT_ACCOUNTS)
-      .where(COLS.CREDIT_ACCOUNTS.ID, creditAccountId)
-      .first();
-    if (!creditAccount) throw new Error("Mapped credit account không tồn tại");
-    if (creditAccount[COLS.CREDIT_ACCOUNTS.PRODUCT_KIND] === "OVERDRAFT") {
+  } else if (mapping?.linked_credit_account_id || configured.personalDebt) {
+    const creditAccountId = Number(mapping?.linked_credit_account_id || configured.creditAccount?.[COLS.CREDIT_ACCOUNTS.ID]);
+    const creditAccount = configured.creditAccount || (creditAccountId ? await trx(TABLES.CREDIT_ACCOUNTS)
+      .where(COLS.CREDIT_ACCOUNTS.ID, creditAccountId).first() : null);
+    if (configured.target === "OVERDRAFT" || creditAccount?.[COLS.CREDIT_ACCOUNTS.PRODUCT_KIND] === "OVERDRAFT") {
       const hasEvidence = Number.isSafeInteger(parsed.observedBalanceAfter) && parsed.occurredAt
         && (parsed.direction === "INFLOW" || parsed.direction === "OUTFLOW");
       let result;
@@ -490,14 +492,14 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
           bankReference: parsed.referenceCode,
           content: parsed.merchantNormalized,
         });
-        result = await recordVpbankCreditObservationInTrx(trx, { target: "OVERDRAFT", creditAccount },
+        result = await recordVpbankCreditObservationInTrx(trx, { target: "OVERDRAFT", creditAccount, personalDebt: configured.personalDebt },
           { ...normalized, fromEmail: true, emailReceiptId: receiptId });
       }
       if (!result?.applied) {
         const failureCode = result?.reason || "VPBANK_OVERDRAFT_EVIDENCE_INCOMPLETE";
         await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
           [C_REC.STATUS]: "MANUAL_REVIEW",
-          [C_REC.INSTRUMENT_MAPPING_ID]: mapping[C_MAP.ID],
+          [C_REC.INSTRUMENT_MAPPING_ID]: mapping?.[C_MAP.ID] ?? null,
           [C_REC.FAILURE_CODE]: failureCode,
           [C_REC.TERMINAL_AT]: trx.fn.now(),
           [C_REC.UPDATED_AT]: trx.fn.now(),
@@ -550,7 +552,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       if (!result.applied) {
         await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
           [C_REC.STATUS]: "MANUAL_REVIEW",
-          [C_REC.INSTRUMENT_MAPPING_ID]: mapping[C_MAP.ID],
+          [C_REC.INSTRUMENT_MAPPING_ID]: mapping?.[C_MAP.ID] ?? null,
           [C_REC.FAILURE_CODE]: result.reason,
           [C_REC.TERMINAL_AT]: trx.fn.now(),
           [C_REC.UPDATED_AT]: trx.fn.now(),

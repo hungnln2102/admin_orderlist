@@ -1,6 +1,6 @@
 const { db, TABLES, COLS } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
-const { getLatestVpbankAppBalanceObservations } = require("./vpbankAppProductService");
+const { getLatestVpbankAppBalanceObservations, observationReconciliation } = require("./vpbankAppProductService");
 
 const PROVIDER = "VPBANK_CREDIT";
 const CARD_SUFFIX = "2340";
@@ -15,7 +15,8 @@ function vietnamDate(instant) {
 
 function isVpbankCreditAsset(asset) {
   return (!asset.type || asset.type === "DEBT_PAYABLE")
-    && asset[ASSETS.DEBT_KIND] === "CREDIT_CARD"
+    && (asset[ASSETS.DEBT_KIND] === "CREDIT_CARD"
+      || (asset[ASSETS.DEBT_KIND] === "PERSONAL_EXTERNAL" && /^\d{4}$/.test(String(asset[ASSETS.CARD_LAST_DIGITS] || ""))))
     && /^vpbank$/i.test(String(asset[ASSETS.BANK_NAME] || "").trim())
     && Number(asset[ASSETS.DEBT_INITIAL_LIMIT]) > 0;
 }
@@ -188,6 +189,7 @@ async function getVpbankCreditHistory(assets, limit = 50, connection = db) {
       appBalanceObservation: latestAppObservation ? {
         amount: latestAppObservation.observedBalanceAfter,
         observedAt: latestAppObservation.occurredAt,
+      ...(observationReconciliation(latestAppObservation) ? { reconciliation: observationReconciliation(latestAppObservation) } : {}),
       } : null,
       latestStatement: history[0]?.snapshot ?? null,
     });

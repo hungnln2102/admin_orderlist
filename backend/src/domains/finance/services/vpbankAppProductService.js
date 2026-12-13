@@ -51,7 +51,7 @@ async function resolveVpbankProductMappingInTrx(trx, { parsedMask, instrumentKin
     .select("*");
 
   const matches = mappings.filter((mapping) => maskMatches(mapping, parsedMask, instrumentKind, appNotification));
-  if (matches.length === 0) return { status: "UNMAPPED", target: null, mapping: null };
+  if (matches.length === 0) return resolveVpbankDebtProfileInTrx(trx, { parsedMask, instrumentKind, appNotification });
   const targetKeys = new Set(matches.map((mapping) => mapping[M.LINKED_CREDIT_ACCOUNT_ID]
     ? `credit:${mapping[M.LINKED_CREDIT_ACCOUNT_ID]}`
     : `financial:${mapping[M.LINKED_FINANCIAL_ACCOUNT_ID]}`));
@@ -78,8 +78,8 @@ async function resolveVpbankProductMappingInTrx(trx, { parsedMask, instrumentKin
 
 function matchesAppBankAccount(account, mask) {
   if (mask.kind === "EXACT") return account === mask.digits;
-  return account.length >= 4 && mask.kind === "PREFIX_SUFFIX"
-    && account.startsWith(mask.prefix.slice(0, 2)) && account.endsWith(mask.suffix.slice(-2));
+  return mask.kind === "PREFIX_SUFFIX" && account.length >= Math.max(4, mask.prefix.length + mask.suffix.length)
+    && account.startsWith(mask.prefix) && account.endsWith(mask.suffix);
 }
 
 function matchesAppCard(card, mask) {
@@ -87,11 +87,10 @@ function matchesAppCard(card, mask) {
   return suffix.length === 4 && card.endsWith(suffix);
 }
 
-async function resolveVpbankAppProductInTrx(trx, normalized) {
-  const mapped = await resolveVpbankProductMappingInTrx(trx, { ...normalized, appNotification: true });
-  const { instrumentKind, parsedMask } = normalized;
-  if (!instrumentKind || ["AMBIGUOUS", "INVALID_TARGET"].includes(mapped.status)) return mapped;
-
+async function resolveVpbankDebtProfileInTrx(trx, { instrumentKind, parsedMask } = {}) {
+  if (!parsedMask || !["BANK_ACCOUNT", "CARD", "CREDIT_CARD"].includes(instrumentKind)) {
+    return { status: "UNMAPPED", target: null, mapping: null };
+  }
   const overdraft = instrumentKind === "BANK_ACCOUNT";
   const productKind = overdraft ? "OVERDRAFT" : "CREDIT_CARD";
   const debts = await trx(TABLES.PERSONAL_DEBTS)
@@ -101,62 +100,79 @@ async function resolveVpbankAppProductInTrx(trx, normalized) {
     ? debt[D.DEBT_KIND] === "OVERDRAFT" && matchesAppBankAccount(digits(debt[D.DEBT_ACCOUNT_NUMBER]), parsedMask)
     : ["CREDIT_CARD", "PERSONAL_EXTERNAL"].includes(debt[D.DEBT_KIND])
       && matchesAppCard(digits(debt[D.CARD_LAST_DIGITS]), parsedMask));
-  if (!matches.length) return mapped;
-  if (matches.length > 1 || (mapped.status === "RESOLVED" && mapped.target !== productKind)) {
-    return { status: "AMBIGUOUS" };
-  }
-
+  if (!matches.length) return { status: "UNMAPPED", target: null, mapping: null };
+  if (matches.length > 1) return { status: "AMBIGUOUS", target: null };
   const debt = matches[0];
-  const credits = await trx(TABLES.CREDIT_ACCOUNTS)
-    .where(C.STATUS, "ACTIVE")
-    .where(C.PRODUCT_KIND, productKind)
+  const credits = await trx(TABLES.CREDIT_ACCOUNTS).where(C.STATUS, "ACTIVE").where(C.PRODUCT_KIND, productKind)
     .where((query) => {
       query.where(C.PERSONAL_DEBT_ID, debt[D.ID]);
-      if (debt[D.LEGACY_PERSONAL_ASSET_ID] != null) {
-        query.orWhere((legacy) => legacy.whereNull(C.PERSONAL_DEBT_ID)
-          .where(C.PERSONAL_ASSET_ID, debt[D.LEGACY_PERSONAL_ASSET_ID]));
-      }
+      if (debt[D.LEGACY_PERSONAL_ASSET_ID] != null) query.orWhere((legacy) => legacy.whereNull(C.PERSONAL_DEBT_ID)
+        .where(C.PERSONAL_ASSET_ID, debt[D.LEGACY_PERSONAL_ASSET_ID]));
     });
-  if (credits.length > 1 || (mapped.creditAccount && !credits.some((credit) => credit[C.ID] === mapped.creditAccount[C.ID]))) {
-    return { status: "AMBIGUOUS" };
+  if (credits.length > 1) return { status: "AMBIGUOUS", target: null };
+  return { status: "RESOLVED", target: productKind, personalDebt: debt, creditAccount: credits[0] || null, mapping: null };
+}
+
+async function resolveVpbankAppProductInTrx(trx, normalized) {
+  const mapped = await resolveVpbankProductMappingInTrx(trx, { ...normalized, appNotification: true });
+  if (!normalized.instrumentKind || ["AMBIGUOUS", "INVALID_TARGET"].includes(mapped.status)) return mapped;
+  const direct = await resolveVpbankDebtProfileInTrx(trx, normalized);
+  if (direct.status === "AMBIGUOUS") return direct;
+  if (direct.status !== "RESOLVED") return mapped;
+  if (mapped.status === "RESOLVED" && (mapped.target !== direct.target ||
+      (mapped.creditAccount && String(mapped.creditAccount[C.ID]) !== String(direct.creditAccount?.[C.ID])))) {
+    return { status: "AMBIGUOUS", target: null };
   }
-  if (!credits.length) return { status: "MISSING_CREDIT_ACCOUNT" };
-  return { status: "RESOLVED", target: productKind, creditAccount: credits[0] };
+  return { ...direct, mapping: mapped.mapping };
 }
 
 /** Stores an observation for a card/overdraft notification without creating debt. */
 async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
-  if (!resolved || !resolved.creditAccount || !normalized?.businessKey) {
-    throw new Error("VPBank credit observation requires a resolved mapping and business key");
+  if (!resolved || (!resolved.creditAccount && !resolved.personalDebt) || !normalized?.businessKey) {
+    throw new Error("VPBank observation requires a resolved debt or credit target and business key");
   }
-  const accountId = Number(resolved.creditAccount[C.ID]);
-  const account = await trx(TABLES.CREDIT_ACCOUNTS)
-    .where(C.ID, accountId)
-    .where(C.STATUS, "ACTIVE")
-    .forUpdate()
-    .first(C.ID, C.PERSONAL_DEBT_ID, C.PERSONAL_ASSET_ID);
-  if (!account) return { applied: false, duplicate: false, reason: "INVALID_PRODUCT_TARGET" };
-
+  const accountId = resolved.creditAccount ? Number(resolved.creditAccount[C.ID]) : null;
+  const debtId = resolved.personalDebt ? Number(resolved.personalDebt[D.ID]) : resolved.creditAccount?.[C.PERSONAL_DEBT_ID];
+  const debt = debtId ? await trx(TABLES.PERSONAL_DEBTS).where(D.ID, debtId).forUpdate().first(D.ID) : null;
+  const account = accountId ? await trx(TABLES.CREDIT_ACCOUNTS).where(C.ID, accountId)
+    .where(C.STATUS, "ACTIVE").forUpdate().first(C.ID, C.PERSONAL_DEBT_ID, C.PERSONAL_ASSET_ID) : null;
+  if (!debt && !account) return { applied: false, duplicate: false, reason: "INVALID_PRODUCT_TARGET" };
+  const targetRows = () => trx(TABLES.CREDIT_RECONCILIATION_RECORDS).where((query) => {
+    if (debt) {
+      query.where(R.PERSONAL_DEBT_ID, debtId);
+      query.orWhereIn(R.ACCOUNT_ID, trx(TABLES.CREDIT_ACCOUNTS).select(C.ID).where(C.PERSONAL_DEBT_ID, debtId));
+      if (accountId) query.orWhere(R.ACCOUNT_ID, accountId);
+    } else query.where(R.ACCOUNT_ID, accountId);
+  });
+  const sourceKind = normalized.sourceKind || SOURCE;
   const result = (row, duplicate) => ({
     applied: true,
     duplicate,
     creditAccountId: accountId,
+    personalDebtId: debtId ? Number(debtId) : null,
     creditObservationId: Number(row[R.ID]),
     productKind: resolved.target,
   });
-  const existing = await trx(TABLES.CREDIT_RECONCILIATION_RECORDS)
-    .where(R.ACCOUNT_ID, accountId)
-    .where(R.SOURCE_KIND, SOURCE)
-    .where(R.SOURCE_REFERENCE, normalized.businessKey)
+  const existing = await targetRows()
+    .whereIn(R.SOURCE_KIND, [SOURCE, "VPBANK_MANUAL_LINK"])
+    .where((query) => query.where(R.SOURCE_REFERENCE, normalized.businessKey)
+      .orWhereRaw("jsonb_exists(?? -> 'matchedKeys', ?)", [R.EVIDENCE, normalized.businessKey])
+      .orWhereRaw("?? ->> 'matchedKey' = ?", [R.EVIDENCE, normalized.businessKey]))
     .first();
-  if (existing) return result(existing, true);
+  if (existing) {
+    const evidence = existing[R.EVIDENCE] || {};
+    if (Number(existing[R.OBSERVED_AMOUNT]) !== normalized.amount || evidence.direction !== normalized.direction
+        || Number(evidence.observedBalanceAfter) !== normalized.balance) {
+      throw new Error("VPBank observation reference conflicts with stored evidence");
+    }
+    return result(existing, true);
+  }
 
   if (normalized.occurredAt instanceof Date) {
     const instant = normalized.occurredAt.getTime();
     const source = normalized.fromEmail ? "EMAIL" : "APP";
-    const candidates = await trx(TABLES.CREDIT_RECONCILIATION_RECORDS)
-      .where(R.ACCOUNT_ID, accountId)
-      .where(R.SOURCE_KIND, SOURCE)
+    const candidates = await targetRows()
+      .whereIn(R.SOURCE_KIND, [SOURCE, "VPBANK_MANUAL_LINK"])
       .where(R.OBSERVED_AMOUNT, normalized.amount)
       .whereRaw("?? ->> 'direction' = ?", [R.EVIDENCE, normalized.direction])
       .whereRaw("?? ->> 'observedBalanceAfter' = ?", [R.EVIDENCE, String(normalized.balance)])
@@ -166,14 +182,16 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
       ]);
     const matches = candidates.filter((row) => {
       const evidence = row[R.EVIDENCE];
-      if (evidence.matchedKey) return evidence.matchedKey === normalized.businessKey;
       return !normalized.bankReference || !evidence.bankReference || evidence.bankReference === normalized.bankReference;
     });
     if (matches.length > 1) return { applied: false, duplicate: false, reason: "AMBIGUOUS_TRANSACTION" };
     if (matches.length === 1) {
       const row = matches[0];
       await trx(TABLES.CREDIT_RECONCILIATION_RECORDS).where(R.ID, row[R.ID]).update({
-        [R.EVIDENCE]: { ...row[R.EVIDENCE], matchedKey: normalized.businessKey, emailReceiptId: normalized.emailReceiptId ?? row[R.EVIDENCE].emailReceiptId ?? null },
+        [R.EVIDENCE]: { ...row[R.EVIDENCE], matchedKey: normalized.businessKey,
+          matchedKeys: [...new Set([...(row[R.EVIDENCE].matchedKeys || []), row[R.EVIDENCE].matchedKey, normalized.businessKey].filter(Boolean))],
+          bankReference: row[R.EVIDENCE].bankReference || normalized.bankReference || null,
+          emailReceiptId: normalized.emailReceiptId ?? row[R.EVIDENCE].emailReceiptId ?? null },
       });
       return result(row, true);
     }
@@ -185,14 +203,17 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
       .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " "));
 
   const [observation] = await trx(TABLES.CREDIT_RECONCILIATION_RECORDS).insert({
-    [R.ACCOUNT_ID]: accountId,
-    [R.SOURCE_KIND]: SOURCE,
+    [R.ACCOUNT_ID]: debt ? null : accountId,
+    [R.PERSONAL_DEBT_ID]: debt ? debtId : null,
+    [R.SOURCE_KIND]: sourceKind,
     [R.SOURCE_REFERENCE]: normalized.businessKey,
     [R.OBSERVED_AMOUNT]: normalized.amount,
     [R.STATUS]: "OBSERVED",
     [R.EVIDENCE]: {
       observationKind: isOverdraftInterest ? "OVERDRAFT_INTEREST_DEBIT" : "BALANCE_NOTIFICATION",
-      channel: normalized.fromEmail ? "EMAIL" : "APP",
+      channel: normalized.channel || (normalized.fromEmail ? "EMAIL" : "APP"),
+      productKind: resolved.target,
+      ...(normalized.evidence || {}),
       emailReceiptId: normalized.emailReceiptId ?? null,
       direction: normalized.direction,
       observedBalanceAfter: normalized.balance,
@@ -206,7 +227,7 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
     },
   }).returning("*");
 
-  const assetId = account[C.PERSONAL_DEBT_ID] ?? account[C.PERSONAL_ASSET_ID];
+  const assetId = debtId ?? account?.[C.PERSONAL_DEBT_ID] ?? account?.[C.PERSONAL_ASSET_ID];
   if (assetId) {
     await publishEventInTrx(trx, {
       eventName: EVENTS.FINANCE_DEBT_PROFILE_MUTATED,
@@ -222,19 +243,24 @@ async function recordVpbankCreditObservationInTrx(trx, resolved, normalized) {
 
 function getLatestVpbankAppBalanceObservations(connection, assetIds, productKind) {
   if (!assetIds.length) return Promise.resolve([]);
-  const assetColumn = connection.raw("COALESCE(??, ??)", [`c.${C.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_ASSET_ID}`]);
+  const assetColumn = connection.raw("COALESCE(??, ??, ??)", [`o.${R.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_ASSET_ID}`]);
   return connection({ o: TABLES.CREDIT_RECONCILIATION_RECORDS })
-    .join({ c: TABLES.CREDIT_ACCOUNTS }, `c.${C.ID}`, `o.${R.ACCOUNT_ID}`)
-    .where((qb) => {
-      qb.whereIn(`c.${C.PERSONAL_DEBT_ID}`, assetIds)
-        .orWhereIn(`c.${C.PERSONAL_ASSET_ID}`, assetIds);
-    })
-    .where(`c.${C.PRODUCT_KIND}`, productKind)
-    .where(`o.${R.SOURCE_KIND}`, SOURCE)
-    .distinctOn(assetColumn)
-    .orderBy(assetColumn)
+    .leftJoin({ c: TABLES.CREDIT_ACCOUNTS }, `c.${C.ID}`, `o.${R.ACCOUNT_ID}`)
+    .leftJoin({ d: TABLES.PERSONAL_DEBTS }, `d.${D.ID}`, `o.${R.PERSONAL_DEBT_ID}`)
+    .whereIn(assetColumn, assetIds)
+    .whereRaw("COALESCE(??, ?? ->> 'productKind', ??) = ?", [`c.${C.PRODUCT_KIND}`, `o.${R.EVIDENCE}`, `d.${D.DEBT_KIND}`, productKind])
+    .whereIn(`o.${R.SOURCE_KIND}`, [SOURCE, "VPBANK_MANUAL_LINK"])
+    .distinctOn(assetColumn).orderBy(assetColumn)
     .orderByRaw("?? ->> 'occurredAt' DESC NULLS LAST, ?? DESC", [`o.${R.EVIDENCE}`, `o.${R.ID}`])
-    .select(connection.raw("COALESCE(??, ??) as asset_id", [`c.${C.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_ASSET_ID}`]), `o.${R.EVIDENCE}`);
+    .select(connection.raw("COALESCE(??, ??, ??) as asset_id", [`o.${R.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_DEBT_ID}`, `c.${C.PERSONAL_ASSET_ID}`]), `o.${R.EVIDENCE}`);
+}
+
+function observationReconciliation(evidence) {
+  const value = evidence?.reconciliation;
+  if (value?.status !== "REVIEW_REQUIRED" || !Number.isFinite(value.difference)
+      || !Number.isFinite(value.internalDebtAfter) || !Number.isFinite(value.observedDebt)) return undefined;
+  return { status: value.status, difference: value.difference,
+    internalDebtAfter: value.internalDebtAfter, observedDebt: value.observedDebt };
 }
 
 module.exports = {
@@ -243,4 +269,5 @@ module.exports = {
   matchesAppBankAccount,
   recordVpbankCreditObservationInTrx,
   getLatestVpbankAppBalanceObservations,
+  observationReconciliation,
 };

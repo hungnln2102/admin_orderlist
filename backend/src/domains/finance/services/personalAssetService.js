@@ -9,8 +9,10 @@ const { getVpbankCreditHistory } = require("./vpbankCreditProvider");
 const { getVpbankOverdraftLogs } = require("./vpbankOverdraftProvider");
 const { receiptMonth, snapshotObligation, syncFinancialObligationInTrx, deleteFinancialObligationInTrx, resolveObligationIdInTrx } = require("./profitObligationService");
 const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
+const { getVietnamDateString } = require("@/utils/time");
 
 const PERSONAL_ASSET_DELTA_TYPES = new Set(["SAVINGS", "CASH_BANK", "GOLD_INVESTMENT"]);
+const VERIFIED_BANK_MOVEMENT = Symbol("verifiedBankMovement");
 
 const toNumber = (val) => {
   const n = Number(val);
@@ -576,8 +578,8 @@ async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
       allocationOptions.createdBy,
     );
   } else {
-    await snapshotObligation(trx, ALLOCATION_TYPE.PERSONAL_DEBT, asset, receiptMonth({ payment_date: new Date() }));
-    await debitFinancialAccount(trx, {
+    await snapshotObligation(trx, ALLOCATION_TYPE.PERSONAL_DEBT, asset, receiptMonth({ payment_date: allocationOptions[VERIFIED_BANK_MOVEMENT]?.occurredAt || new Date() }));
+    if (!allocationOptions[VERIFIED_BANK_MOVEMENT]) await debitFinancialAccount(trx, {
       accountId: Number(financialAccountId),
       amount: numAmount,
       sourceKind: "personal_debt_repayment",
@@ -602,6 +604,7 @@ async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
       .update({ amount: newAmount, updated_at: trx.fn.now() });
   }
 
+  await syncFinancialObligationInTrx(trx, "PERSONAL_DEBT", { ...asset, amount: newAmount });
   const obligationId = await resolveObligationIdInTrx(trx, "PERSONAL_DEBT", id);
   const [createdLog] = await trx(TABLES.DEBT_PAYMENT_LOGS)
     .insert({
@@ -612,7 +615,9 @@ async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
       target_id: id,
       financial_account_id: receiptAllocation?.financialAccountId || (financialAccountId ? Number(financialAccountId) : null),
       amount: numAmount,
-      payment_date: new Date((allocationOptions.type && paymentReceipt?.payment_date) || Date.now()).toISOString().slice(0, 10),
+      payment_date: allocationOptions[VERIFIED_BANK_MOVEMENT]
+        ? getVietnamDateString(allocationOptions[VERIFIED_BANK_MOVEMENT].occurredAt)
+        : new Date((allocationOptions.type && paymentReceipt?.payment_date) || Date.now()).toISOString().slice(0, 10),
       note: note ? String(note).trim() : (allocationOptions.type ? `Trả bớt nợ "${asset.name}" từ Biên lai #${receiptId}` : null),
     })
     .returning("*");
@@ -627,6 +632,74 @@ async function payPersonalAssetInTrx(trx, id, payload, allocationOptions = {}) {
   }
 
   return { success: true, newAmount, logId: Number(createdLog.id), receiptAllocation };
+}
+
+/** Reuses a persisted bank debit; only this internal entry point can suppress cash withdrawal. */
+async function payPersonalDebtFromVerifiedVpbankMovementInTrx(trx, debtId, options) {
+  const T = COLS.PERSONAL_DEBIT_TRANSACTION_LOGS;
+  const A = COLS.FINANCIAL_ACCOUNTS;
+  const E = COLS.EMAIL_INGESTION_RECEIPTS;
+  const D = COLS.PERSONAL_DEBTS;
+  const debt = await trx(TABLES.PERSONAL_DEBTS).where(D.ID, debtId).forUpdate().first();
+  // Email ingestion locks receipt -> account -> debit log. Keep that order here,
+  // after the shared debt lock used by all repayment writers.
+  // Ingestion can hold this receipt before resolving a debt. Fail for durable
+  // retry rather than waiting while holding the debt lock in the opposite order.
+  const receipt = await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(E.ID, options.emailReceiptId).forUpdate().noWait().first();
+  const candidate = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, options.transactionId).first();
+  const account = candidate ? await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, candidate[T.FINANCIAL_ACCOUNT_ID]).forUpdate().first() : null;
+  const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, options.transactionId).forUpdate().first();
+  const amount = Number(options.amount);
+  if (!debt || String(debt[D.BANK_NAME]).trim().toUpperCase() !== "VPBANK"
+    || debt[D.DEBT_KIND] !== "OVERDRAFT" || !log || log[T.DIRECTION] !== "OUTFLOW"
+    || !["VPBANK_APP_NOTIFICATION", "VPBANK_EMAIL_SYNC"].includes(log[T.SOURCE])
+    || !Number.isSafeInteger(amount) || amount <= 0 || Number(log[T.AMOUNT]) !== amount) throw new Error("VPBank repayment debit evidence mismatch");
+  const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
+  const bankLedger = log[T.FINANCIAL_ACCOUNT_LEDGER_ID]
+    ? await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.ID, log[T.FINANCIAL_ACCOUNT_LEDGER_ID]).first()
+    : null;
+  const transfer = receipt?.[E.METADATA]?.vpbankTransfer;
+  const reference = String(options.bankReference || "").trim().toUpperCase();
+  const digit = (value) => String(value || "").replace(/\D/g, "");
+  const linkedTransfer = log[T.METADATA]?.vpbankTransfer;
+  if (!account || account[A.ACCOUNT_TYPE] !== "bank" || account[A.ACCOUNT_SCOPE] !== "PERSONAL"
+    || Number(log[T.FINANCIAL_ACCOUNT_ID]) !== Number(account[A.ID])
+    || !bankLedger || Number(bankLedger[L.FINANCIAL_ACCOUNT_ID]) !== Number(account[A.ID])
+    || Number(bankLedger[L.AMOUNT]) !== amount || bankLedger[L.ENTRY_TYPE] !== "personal_debit_out"
+    || bankLedger[L.REFERENCE_TYPE] !== "personal_debit_transaction" || String(bankLedger[L.REFERENCE_ID]) !== String(log[T.ID])
+    || !receipt || receipt[E.PROVIDER] !== "VPBANK_GMAIL" || receipt[E.STATUS] !== "APPLIED"
+    || !reference || !String(transfer?.referenceCode || "").toUpperCase().split(/\s*\/\s*/).includes(reference)
+    || !digit(transfer?.destinationAccountNumber) || Number(transfer.debitAmount) !== amount || Number(transfer.creditAmount) !== amount
+    || digit(transfer.sourceAccountNumber) !== digit(account[A.ACCOUNT_NUMBER])
+    || Number(linkedTransfer?.emailReceiptId) !== Number(receipt[E.ID])
+    || String(linkedTransfer?.referenceCode || "").toUpperCase() !== String(transfer.referenceCode).toUpperCase()
+    || !Number.isFinite(new Date(transfer.occurredAt).getTime()) || !Number.isFinite(new Date(log[T.OCCURRED_AT]).getTime())
+    || Math.abs(new Date(log[T.OCCURRED_AT]).getTime() - new Date(transfer.occurredAt).getTime()) > 10000
+    || (transfer.currency && transfer.currency !== "VND")) throw new Error("VPBank repayment transfer evidence mismatch");
+  const configuredAccountNumber = digit(debt[D.DEBT_ACCOUNT_NUMBER]);
+  const destinationAccountNumber = digit(transfer.destinationAccountNumber);
+  const identityMismatch = configuredAccountNumber !== destinationAccountNumber;
+  const override = options.identityOverride;
+  if (identityMismatch && !(override?.approved === true && String(override.reason || "").trim()
+    && digit(override.expectedConfiguredAccountNumber) === configuredAccountNumber
+    && digit(override.expectedDestinationAccountNumber) === destinationAccountNumber)) throw new Error("VPBank repayment destination identity mismatch");
+  const prior = log[T.METADATA]?.vpbankDebtPayment;
+  if (prior && (Number(prior.debtId) !== Number(debtId) || prior.bankReference !== reference)) throw new Error("VPBank debit already assigned to another debt payment");
+  if (receipt[E.PERSONAL_DEBT_PAYMENT_LOG_ID] && Number(receipt[E.PERSONAL_DEBT_PAYMENT_LOG_ID]) !== Number(prior?.debtPaymentLogId)) throw new Error("VPBank receipt already assigned to another debt payment");
+  const result = await payPersonalAssetInTrx(trx, debtId, {
+    financialAccountId: Number(account[A.ID]), amount, referenceCode: reference,
+    idempotencyKey: `vpbank-debt:${debtId}:${reference}`, effectiveAt: transfer.occurredAt,
+    note: options.note || `VPBank ${reference}`,
+  }, { [VERIFIED_BANK_MOVEMENT]: { occurredAt: transfer.occurredAt } });
+  if (!result.logId) throw new Error("VPBank repayment requires a durable payment log");
+  const evidence = { debtId: Number(debtId), debtPaymentLogId: result.logId, bankReference: reference,
+    emailReceiptId: Number(receipt[E.ID]), configuredAccountNumber, destinationAccountNumber,
+    identityMismatch, identityOverride: identityMismatch ? { reason: override.reason, approved: true } : null };
+  await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, log[T.ID]).update({ [T.METADATA]: { ...log[T.METADATA], vpbankDebtPayment: evidence } });
+  await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(E.ID, receipt[E.ID]).update({
+    [E.PERSONAL_DEBT_PAYMENT_LOG_ID]: result.logId, [E.METADATA]: { ...receipt[E.METADATA], vpbankDebtPayment: evidence },
+  });
+  return result;
 }
 
 async function borrowPersonalAssetInTrx(trx, id, payload) {
@@ -820,4 +893,4 @@ async function getUnallocatedReceipts() {
     .limit(50);
 }
 
-module.exports = { createPersonalAsset, updatePersonalAsset, deletePersonalAsset, payPersonalAsset, payPersonalAssetInTrx, borrowPersonalAsset, borrowPersonalAssetInTrx, autoMatchCardTransaction, getDebtPaymentLogs, getUnallocatedReceipts };
+module.exports = { createPersonalAsset, updatePersonalAsset, deletePersonalAsset, payPersonalAsset, payPersonalAssetInTrx, payPersonalDebtFromVerifiedVpbankMovementInTrx, borrowPersonalAsset, borrowPersonalAssetInTrx, autoMatchCardTransaction, getDebtPaymentLogs, getUnallocatedReceipts };
