@@ -44,3 +44,13 @@
 - Cập nhật mock và kỳ vọng cho tài khoản hiện tại và thay thế, dùng hai tên profile khác nhau để kiểm chứng thông tin đi theo đúng tài khoản. Không sửa mã runtime hoặc workflow.
 - Chạy toàn bộ 239 unit tests bằng Node 22 và `DATABASE_URL=postgresql://unit:unit@127.0.0.1:1/unit` giống cấu hình CI. Kết quả 239/239 đạt. Ca focused cũng đạt, provider được giả lập.
 - Kiểm tra văn bản và diff cho hai file thay đổi. Chưa commit/push hoặc chạy lại workflow. Lần xác nhận này là kiểm thử local trên Windows, chưa phải lần chạy mới trên GitHub Ubuntu.
+
+## Đồng bộ tài khoản khách theo ID dịch vụ và phục hồi liên kết gói
+
+- Đã được duyệt sửa mã, kiểm thử, commit/push qua CI, triển khai backend và sửa dữ liệu production của sáu dịch vụ Adobe. Trước sửa đã xác minh 21 key còn hiệu lực, 16 key mất liên kết gói và 11 key/đơn giữ email cũ. Ba dịch vụ thiếu gói là 70, 77, 95.
+- Helper [warehouseAssignmentSyncService.js](../backend/src/domains/warehouse/services/warehouseAssignmentSyncService.js) đồng bộ key và đơn hiện hành theo ID, giữ dữ liệu hết hạn/hủy/hoàn tiền và ghi Outbox trong cùng transaction. Đổi tên tài khoản mẹ đồng bộ mọi dịch vụ con. Nhánh sửa đơn nhập cũng dùng cơ chế này, từ chối khóa đang bận để tránh chờ khóa ngược chiều.
+- Sửa package mutation, recovery và thống kê theo ID gói/dịch vụ. Email chỉ phục vụ dữ liệu legacy. Số slot phản ánh phân bổ thực tế, không chặn số đếm ở sức chứa. Ngăn chuyển sang gói/dịch vụ đích xung đột hoặc giảm sức chứa dưới số khách hiện hành.
+- Script [repairWarehousePackageAssignments.js](../backend/scripts/repairWarehousePackageAssignments.js) nhận kế hoạch qua stdin, mặc định preview chỉ đọc. Chế độ apply kiểm tra identity, trạng thái liên kết và capacity, bổ sung gói thiếu, nối key và đồng bộ snapshot trong một transaction. Từ chối liên kết package ngoài tập slot đã kiểm kê. Ghi audit trước/sau và kiểm tra cấu hình slot, gói cũ, dữ liệu lịch sử giữ nguyên.
+- Integration PostgreSQL local cách ly đạt ba bộ mới, gồm 8 ca báo cáo ở runner, với rename sibling/current-history, null FK, rollback, lock contention thật, recovery chờ advisory lock khi rename, capacity và idempotence. Bộ activation key rules cũ đạt 8/8. Kiểm tra script bao gồm slot NULL ngoài preview và khách không có key làm vượt sức chứa.
+- Đã thêm ba bộ integration mới vào GitHub Actions. Toàn bộ unit Node 22 đạt 242/242 trước khi hoàn tất rà soát. Không gọi provider thật.
+- Không thay UNAVAILABLE, hạn dịch vụ, profile, provider hoặc thông tin đơn gốc. Không tự cấp hàng loạt lúc xóa. Trạng thái triển khai và kết quả production sẽ được bổ sung sau CI.

@@ -337,7 +337,7 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       : null;
     const key = await trx(TABLES.ACTIVATION_KEYS)
       .where(keyCols.ID, candidate[keyCols.ID]).forUpdate().first();
-    if (!key || key[keyCols.ID_ORDER] !== orderCode) {
+    if (!key || key[keyCols.ID_ORDER] !== orderCode || String(key[keyCols.PRODUCT_NAME_ID]) !== String(candidate[keyCols.PRODUCT_NAME_ID])) {
       throw new Error("Mã kích hoạt đã thay đổi. Vui lòng thử lại.");
     }
 
@@ -481,8 +481,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
             if (targetTag) query.whereRaw("BTRIM(??) = ?", [`ss.${S.VARIANT_TAG}`, targetTag]);
           })
           .modify((query) => {
-            if (orderSlot) query.whereRaw("LOWER(TRIM(??)) = ?", [`a.${A.ACCOUNT_USERNAME}`, orderSlot]);
-            else query.where(`ss.${S.ID}`, key[keyCols.ACCOUNT_SLOT_ID]);
+            if (key[keyCols.ACCOUNT_SLOT_ID]) query.where(`ss.${S.ID}`, key[keyCols.ACCOUNT_SLOT_ID]);
+            else query.whereRaw("LOWER(TRIM(??)) = ?", [`a.${A.ACCOUNT_USERNAME}`, orderSlot]);
           })
           .limit(2)
           .forShare("p")

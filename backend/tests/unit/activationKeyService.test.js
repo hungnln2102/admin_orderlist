@@ -164,6 +164,11 @@ describe("Adobe Recovery Package Slot Validation", () => {
       keyRow.package_product_id = 49;
       keyRow.assigned_account = "first.pkg@example.test";
     }
+    if (options.staleOrderSlot) {
+      keyRow.account_slot_id = 77;
+      keyRow.assigned_account = "first.pkg@example.test";
+      orderRow.slot = "stale.pkg@example.test";
+    }
     if (options.wasAssigned) {
       keyRow.account_slot_id = 999;
       keyRow.assigned_account = "old.pkg@example.test";
@@ -197,6 +202,11 @@ describe("Adobe Recovery Package Slot Validation", () => {
             return callback(null, { command: "SELECT", rows: [{ name: "Adobe" }] });
           }
           if (norm.includes(TABLES.PACKAGE_PRODUCT)) {
+            if (options.staleOrderSlot && norm.includes(" join ")) {
+              assert.ok(values.includes(77), "Recovery must resolve the current stable slot ID");
+              assert.ok(!values.includes(orderRow.slot), "Stale order email must not override stable slot identity");
+              return callback(null, { command: "SELECT", rows: [{ id: 49, account_slot_id: 77, provider_by_slot: packages[0].providerBySlot }] });
+            }
             if (options.wasAssigned && norm.includes(" join ")) return callback(null, { command: "SELECT", rows: [] });
             return callback(null, {
               command: "SELECT",
@@ -279,6 +289,12 @@ describe("Adobe Recovery Package Slot Validation", () => {
     const { result, validationCalls } = await runRecoveryWithStatuses(t, {}, { enabled: false, initial: true });
     assert.equal(result.profile_name, "Profile First");
     assert.equal(result.status_check_enabled, false);
+    assert.deepEqual(validationCalls, []);
+  });
+
+  it("legacy key recovery prefers current slot ID over stale order email", async (t) => {
+    const { result, validationCalls } = await runRecoveryWithStatuses(t, {}, { enabled: false, staleOrderSlot: true });
+    assert.equal(result.account, "first.pkg@example.test");
     assert.deepEqual(validationCalls, []);
   });
 

@@ -1,3 +1,4 @@
+const { renameWarehouseAccountInTrx } = require("@/domains/warehouse/services/warehouseAssignmentSyncService");
 const { TABLES, COLS } = require("@/db");
 const { listImportWarehouseTags } = require("@/domains/warehouse/services/importWarehouseTagService");
 
@@ -170,13 +171,10 @@ async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, upd
 
   const account = await trx(TABLES.ACCOUNTS)
     .whereRaw("LOWER(TRIM(??)) = ?", [A.ACCOUNT_USERNAME, oldAccountUsername])
-    .forUpdate()
     .first();
   if (!account) return null;
-
   let matchingSlots = await trx(TABLES.ACCOUNT_SLOTS)
-    .where({ [AS.ACCOUNT_ID]: account[A.ID], [AS.NAME_ID]: oldProductNameId })
-    .forUpdate();
+    .where({ [AS.ACCOUNT_ID]: account[A.ID], [AS.NAME_ID]: oldProductNameId });
   if (matchingSlots.length === 0) return null;
   if (matchingSlots.length > 1 && Number(existingOrder.id_product) > 0) {
     const tags = await listImportWarehouseTags(Number(existingOrder.id_product), trx);
@@ -187,6 +185,21 @@ async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, upd
     throw new Error(`Không thể đồng bộ kho: tài khoản ${oldAccountUsername} có nhiều slot cùng dịch vụ.`);
   }
 
+  if (payload.information_order !== undefined) {
+    const nextAccountUsername = normalizeWarehouseAccountUsername(updatedOrder);
+    if (!nextAccountUsername) throw new Error("Warehouse account must not be empty");
+    if (nextAccountUsername !== oldAccountUsername) {
+      // The purchase order is already locked: never wait on allocation advisory locks here.
+      await renameWarehouseAccountInTrx(trx, account[A.ID], nextAccountUsername, { nonBlocking: true });
+    }
+  }
+  await trx(TABLES.ACCOUNTS).where(A.ID, account[A.ID]).forUpdate().first(A.ID);
+
+  const matchedSlot = await trx(TABLES.ACCOUNT_SLOTS).where(AS.ID, matchingSlots[0][AS.ID]).forUpdate().first();
+  if (!matchedSlot || String(matchedSlot[AS.ACCOUNT_ID]) !== String(account[A.ID]) ||
+      String(matchedSlot[AS.NAME_ID]) !== String(oldProductNameId)) {
+    throw new Error("Warehouse service changed. Please retry.");
+  }
   const slot = matchingSlots[0];
   const slotUpdates = buildPreservedSlotUpdates(trx, payload, {
     days: payload.days !== undefined ? updatedOrder.days : undefined,
@@ -195,14 +208,6 @@ async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, upd
 
   if (Object.keys(slotUpdates).length > 1) {
     await trx(TABLES.ACCOUNT_SLOTS).where(AS.ID, slot[AS.ID]).update(slotUpdates);
-  }
-
-  if (payload.information_order !== undefined) {
-    const nextAccountUsername = normalizeWarehouseAccountUsername(updatedOrder);
-    if (!nextAccountUsername) throw new Error("Không thể đồng bộ kho: tài khoản mới không được để trống.");
-    await trx(TABLES.ACCOUNTS)
-      .where(A.ID, account[A.ID])
-      .update({ [A.ACCOUNT_USERNAME]: nextAccountUsername, [A.UPDATED_AT]: trx.fn.now() });
   }
 
   const updatedPackageIds = await syncMatchingPackageProductsInTrx(trx, {

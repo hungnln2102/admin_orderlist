@@ -2,6 +2,7 @@ const { db, withTransaction } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
 const SS = COLS.ACCOUNT_SLOTS;
 const { slotProviderSettings } = require("./slotProviderSettings");
+const { renameWarehouseAccountInTrx } = require("./warehouseAssignmentSyncService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
 
@@ -207,6 +208,9 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
       throw new Error(`Không tìm thấy slot dịch vụ với ID ${numericSlotId}`);
     }
 
+    if (accountUsername && String(accountUsername).trim()) {
+      await renameWarehouseAccountInTrx(trx, existingSlot.account_id, accountUsername);
+    }
     const now = new Date();
     const updateData = {
       updated_at: now,
@@ -248,17 +252,6 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
     await trx(TABLES.STOCK_SERVICES)
       .where("id", numericSlotId)
       .update(updateData);
-
-    // Cập nhật account_username nếu có
-    if (accountUsername && String(accountUsername).trim()) {
-      const normalizedAccount = String(accountUsername).trim().toLowerCase();
-      await trx(TABLES.PRODUCT_KEYS)
-        .where("id", existingSlot.account_id)
-        .update({
-          account_username: normalizedAccount,
-          updated_at: now,
-        });
-    }
 
     const updatedSlot = await trx(`${TABLES.STOCK_SERVICES} as ss`)
       .leftJoin(`${TABLES.PRODUCT_NAMES} as pn`, "pn.id", "ss.name_id")

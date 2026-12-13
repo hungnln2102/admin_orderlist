@@ -5,6 +5,7 @@ const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
 const warehouseSlotService = require("./warehouseSlotService");
 const { slotProviderSettings } = require("./slotProviderSettings");
+const { renameWarehouseAccountInTrx } = require("./warehouseAssignmentSyncService");
 const { getPackageProducts } = require("@/domains/products/services/packageProductService");
 const publishWarehouseEvent = (trx, eventName, payload) => publishEventInTrx(trx, {
   eventName,
@@ -353,11 +354,7 @@ const updateWarehouseAccount = async (id, payload) => {
       throw new Error(`Không tìm thấy tài khoản kho với ID ${stockId}`);
     }
 
-    await trx(TABLES.PRODUCT_KEYS)
-      .where("id", stockId)
-      .update({
-        account_username: normalizedAccount,
-      });
+    await renameWarehouseAccountInTrx(trx, stockId, normalizedAccount);
 
     const result = { id: stockId, account: normalizedAccount };
     await publishWarehouseEvent(trx, EVENTS.WAREHOUSE_STOCK_UPDATED, {
