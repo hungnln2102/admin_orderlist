@@ -9,6 +9,7 @@ test("monthly finance notification starts with profit reduced by all monthly obl
   const notifierPath = require.resolve("@/domains/notifications/telegram/dispatchers/financeNotifier");
   const messages = [];
   const deliveries = [];
+  const savingGoals = { currentFund: 10000000, activeGoals: [] };
   let topic = "7009";
   const filters = [];
   const query = {
@@ -54,9 +55,7 @@ test("monthly finance notification starts with profit reduced by all monthly obl
               personalInvestmentsTotal: 5000000,
             },
           },
-          savingGoals: {
-            currentFund: 10000000,
-          },
+          savingGoals,
         }),
       };
     }
@@ -146,6 +145,41 @@ test("monthly finance notification starts with profit reduced by all monthly obl
     assert.equal(messages.length, 6);
     assert.ok(messages[5].text.includes("<code>+500.000</code>"));
     assert.ok(messages[5].text.includes("<code>-500.000</code>"));
+
+    savingGoals.currentFund = 0;
+    savingGoals.activeGoals = [{ name: "MT03", targetAmount: 80000000, isNextFocus: true }];
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
+    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>0 / 80.000.000</code> · 0%"));
+
+    savingGoals.currentFund = 500000;
+    savingGoals.activeGoals = [
+      { name: "Reached", targetAmount: 20000000, isReached: true },
+      { name: "MT <03> & mục tiêu", targetAmount: 80000000, isNextFocus: true },
+    ];
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12", personalFundDelta: 500000 });
+    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>0 / 100.000.000</code> → <code>500.000 / 100.000.000</code> (<code>+500.000</code>) · 0,5%"));
+    assert.ok(!messages.at(-1).text.includes("MT &lt;03&gt;"));
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12", personalFundDelta: -250000 });
+    assert.ok(messages.at(-1).text.includes("<code>750.000 / 100.000.000</code> → <code>500.000 / 100.000.000</code> (<code>-250.000</code>) · 0,5%"));
+
+    savingGoals.currentFund = 25000000;
+    savingGoals.completedGoals = [{ name: "Completed", targetAmount: 900000000 }];
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
+    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>25.000.000 / 100.000.000</code> · 25%"));
+    savingGoals.currentFund = 1234567;
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
+    assert.ok(messages.at(-1).text.includes("· 1,23%"));
+    savingGoals.currentFund = 500000;
+
+    savingGoals.activeGoals = [{ name: "Reached", targetAmount: 100000, isReached: true }];
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
+    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>500.000 / 100.000</code> · 500%"));
+    savingGoals.activeGoals = [];
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
+    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>500.000</code> · Chưa có mục tiêu"));
+    savingGoals.activeGoals = [{ name: "Zero", targetAmount: 0 }];
+    await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
+    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>500.000</code> · Chưa có mục tiêu"));
   } finally {
     Module._load = originalLoad;
     delete require.cache[notifierPath];

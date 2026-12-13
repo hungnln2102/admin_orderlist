@@ -184,3 +184,47 @@
 - Chưa kiểm thử giao diện đăng nhập thực tế, chưa triển khai production và không ghi dữ liệu nghiệp vụ. Subagent không khởi chạy được do cấu hình `Unknown model Codex`.
 - Repo thiếu `scripts/scan_text_errors.py`; kiểm tra thay thế UTF-8 nghiêm ngặt, BOM, dấu hiệu mojibake trên đúng file sửa và báo cáo.
 ### Sinh lời chỉ dự tính và khấu trừ theo từng sổ
+
+
+### VPBank: đọc tài khoản nhận có chữ và số
+
+- Phạm vi đã duyệt: đọc tài khoản ghi có dài 6–25 ký tự chữ ASCII, số và dấu che, bắt buộc có chữ số. Giữ nguyên định danh PMC, không suy đoán.
+- Kiểm thử HTML song ngữ và văn bản cho giao dịch 69.000đ; từ chối giá trị thiếu, sai ký tự, quá dài. Quy tắc đối soát tài khoản trả nợ chỉ có số giữ nguyên.
+- Kiểm thử parser, thông báo ứng dụng và trả nợ VPBank đạt 38/38; kiểm tra diff và UTF-8/BOM/mojibake trên đúng ba file sửa.
+- Email APPLIED trả alreadyProcessed trước bước đọc nội dung. Sửa parser chưa bổ sung dữ liệu dòng cũ; chưa phát lại lịch sử, sửa DB hoặc triển khai production.
+- Subagent không khởi chạy được do Unknown model Codex. Repo thiếu script quét text, dùng kiểm tra thay thế.
+
+### VPS: bổ sung thông tin đối ứng lịch sử VPBank
+
+- Master duyệt cập nhật 27 cặp bản ghi production. Xác minh repo `/var/www/admin_orderlist`, backend Docker đang chạy tại commit `2f5ee0a5`; parser runtime vẫn cũ nên dùng bản sửa trong bộ nhớ, không triển khai ứng dụng.
+- Dùng script `backend/scripts/backfillVpbankTransferDetails.js`: mặc định chỉ đọc, chỉ `--apply` mới ghi; đọc email IMAP readOnly, xác minh UIDVALIDITY/Message-ID/người gửi; khớp tài khoản, chiều, số tiền, thời điểm trong 10 giây và mã tham chiếu khi có, bắt buộc khớp duy nhất.
+- Thành công: bổ sung metadata 27 dòng `finance.personal_debit_transaction_logs` và 27 dòng email, tạo 27 audit outbox. Trước sửa có 18 dòng có đối ứng, sau sửa có 45; 29 dòng chưa đủ bằng chứng giữ nguyên.
+- Dòng #74, 69.000đ: đã có tài khoản nhận `PMC2600415500000014` và tên người hưởng theo email gốc. Không suy đoán hoặc sửa tên.
+- Transaction khóa các bảng liên quan; so sánh hash trước/sau toàn bộ số dư tài khoản, ledger, biên lai, allocation, công nợ và log thanh toán; log giao dịch/email giữ nguyên mọi trường ngoài metadata và updated_at. Toàn bộ invariant đạt, không tạo giao dịch tiền hoặc tất toán nợ.
+- Run: `vpbank-counterparty-2026-12-13T15-47-51-227Z`. Backup metadata cũ trên host VPS: `/var/backups/admin_orderlist/vpbank-counterparty-2026-12-13T15-47-51-227Z.json`, quyền 600, 20.966 byte. Có thể phục hồi metadata theo ID sau khi kiểm tra không có thay đổi mới.
+- Lần apply đầu rollback do so sánh JSONB bằng hash nhạy thứ tự khóa; thay bằng deep equality, lần thứ hai commit thành công. Kiểm tra độc lập sau commit xác nhận 45 dòng có đối ứng, còn 29; audit đang PENDING tại thời điểm kiểm tra.
+- Không thay đổi bảng biên lai tiền shop hoặc triển khai parser trên VPS. Script kiểm tra cú pháp đạt; kiểm tra UTF-8/BOM/mojibake và diff trên script/báo cáo; subagent lỗi `Unknown model Codex`.
+
+### Telegram: quỹ cá nhân / mục tiêu ưu tiên
+
+- Master duyệt sửa hiển thị local. Nguyên nhân: notifier chỉ dùng currentFund, không sử dụng activeGoals đã có trong summary. Sửa trực tiếp financeNotifier, chọn isNextFocus, nếu không có thì mục tiêu hoạt động đầu tiên; không có mục tiêu thì ghi rõ.
+- Dòng quỹ hiển thị số dư / số tiền mục tiêu kèm tên được escape HTML. Nạp/rút vẫn giữ trước → sau và delta, mỗi giá trị có mẫu số mục tiêu. Không thay đổi số dư, schema hoặc nghiệp vụ chọn mục tiêu.
+- Kiểm thử mock trường hợp 0 / 80.000.000 MT03, nhiều mục tiêu, tất cả đã đạt, không có mục tiêu, nạp/rút, tên HTML. Targeted 3/3 đạt; toàn bộ backend npm.cmd test đạt 282/282. Không gửi Telegram thật, chưa triển khai VPS; tin nhắn cũ không sửa.
+- Repo thiếu scripts/scan_text_errors.py; kiểm tra thay thế UTF-8 nghiêm ngặt/BOM/mojibake trên đúng ba file sửa, git diff --check đạt. Subagent không chạy được do Unknown model Codex.
+
+### Điều chỉnh quỹ Telegram: tổng mục tiêu và tỷ lệ tích lũy
+
+- Master làm rõ và duyệt: mẫu số là tổng targetAmount của tất cả activeGoals, không chọn một mục tiêu ưu tiên. Mẫu cuối: Quỹ cá nhân: 25.000.000 / 100.000.000 · 25%.
+- Thay thế logic chọn mục tiêu bằng tổng; bỏ tên riêng, thêm currentFund / tổng × 100%, tối đa hai số lẻ theo vi-VN, cho phép vượt 100%. Mục tiêu COMPLETED không tính; chưa có tổng mục tiêu hợp lệ thì ghi Chưa có mục tiêu.
+- Giữ biểu diễn nạp/rút trước → sau và delta, tỷ lệ thể hiện tiến độ sau biến động. Không sửa số dư, schema hoặc thay đổi cách vận hành quỹ.
+- Targeted notifier 3/3 đạt, kiểm tra nhiều mục tiêu (gồm mục tiêu đã đạt nhưng còn ACTIVE), COMPLETED bị loại, 0%, 25%, 1,23%, 500%, không có mục tiêu và mục tiêu bằng 0.
+- Chưa triển khai VPS, không gửi Telegram thật, không sửa tin nhắn cũ. Subagent không chạy được do Unknown model Codex.
+
+### Nhật ký hệ thống: phân loại đúng trạng thái outbox
+
+- Master duyệt sửa local. Đối chiếu VPS xác nhận 27 audit của đợt bổ sung metadata đều PUBLISHED, attempts 0, error_message null; không có lỗi xử lý nghiệp vụ. Tổng trạng thái lúc khảo sát: 309 PROCESSED, 2.981 PUBLISHED.
+- Nguyên nhân: SystemLogsPage coi mọi trạng thái khác PROCESSED là lỗi; systemLogService chỉ đếm/lọc PROCESSED là thành công. Sửa nguồn API bổ sung status_category cho danh sách/chi tiết, giữ nguyên status thật; dùng chung phân nhóm khi lọc/thống kê.
+- PROCESSED/PUBLISHED → SUCCESS; PENDING không có lỗi → chờ xử lý, có lỗi → chờ thử lại; ERROR/FAILED → lỗi; trạng thái lạ → chưa xác định. Frontend nhận phân loại từ API, không lặp quy tắc suy đoán lỗi.
+- Bổ sung tên sự kiện Đồng bộ giao dịch cá nhân và phân hệ Giao dịch cá nhân. Không sửa dữ liệu Event Store, không phát lại sự kiện hoặc thao tác tiền.
+- Kiểm thử mới xác minh list/detail/filter/stats, tương thích PROCESSED cũ và trạng thái outbox. Toàn bộ backend npm.cmd test đạt 283/283; frontend npm.cmd run build đạt, có cảnh báo chunk lớn.
+- Kiểm tra UTF-8/BOM/mojibake và git diff --check trên các file sửa. Repo thiếu scripts/scan_text_errors.py nên dùng kiểm tra thay thế. Chưa triển khai VPS hoặc kiểm thử trình duyệt đăng nhập. Subagent lỗi Unknown model Codex.

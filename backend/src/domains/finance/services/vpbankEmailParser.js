@@ -290,7 +290,7 @@ function parseVpbankEmail(email) {
   }
   const transferValue = (label, pattern) => extractTransferValue(htmlCells, label, pattern)
     || extractTransferValue(lines, label, pattern);
-  const destinationAccountNumber = transferValue(CREDIT_ACCOUNT_LABEL, /^([\d*xX]{6,25})(?=\s|$)/);
+  const destinationAccountNumber = transferValue(CREDIT_ACCOUNT_LABEL, /^(?=[a-z\d*]{0,24}\d)([a-z\d*]{6,25})(?=\s|$)/i);
   const beneficiaryName = destinationAccountNumber
     ? transferValue(BENEFICIARY_LABEL, /^(.+?)(?=\s*(?:beneficiary name|loại phí|charge code|nội dung chuyển tiền|details of payment)\b|$)/iu)
     : null;

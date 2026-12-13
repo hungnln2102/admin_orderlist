@@ -1,4 +1,23 @@
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
+const E = COLS.DOMAIN_EVENT_STORE;
+
+function auditStatus(row) {
+  if (["PROCESSED", "PUBLISHED"].includes(row[E.STATUS])) return "SUCCESS";
+  if (row[E.STATUS] === "PENDING") return String(row[E.ERROR_MESSAGE] || "").trim() ? "RETRY" : "PENDING";
+  if (["ERROR", "FAILED"].includes(row[E.STATUS])) return "ERROR";
+  return "UNKNOWN";
+}
+
+function filterAuditStatus(query, status) {
+  if (["SUCCESS", "PROCESSED", "PUBLISHED"].includes(status)) return query.whereIn(E.STATUS, ["PROCESSED", "PUBLISHED"]);
+  if (["ERROR", "FAILED"].includes(status)) return query.whereIn(E.STATUS, ["ERROR", "FAILED"]);
+  if (["PENDING", "RETRY"].includes(status)) {
+    return query.where(E.STATUS, "PENDING").whereRaw(
+      `NULLIF(BTRIM(COALESCE(??, '')), '') IS ${status === "RETRY" ? "NOT " : ""}NULL`, [E.ERROR_MESSAGE]
+    );
+  }
+  return query.where(E.STATUS, status);
+}
 
 const EVENT_NAME_VI_MAP = {
   ORDER_CREATED: "Tạo mới đơn hàng",
@@ -51,6 +70,7 @@ const EVENT_NAME_VI_MAP = {
   FINANCE_FIXED_COST_MUTATED: "Cập nhật chi phí cố định",
   FINANCE_INSTALLMENT_PAID: "Thanh toán trả góp tài chính",
   FINANCE_ASSET_MUTATED: "Cập nhật danh mục tài sản / sổ tiết kiệm",
+  FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED: "Đồng bộ giao dịch cá nhân",
 };
 
 const AGGREGATE_TYPE_VI_MAP = {
@@ -63,6 +83,7 @@ const AGGREGATE_TYPE_VI_MAP = {
   WAREHOUSE: "Kho hàng & Tự động hóa",
   PACKAGE: "Gói dịch vụ",
   FINANCE: "Tài chính & Dòng tiền",
+  FINANCE_PERSONAL_DEBIT: "Giao dịch cá nhân",
   EXTERNAL_IMPORT: "Nhập dữ liệu vận hành",
 };
 
@@ -80,7 +101,7 @@ async function getAuditLogs({ page = 1, limit = 20, aggregate_type, event_name, 
     query = query.where("event_name", event_name);
   }
   if (status) {
-    query = query.where("status", status);
+    query = filterAuditStatus(query, status);
   }
   if (from_date) {
     query = query.where("created_at", ">=", from_date);
@@ -108,6 +129,7 @@ async function getAuditLogs({ page = 1, limit = 20, aggregate_type, event_name, 
 
   const items = rows.map((row) => ({
     ...row,
+    status_category: auditStatus(row),
     event_name_vi: EVENT_NAME_VI_MAP[row.event_name] || row.event_name,
     aggregate_type_vi: AGGREGATE_TYPE_VI_MAP[row.aggregate_type] || row.aggregate_type,
   }));
@@ -125,8 +147,8 @@ async function getAuditLogs({ page = 1, limit = 20, aggregate_type, event_name, 
 
 async function getAuditLogStats() {
   const [{ total }] = await db(TABLES.DOMAIN_EVENT_STORE).count("* as total");
-  const [{ success }] = await db(TABLES.DOMAIN_EVENT_STORE).where("status", "PROCESSED").count("* as success");
-  const [{ errors }] = await db(TABLES.DOMAIN_EVENT_STORE).where("status", "ERROR").count("* as errors");
+  const [{ success }] = await filterAuditStatus(db(TABLES.DOMAIN_EVENT_STORE), "SUCCESS").count("* as success");
+  const [{ errors }] = await filterAuditStatus(db(TABLES.DOMAIN_EVENT_STORE), "ERROR").count("* as errors");
 
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -150,6 +172,7 @@ async function getAuditLogById(id) {
   if (!row) return null;
   return {
     ...row,
+    status_category: auditStatus(row),
     event_name_vi: EVENT_NAME_VI_MAP[row.event_name] || row.event_name,
     aggregate_type_vi: AGGREGATE_TYPE_VI_MAP[row.aggregate_type] || row.aggregate_type,
   };

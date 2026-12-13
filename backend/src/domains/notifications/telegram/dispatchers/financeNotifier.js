@@ -142,7 +142,7 @@ const formatSigned = (n) => {
   return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("vi-VN")}`;
 };
 
-const buildFlowMetric = (label, afterVal, deltaVal, { allowNegative = false } = {}) => {
+const buildFlowMetric = (label, afterVal, deltaVal, { allowNegative = false, targetAmount = null } = {}) => {
   const delta = Math.round(Number(deltaVal || 0));
   let after = Math.round(Number(afterVal || 0));
   let before = after - delta;
@@ -152,12 +152,13 @@ const buildFlowMetric = (label, afterVal, deltaVal, { allowNegative = false } = 
     after = delta;
   }
 
+  const formatValue = (value) => `${formatVnd(value)}${targetAmount === null ? "" : ` / ${formatVnd(targetAmount)}`}`;
   if (delta === 0) {
-    return { hasDelta: false, line: `${label}: <code>${formatVnd(after)}</code>` };
+    return { hasDelta: false, line: `${label}: <code>${formatValue(after)}</code>` };
   }
   return {
     hasDelta: true,
-    line: `${label}: <code>${formatVnd(before)}</code> → <code>${formatVnd(after)}</code> (<code>${formatSigned(delta)}</code>)`,
+    line: `${label}: <code>${formatValue(before)}</code> → <code>${formatValue(after)}</code> (<code>${formatSigned(delta)}</code>)`,
   };
 };
 
@@ -223,6 +224,8 @@ async function notifyFinanceMonthlyDelta({
       + Number(breakdown.personalSavingsTotal || 0)
       + Number(breakdown.personalInvestmentsTotal || 0);
     const personalFundTotal = Number(financeSummary?.savingGoals?.currentFund || 0);
+    const activeGoals = financeSummary?.savingGoals?.activeGoals || [];
+    const fundTargetTotal = activeGoals.reduce((total, goal) => total + Number(goal.targetAmount || 0), 0);
 
     const unlistedTotalAmount = Number(unlistedSummary?.totalAmount || 0);
     const unlistedCount = Number(unlistedSummary?.count || 0);
@@ -248,7 +251,13 @@ async function notifyFinanceMonthlyDelta({
     const offFlowMetric = buildFlowMetric("💵 Ngoài luồng", totalOffFlow, offFlowDelta);
     const bankMetric = buildFlowMetric("🏦 Bank shop", currentBankBalance, bankBalanceDelta, { allowNegative: true });
     const personalAssetsMetric = buildFlowMetric("💎 Tài sản cá nhân", personalAssetsTotal, personalAssetsDelta);
-    const personalFundMetric = buildFlowMetric("🐷 Quỹ cá nhân", personalFundTotal, personalFundDelta);
+    const personalFundMetric = buildFlowMetric("🐷 Quỹ cá nhân", personalFundTotal, personalFundDelta, {
+      targetAmount: fundTargetTotal > 0 ? fundTargetTotal : null,
+    });
+    const fundProgressSuffix = fundTargetTotal > 0
+      ? ` · ${(personalFundTotal / fundTargetTotal * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`
+      : " · Chưa có mục tiêu";
+    personalFundMetric.line += fundProgressSuffix;
     const unlistedAmountMetric = buildFlowMetric("📋 Tổng tiền chưa liệt kê", unlistedTotalAmount, unlistedAmountDelta);
     const unlistedCountMetric = buildFlowMetric("🧾 Số biên lai chờ gán", unlistedCount, unlistedCountDelta);
 

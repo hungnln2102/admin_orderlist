@@ -323,6 +323,42 @@ test("VPBank Email Parser Suite", async (t) => {
       });
     }
   });
+
+  await t.test("reads alphanumeric credit accounts from bilingual HTML and plain text", () => {
+    const fields = [
+      ["Mã giao dịch", "FT26348697732311/VPB2612132591981526"],
+      ["Ngày, giờ giao dịch", "13/12/2026 20:31:17"],
+      ["Tài khoản trích nợ", "0378304963"],
+      ["Số tiền trích nợ", "69,000 VND"],
+      ["Tài khoản ghi có", "PMC2600415500000014"],
+      ["Số tiền ghi có", "69,000 VND"],
+      ["Tên người hưởng", "TAP HOA CHI HANG LE THI HANG"],
+      ["Nội dung chuyển tiền", "NGO LE NGOC HUNG chuyen tien"],
+    ];
+    const html = fields.map(([name, value]) => `<tr><td>${name}:</td><td>${value}</td></tr>`).join("")
+      .replace("<tr><td>Số tiền ghi có:", "<tr><td><i>Credit Account</i></td></tr><tr><td>Số tiền ghi có:");
+    const text = fields.map(([name, value]) => `${name}: ${value}`).join("\n");
+    for (const body of [{ html }, { text }]) {
+      const result = parseVpbankEmail({ subject: "Transfer successful", ...body });
+      assert.deepEqual(result.transferDetails, {
+        sourceAccountNumber: "0378304963",
+        destinationAccountNumber: "PMC2600415500000014",
+        beneficiaryName: "TAP HOA CHI HANG LE THI HANG",
+        debitAmount: 69000,
+        creditAmount: 69000,
+        occurredAt: "2026-12-13T13:31:17.000Z",
+        referenceCode: "FT26348697732311/VPB2612132591981526",
+      });
+    }
+  });
+
+  await t.test("rejects invalid credit-account tokens and preserves absent counterparty", () => {
+    for (const value of ["", "Beneficiary Name", "XXXXXX", "PMC12", "PMC2600!123456", "PMC" + "1".repeat(23)]) {
+      const result = parseVpbankEmail({ subject: "Transfer successful", text:
+        `Debit Account: 0378304963\nDebit Amount: 69,000 VND\nCredit Account: ${value}\nCredit Amount: 69,000 VND\nBeneficiary Name: TEST\n13/12/2026 20:31:17` });
+      assert.equal(result.transferDetails, null, value);
+    }
+  });
 });
 
 

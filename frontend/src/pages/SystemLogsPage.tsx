@@ -27,6 +27,7 @@ interface AuditLog {
   aggregate_id: string;
   payload: any;
   status: string;
+  status_category: "SUCCESS" | "PENDING" | "RETRY" | "ERROR" | "UNKNOWN";
   error_message: string | null;
   created_at: string;
 }
@@ -466,7 +467,9 @@ export const SystemLogsPage: React.FC = () => {
                   className="bg-slate-800/60 border-slate-700"
                   options={[
                     { value: "", label: "Tất cả trạng thái" },
-                    { value: "PROCESSED", label: "Thành công" },
+                    { value: "SUCCESS", label: "Thành công" },
+                    { value: "PENDING", label: "Chờ xử lý" },
+                    { value: "RETRY", label: "Chờ thử lại" },
                     { value: "ERROR", label: "Lỗi hệ thống" },
                   ]}
                 />
@@ -529,13 +532,18 @@ export const SystemLogsPage: React.FC = () => {
                           {renderContentSummary(log)}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          {log.status === "PROCESSED" ? (
+                          {log.status_category === "SUCCESS" ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60">
                               <CheckCircle2 className="w-3.5 h-3.5" /> Thành công
                             </span>
-                          ) : (
+                          ) : log.status_category === "ERROR" ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/60" title={log.error_message || ""}>
                               <AlertTriangle className="w-3.5 h-3.5" /> Lỗi
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 text-amber-300 border border-slate-700" title={log.error_message || log.status}>
+                              <Clock className="w-3.5 h-3.5" />
+                              {log.status_category === "PENDING" ? "Chờ xử lý" : log.status_category === "RETRY" ? "Chờ thử lại" : "Chưa xác định"}
                             </span>
                           )}
                         </td>
