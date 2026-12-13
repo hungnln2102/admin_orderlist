@@ -659,13 +659,13 @@ test("Adobe recovery delivers expiring-soon and replaces only confirmed expired 
   const allocate = t.mock.method(activation, "activateKeyWithTransaction", async ({ recovery, rejectedSlot, validateReplacement }) => {
     if (recovery === verificationUnavailableAt) return { verificationUnavailable: true };
     if (recovery === "check") {
-      return { account: email, password: "old-password", slotId: 1, packageBacked: true, statusProviderKey: "fix_ades_status" };
+      return { account: email, password: "old-password", profile_name: "Current Profile", statusCheckEnabled: true, slotId: 1, packageBacked: true, statusProviderKey: "fix_ades_status" };
     }
     assert.equal(recovery, "replace");
     assert.deepEqual(rejectedSlot, { id: 1, account: email, reason: outcome === "expired" ? "expired" : "not_found" });
     if (outOfStock) return { replacementRequired: true, outOfStock: true };
     const validatedStatus = await validateReplacement({ account: nextEmail, statusProviderKey: "fix_ades_status" });
-    return { account: nextEmail, password: "new-password", slotId: 2, packageBacked: true, replaced: true, statusProviderKey: "fix_ades_status", validatedStatus };
+    return { account: nextEmail, password: "new-password", profile_name: "Replacement Profile", statusCheckEnabled: true, slotId: 2, packageBacked: true, replaced: true, statusProviderKey: "fix_ades_status", validatedStatus };
   });
   t.mock.method(provider, "fetchFixAdesStatus", async (account) => {
     if (account === nextEmail) return { rawData: { status: "expiring-soon" } };
@@ -699,12 +699,15 @@ test("Adobe recovery delivers expiring-soon and replaces only confirmed expired 
   assert.equal(expiring.data.status_type, "active");
   assert.equal(expiring.data.account, email);
   assert.equal(expiring.data.password, "old-password");
+  assert.equal(expiring.data.profile_name, "Current Profile");
+  assert.equal(expiring.data.status_check_enabled, true);
   assert.deepEqual(allocate.mock.calls.map((call) => call.arguments[0].recovery), ["check", "check", "check"]);
   outcome = "missing";
   const replaced = await request();
   assert.equal(replaced.replaced, true);
   assert.deepEqual(replaced.data, {
-    account: nextEmail, password: "new-password", status_type: "active", status: "ĐANG HOẠT ĐỘNG", organization: undefined,
+    account: nextEmail, password: "new-password", profile_name: "Replacement Profile", status_check_enabled: true,
+    status_type: "active", status: "ĐANG HOẠT ĐỘNG", organization: undefined,
   });
   outcome = "expired";
   assert.equal((await request()).data.account, nextEmail);

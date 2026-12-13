@@ -36,3 +36,11 @@
 - Build hai frontend đạt. Playwright local với phản hồi giả lập xác nhận profile hiển thị như văn bản, nhãn tắt, ẩn kiểm tra lại và không tràn ngang ở 1440/390 px. Kiểm tra modal riêng xác nhận hydrate theo slot, sửa/lưu/xóa trắng profile, giữ công tắc tắt và giới hạn 255 ký tự.
 - Script `scripts/scan_text_errors.py` không tồn tại. Dùng kiểm tra UTF-8 nghiêm ngặt, BOM, dấu hiệu Mojibake và `git diff --check` trên các file thay đổi.
 - Chưa triển khai production, chưa khôi phục gói #51/#55 hay sửa key khách. Không gọi provider thật. Khi triển khai cần chạy migration trước backend mới. Nếu quay lui mã, giữ cột profile để bảo toàn dữ liệu đã nhập.
+
+## CI lần chạy 56 — Đồng bộ kiểm thử phản hồi Adobe với profile
+
+- GitHub Actions [lần chạy 56](https://github.com/hungnln2102/admin_orderlist/actions/runs/49063704544) của commit `5894e674751bcf094cc032b9c80e77217d0a83a0` dừng ở bước `npm test`, đạt 238/239. Job deploy bị bỏ qua nên lần chạy này chưa cập nhật production.
+- Nguyên nhân tại [otpProviderService.test.js](../backend/tests/unit/otpProviderService.test.js), ca Adobe recovery còn so sánh toàn bộ phản hồi theo hợp đồng cũ, thiếu `profile_name` và `status_check_enabled`. Bộ kiểm thử có trọng tâm trước đó chưa bao gồm ca này.
+- Cập nhật mock và kỳ vọng cho tài khoản hiện tại và thay thế, dùng hai tên profile khác nhau để kiểm chứng thông tin đi theo đúng tài khoản. Không sửa mã runtime hoặc workflow.
+- Chạy toàn bộ 239 unit tests bằng Node 22 và `DATABASE_URL=postgresql://unit:unit@127.0.0.1:1/unit` giống cấu hình CI. Kết quả 239/239 đạt. Ca focused cũng đạt, provider được giả lập.
+- Kiểm tra văn bản và diff cho hai file thay đổi. Chưa commit/push hoặc chạy lại workflow. Lần xác nhận này là kiểm thử local trên Windows, chưa phải lần chạy mới trên GitHub Ubuntu.
