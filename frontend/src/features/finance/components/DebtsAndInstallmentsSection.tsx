@@ -1,7 +1,8 @@
 import React, { lazy, Suspense, useState, useEffect } from "react";
 import { GlassCard } from "@/shared/components/GlassCard";
+import { CurrencyInputVN } from "@/shared/components";
 import { TablePagination } from "@/shared/components/TablePagination";
-import { formatNumber, formatVND } from "@/shared/utils";
+import { formatVND } from "@/shared/utils";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { DebtPaymentLogItem, FixedCostPaymentLog, Installment, PersonalAsset } from "../types";
 import {
@@ -36,6 +37,7 @@ interface Props {
   debtLogs?: DebtPaymentLogItem[];
   fixedCostPayments?: FixedCostPaymentLog[];
   hideSummaryCards?: boolean;
+  hideInstallments?: boolean;
   onRefresh?: () => Promise<void>;
   onAddInstallment: (payload: any) => Promise<void>;
   onEditInstallment: (id: number, payload: any) => Promise<void>;
@@ -108,6 +110,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
   debtLogs,
   fixedCostPayments = [],
   hideSummaryCards = false,
+  hideInstallments = false,
   onRefresh,
   onAddInstallment,
   onEditInstallment,
@@ -181,6 +184,37 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
 
   const [debtActionModalOpen, setDebtActionModalOpen] = useState(false);
   const [activeDebtItem, setActiveDebtItem] = useState<PersonalAsset | null>(null);
+  const [editingDailyDebtId, setEditingDailyDebtId] = useState<number | null>(null);
+  const [inlineDailyTarget, setInlineDailyTarget] = useState("");
+  const [savingInlineDaily, setSavingInlineDaily] = useState(false);
+
+  const openInlineDailyEditor = (item: PersonalAsset) => {
+    setEditingDailyDebtId(item.id);
+    setInlineDailyTarget(
+      item.dailyRepaymentTarget && item.dailyRepaymentTarget > 0
+        ? String(item.dailyRepaymentTarget)
+        : ""
+    );
+  };
+
+  const saveInlineDailyTarget = async (item: PersonalAsset, clear = false) => {
+    const numeric = clear ? null : Number(inlineDailyTarget.replace(/\D/g, "")) || null;
+    try {
+      setSavingInlineDaily(true);
+      await onEditPersonalDebt(item.id, { dailyRepaymentTarget: numeric });
+      notify.success(
+        numeric
+          ? `Đã đặt định mức ${formatVND(numeric)}/ngày cho "${item.name}"`
+          : `Đã chuyển "${item.name}" về chế độ trả linh hoạt`
+      );
+      setEditingDailyDebtId(null);
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      notify.error(err.message || "Không thể cập nhật định mức ngày");
+    } finally {
+      setSavingInlineDaily(false);
+    }
+  };
 
   const openDebtAction = (item: PersonalAsset) => {
     setActiveDebtItem(item);
@@ -373,9 +407,9 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
       </div>
       )}
 
-      {/* 2. Hàng Ngang Chứa Trả Góp (Trái) & Sổ Nợ Cá Nhân (Phải) - 2-Column Responsive Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* CỘT TRÁI: 1. Hợp Đồng Trả Góp Theo Kỳ */}
+      {/* 2. Sổ Nợ Cá Nhân (& Trả Góp nếu không gộp ở Khối 1) */}
+      <div className={hideInstallments ? "space-y-6" : "grid grid-cols-1 lg:grid-cols-2 gap-6 items-start"}>
+        {!hideInstallments && (
         <GlassCard className="!p-5 bg-slate-900/90 border-slate-800 rounded-2xl space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2">
@@ -422,7 +456,6 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                     }`}
                   >
                     <div>
-                      {/* Top row */}
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <h5 className={`text-sm font-bold ${isCompleted ? "text-slate-400 line-through" : "text-white"}`}>
@@ -465,7 +498,6 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      {/* Monetary numbers */}
                       <div className="mt-3.5 pt-3 border-t border-slate-800/80 flex items-baseline justify-between">
                         <div>
                           <span className="text-[10px] text-slate-500 block uppercase">Đóng mỗi tháng</span>
@@ -481,7 +513,6 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      {/* Progress Bar */}
                       <div className="mt-3">
                         <div className="flex justify-between text-[10px] text-slate-400 mb-1">
                           <span>Tiến độ thanh toán</span>
@@ -514,41 +545,45 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
             </div>
           )}
         </GlassCard>
+        )}
 
-        {/* CỘT PHẢI: 2. Sổ Nợ Cá Nhân */}
-        <GlassCard className="!p-5 bg-slate-900/90 border-slate-800 rounded-2xl space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-violet-400" />
-              <div>
-                <h4 className="text-base font-bold text-white">
+        {/* Sổ Nợ Cá Nhân — Mẫu 1 (Dải chỉ số 1 hàng mỏng + Thanh hạn mức) */}
+        <GlassCard className="!p-4 sm:!p-5 bg-slate-900/85 border-white/[0.07] rounded-2xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between border-b border-white/[0.06] pb-3.5 gap-3">
+            <div>
+              <h4 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.7)] shrink-0" />
+                <span>
                   2. Sổ Nợ Cá Nhân ({debtsPayableList.length + debtsReceivableList.length})
-                </h4>
-                <p className="text-[11px] text-slate-400">
-                  Phải trả: <span className="font-mono font-bold text-rose-300">{formatVND(totalPersonalDebt)}</span> · Phải thu: <span className="font-mono font-bold text-cyan-300">{formatVND(debtsReceivableList.reduce((sum, item) => sum + item.amount, 0))}</span>
-                </p>
-              </div>
+                </span>
+              </h4>
+              <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <span>
+                  Phải trả: <span className="font-mono font-bold text-rose-300">{formatVND(totalPersonalDebt)}</span>
+                </span>
+                <span className="text-slate-600">·</span>
+                <span>
+                  Phải thu: <span className="font-mono font-bold text-cyan-300">{formatVND(debtsReceivableList.reduce((sum, item) => sum + item.amount, 0))}</span>
+                </span>
+                <span className="text-slate-600">·</span>
+                {remainingToBreakEven > 0 ? (
+                  <span>
+                    Còn thiếu để hòa vốn: <span className="font-mono font-bold text-amber-300">{formatVND(remainingToBreakEven)}</span>
+                  </span>
+                ) : (
+                  <span className="font-semibold text-emerald-300">Đã hòa vốn tháng</span>
+                )}
+              </p>
             </div>
 
             <button
               type="button"
               onClick={() => openDebt()}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-violet-500/15 text-violet-300 hover:bg-violet-500/25 border border-violet-500/30 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm self-start sm:self-auto"
+              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 border border-violet-400/35 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Thêm Nợ
             </button>
-          </div>
-
-          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-800/80 px-2 pb-2 text-xs">
-            {remainingToBreakEven > 0 ? (
-              <>
-                <span className="text-slate-300">Còn thiếu để hòa vốn</span>
-                <span className="font-mono font-semibold text-amber-300">{formatVND(remainingToBreakEven)}</span>
-              </>
-            ) : (
-              <span className="font-semibold text-emerald-300">Đã hòa vốn</span>
-            )}
           </div>
 
           {debtsPayableList.length === 0 && debtsReceivableList.length === 0 ? (
@@ -557,7 +592,7 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
               <p>Bấm <strong className="text-violet-300">+ Thêm Nợ</strong> để ghi nhận các khoản vay mượn cá nhân cần theo dõi.</p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/80 max-h-96 overflow-y-auto pr-1 space-y-1">
+            <div className={hideInstallments ? "grid grid-cols-1 lg:grid-cols-2 gap-3.5" : "space-y-3"}>
               {[
                 ...debtsPayableList.map((item) => ({ ...item, isPayable: true })),
                 ...debtsReceivableList.map((item) => ({ ...item, isPayable: false })),
@@ -576,137 +611,281 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                 const observedUsed = overdraft ? Math.max(0, -overdraft.amount)
                   : hasLimit && observedLimit !== null ? limit - observedLimit : null;
                 const limitDifference = observedLimit ?? (limit - (observedUsed ?? item.amount));
+                const usedForBar = observedUsed ?? item.amount;
+                const usedPct = hasLimit ? Math.min(100, Math.max(0, (usedForBar / limit) * 100)) : 0;
+
+                const dailyProgress = item.dailyProgress;
+                const isEditingThisDaily = editingDailyDebtId === item.id;
+                const observedDate = overdraft?.observedAt || vpbank?.availableLimitObservedAt || null;
 
                 return (
-                  <div key={item.id} className="py-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 hover:bg-slate-800/20 px-2 rounded-lg transition-colors">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-white truncate">{item.name}</span>
-                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                          item.isPayable
-                            ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
-                            : "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
-                        }`}>
-                          {item.isPayable ? "PHẢI TRẢ" : "PHẢI THU"}
-                        </span>
-                        {item.cardLastDigits && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800/80 text-cyan-300 border border-slate-700 flex items-center gap-1 shadow-sm">
-                            <CreditCard className="w-3 h-3 text-cyan-400" />
-                            <span>{item.bankName ? `${item.bankName} •••• ` : "•••• "}{item.cardLastDigits}</span>
+                  <div
+                    key={item.id}
+                    className="rounded-2xl bg-slate-950/85 border border-white/[0.08] hover:border-white/[0.14] p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors"
+                  >
+                    {/* Header Row */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-sm font-bold text-white truncate">{item.name}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border whitespace-nowrap ${
+                            item.isPayable
+                              ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                              : "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                          }`}>
+                            {item.isPayable ? "PHẢI TRẢ" : "PHẢI THU"}
                           </span>
-                        )}
-                      </div>
-                      {schedule && (
-                        <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                          Trả/tháng: {formatVND(schedule.monthlyAmount)} · Còn {schedule.remainingMonths} tháng ({schedule.remainingDays} ngày)
+                          {item.cardLastDigits && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-500/12 text-sky-300 border border-sky-400/25 inline-flex items-center gap-1 whitespace-nowrap">
+                              <CreditCard className="w-3 h-3 text-sky-400" />
+                              <span>{item.bankName ? `${item.bankName} •••• ` : "•••• "}{item.cardLastDigits}</span>
+                            </span>
+                          )}
+                          {observedDate && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 whitespace-nowrap">
+                              Khớp {formatDateVN(observedDate).slice(0, 5)}
+                            </span>
+                          )}
                         </div>
-                      )}
+
+                        {schedule ? (
+                          <div className="text-[11px] text-slate-400 mt-1 font-mono">
+                            Trả/tháng: <span className="text-slate-200 font-semibold">{formatVND(schedule.monthlyAmount)}</span> · Còn {schedule.remainingMonths} tháng ({schedule.remainingDays} ngày)
+                          </div>
+                        ) : item.isPayable ? (
+                          <div className="text-[11px] text-slate-400 mt-1">
+                            Không thời hạn {dailyProgress?.mode === "CUSTOM_DAILY" ? "· Có định mức ngày" : "· Trả linh hoạt"}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {item.isPayable && (
+                          <button
+                            type="button"
+                            onClick={() => openDebtAction(item)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 hover:bg-emerald-500/25 text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                            title="Giao dịch nợ (Trả nợ / Vay thêm)"
+                          >
+                            <Wallet className="w-3 h-3" />
+                            Trả nợ
+                          </button>
+                        )}
+                        {vpbankKind && (
+                          <button
+                            type="button"
+                            onClick={() => setVpbankConfig({ item, kind: vpbankKind })}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                            title="Cấu hình VPBank"
+                            aria-label={`Cấu hình VPBank cho ${item.name}`}
+                          >
+                            <Settings2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openDebt(item)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                          title="Chỉnh sửa"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => confirmDeleteDebt(item)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                          title="Xóa"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {vpbankKind && (
-                        <button
-                          type="button"
-                          onClick={() => setVpbankConfig({ item, kind: vpbankKind })}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
-                          title="Cấu hình VPBank"
-                          aria-label={`Cấu hình VPBank cho ${item.name}`}
-                        >
-                          <Settings2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {item.isPayable && (
-                        <button
-                          type="button"
-                          onClick={() => openDebtAction(item)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors cursor-pointer"
-                          title="Giao dịch nợ (Trả nợ / Vay thêm)"
-                        >
-                          <Wallet className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openDebt(item)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
-                        title="Chỉnh sửa"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => confirmDeleteDebt(item)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors cursor-pointer"
-                        title="Xóa"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {hasLimit || observedLimit !== null || overdraft || statement ? (
-                      <dl className="col-span-2 space-y-1 text-xs">
-                        {hasLimit && <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                          <dt className="text-slate-300">Hạn mức còn lại / Tổng hạn mức</dt>
-                          <dd className="font-mono font-bold text-cyan-300">
-                            {formatNumber(observedUsed === null ? Math.max(0, limitDifference) : limitDifference)} <span className="font-medium text-slate-300">/ {formatVND(limit)}</span>
-                          </dd>
-                        </div>}
-                        {hasLimit && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <dt className="text-slate-300">Dư nợ hiện tại</dt>
-                            <dd className="font-mono font-semibold text-rose-300">{formatVND(item.amount)}</dd>
+                    {/* Mẫu 1: Dải chỉ số 1 hàng mỏng (Định mức ngày & Cộng dồn) */}
+                    {item.isPayable && dailyProgress && (
+                      dailyProgress.mode === "AUTO_DATED" ? (
+                        <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] px-3 py-2 grid grid-cols-3 divide-x divide-white/[0.07] text-[11px]">
+                          <div className="pr-2 min-w-0">
+                            <div className="text-slate-500 text-[10px]">Định mức/ngày</div>
+                            <div className="font-mono font-bold text-cyan-300 whitespace-nowrap truncate">
+                              {formatVND(dailyProgress.dailyTarget ?? 0)}
+                            </div>
                           </div>
-                        )}
-                        {overdraft && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <dt className="text-slate-300">
-                              Số dư thấu chi (VPBank)
-                              <span className="ml-2 text-slate-400">{formatDateVN(overdraft.observedAt)}</span>
-                            </dt>
-                            <dd className="font-mono font-semibold text-rose-300">{formatVND(overdraft.amount)}</dd>
+                          <div className="px-2.5 min-w-0">
+                            <div className="text-slate-500 text-[10px]">Đã trả tháng</div>
+                            <div className="font-mono font-bold text-slate-200 whitespace-nowrap truncate">
+                              {formatVND(dailyProgress.paidThisMonth)}
+                            </div>
                           </div>
-                        )}
-                        {reconciliation?.status === "REVIEW_REQUIRED"
-                          && Number.isFinite(reconciliation.difference)
-                          && reconciliation.difference !== 0 && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-amber-300">
-                            <dt>Chênh lệch cần đối soát</dt>
-                            <dd className="font-mono font-semibold">{formatVND(reconciliation.difference)}</dd>
+                          <div className="pl-2.5 min-w-0">
+                            <div className={`text-[10px] ${dailyProgress.dueToday > 0 ? "text-amber-300/85" : "text-emerald-300/85"}`}>
+                              Lũy kế ({dailyProgress.elapsedDays} ngày)
+                            </div>
+                            <div className={`font-mono font-black whitespace-nowrap truncate ${
+                              dailyProgress.dueToday > 0 ? "text-amber-300" : "text-emerald-300"
+                            }`}>
+                              {dailyProgress.aheadAmount > 0
+                                ? `Vượt +${formatVND(dailyProgress.aheadAmount)}`
+                                : formatVND(dailyProgress.dueToday)}
+                            </div>
                           </div>
-                        )}
-                        {observedUsed !== null && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <dt className="text-slate-300">
-                              Hạn mức đã sử dụng (VPBank)
-                              {vpbank?.availableLimitObservedAt && <span className="ml-2 text-slate-400">{formatDateVN(vpbank.availableLimitObservedAt)}</span>}
-                            </dt>
-                            <dd className="font-mono font-semibold text-rose-300">{formatVND(observedUsed)}</dd>
+                        </div>
+                      ) : isEditingThisDaily ? (
+                        <div className="rounded-xl bg-white/[0.03] border border-cyan-400/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex-1 min-w-[160px]">
+                            <CurrencyInputVN
+                              value={inlineDailyTarget ? Number(inlineDailyTarget) : null}
+                              onChange={(val) => setInlineDailyTarget(val > 0 ? String(val) : "")}
+                              accentColor="cyan"
+                              placeholder="Nhập định mức/ngày (VD: 150.000)"
+                              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-mono font-bold text-white focus:border-cyan-400 focus:outline-none"
+                            />
                           </div>
-                        )}
-                        {!hasLimit && observedLimit !== null && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <dt className="text-slate-300">Hạn mức còn lại (VPBank)</dt>
-                            <dd className="font-mono font-semibold text-cyan-300">{formatVND(observedLimit)}</dd>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={savingInlineDaily}
+                              onClick={() => saveInlineDailyTarget(item, false)}
+                              className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold hover:bg-cyan-500/30 cursor-pointer whitespace-nowrap"
+                            >
+                              Lưu
+                            </button>
+                            {dailyProgress.mode === "CUSTOM_DAILY" && (
+                              <button
+                                type="button"
+                                disabled={savingInlineDaily}
+                                onClick={() => saveInlineDailyTarget(item, true)}
+                                className="px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-rose-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                Bỏ định mức
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingDailyDebtId(null)}
+                              className="px-2 py-1 rounded-lg bg-white/[0.05] text-slate-400 hover:text-white text-[11px] cursor-pointer"
+                            >
+                              Hủy
+                            </button>
                           </div>
-                        )}
-                        {hasLimit && limitDifference < 0 && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-amber-300">
-                            <dt>Vượt hạn mức</dt>
-                            <dd className="font-mono font-semibold">{formatVND(-limitDifference)}</dd>
+                        </div>
+                      ) : dailyProgress.mode === "CUSTOM_DAILY" ? (
+                        <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <div>
+                              <span className="text-slate-500 text-[10px] block">Định mức tự đặt</span>
+                              <span className="font-mono font-bold text-cyan-300 whitespace-nowrap">
+                                {formatVND(dailyProgress.dailyTarget ?? 0)}
+                              </span>
+                            </div>
+                            <div className="h-6 w-px bg-white/[0.08]" />
+                            <div>
+                              <span className="text-slate-500 text-[10px] block">Đã trả tháng</span>
+                              <span className="font-mono font-bold text-slate-200 whitespace-nowrap">
+                                {formatVND(dailyProgress.paidThisMonth)}
+                              </span>
+                            </div>
+                            <div className="h-6 w-px bg-white/[0.08]" />
+                            <div>
+                              <span className={`text-[10px] block ${dailyProgress.dueToday > 0 ? "text-amber-300/85" : "text-emerald-300/85"}`}>
+                                Lũy kế ({dailyProgress.elapsedDays} ngày)
+                              </span>
+                              <span className={`font-mono font-black whitespace-nowrap ${
+                                dailyProgress.dueToday > 0 ? "text-amber-300" : "text-emerald-300"
+                              }`}>
+                                {dailyProgress.aheadAmount > 0
+                                  ? `Vượt +${formatVND(dailyProgress.aheadAmount)}`
+                                  : formatVND(dailyProgress.dueToday)}
+                              </span>
+                            </div>
                           </div>
-                        )}
-                        {statement && (
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <dt className="text-slate-300">Dư nợ sao kê ngày {formatDateVN(statement.cycleCloseDate)}</dt>
-                            <dd className="font-mono font-semibold text-slate-200">{formatVND(statement.closingDebt)}</dd>
+                          <button
+                            type="button"
+                            onClick={() => openInlineDailyEditor(item)}
+                            className="text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                          >
+                            Sửa mức
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div>
+                            <span className="text-slate-300 font-semibold">Trả linh hoạt</span>
+                            <span className="text-slate-500 ml-2">
+                              (Không cộng dồn · Đã trả tháng: <span className="text-slate-300 font-mono">{formatVND(dailyProgress.paidThisMonth)}</span>)
+                            </span>
                           </div>
-                        )}
-                      </dl>
+                          <button
+                            type="button"
+                            onClick={() => openInlineDailyEditor(item)}
+                            className="text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                          >
+                            + Đặt định mức/ngày
+                          </button>
+                        </div>
+                      )
+                    )}
+
+                    {/* Consolidated Utilization Bar / Amount Footer */}
+                    {hasLimit ? (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                          <div>
+                            <span className="font-mono font-black text-rose-300 whitespace-nowrap">
+                              {formatVND(usedForBar)}
+                            </span>
+                            <span className="font-mono text-slate-500 whitespace-nowrap">
+                              {" "}/ {formatVND(limit)}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono font-semibold text-cyan-300 whitespace-nowrap">
+                            Còn {formatVND(Math.max(0, limitDifference))}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              usedPct >= 80
+                                ? "bg-gradient-to-r from-rose-500 to-amber-400"
+                                : "bg-gradient-to-r from-cyan-400 to-indigo-400"
+                            }`}
+                            style={{ width: `${usedPct}%` }}
+                          />
+                        </div>
+                        {(reconciliation?.status === "REVIEW_REQUIRED" && Number.isFinite(reconciliation.difference) && reconciliation.difference !== 0) || limitDifference < 0 || statement ? (
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px] pt-0.5">
+                            {reconciliation?.status === "REVIEW_REQUIRED" && Number.isFinite(reconciliation.difference) && reconciliation.difference !== 0 && (
+                              <span className="text-amber-300 font-medium">
+                                Chênh lệch đối soát: <span className="font-mono font-bold">{formatVND(reconciliation.difference)}</span>
+                              </span>
+                            )}
+                            {limitDifference < 0 && (
+                              <span className="text-amber-300 font-medium">
+                                Vượt hạn mức: <span className="font-mono font-bold">{formatVND(-limitDifference)}</span>
+                              </span>
+                            )}
+                            {statement && (
+                              <span className="text-slate-400">
+                                Sao kê {formatDateVN(statement.cycleCloseDate)}: <span className="font-mono text-slate-300">{formatVND(statement.closingDebt)}</span>
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : !item.isPayable || observedLimit !== null || statement ? (
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs pt-1 border-t border-white/[0.05]">
+                        <span className="text-slate-400">
+                          {observedLimit !== null ? "Hạn mức còn lại (VPBank)" : item.isPayable ? "Dư nợ hiện tại" : "Số tiền phải thu"}
+                        </span>
+                        <span className={`font-mono text-sm font-bold ${item.isPayable && observedLimit === null ? "text-rose-300" : "text-cyan-300"}`}>
+                          {formatVND(observedLimit !== null ? observedLimit : item.amount)}
+                        </span>
+                      </div>
                     ) : (
-                      <span className={`col-span-2 text-right text-sm font-bold font-mono ${
-                        item.isPayable ? "text-rose-300" : "text-cyan-300"
-                      }`}>
-                        {formatVND(item.amount)}
-                      </span>
+                      <div className="flex items-baseline justify-between gap-2 text-xs pt-1 border-t border-white/[0.05]">
+                        <span className="text-slate-400">Dư nợ hiện tại</span>
+                        <span className="font-mono text-sm font-bold text-rose-300">{formatVND(item.amount)}</span>
+                      </div>
                     )}
                   </div>
                 );

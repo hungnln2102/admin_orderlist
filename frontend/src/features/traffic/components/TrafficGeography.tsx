@@ -18,7 +18,12 @@ function formatPlaceName(name?: string | null): string {
   return isUnknownGeoName(name) ? "Chưa xác định" : name!;
 }
 
-export function TrafficGeography({ data, days }: { data: TrafficApiResponse; days: number }) {
+export function TrafficGeography({ data, days, selectedIp, onSelectIp }: {
+  data: TrafficApiResponse;
+  days: number;
+  selectedIp: string | null;
+  onSelectIp: (ip: string | null) => void;
+}) {
   const [mode, setMode] = useState<MapMode>("ga4");
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [selectedCountryCode, setSelectedCountryCode] = useState<string | null>(null);
@@ -34,6 +39,7 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
     if (mode !== "ip") return;
     const controller = new AbortController();
     setIpStatus("loading");
+    setIpMap(null);
     fetch(`/api/traffic/ip-map?days=${ipWindowDays}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
@@ -122,20 +128,34 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
   const ipFeatures = useMemo<MapMarkerFeature[]>(() => {
     const points = ipMap?.points ?? [];
     const totalHits = Math.max(1, ipMap?.totalHits ?? 0);
-    return points.map((pt, idx) => ({
-      id: `ip-cluster-${pt.lat}-${pt.lng}-${idx}`,
+    return points.map((pt) => ({
+      id: pt.ip,
+      ip: pt.ip,
       lng: pt.lng,
       lat: pt.lat,
-      label: formatPlaceName(pt.city ?? pt.country),
+      label: pt.ip,
       country: formatPlaceName(pt.country),
       countryCode: pt.countryCode ?? "",
       value: pt.hits,
       secondaryValue: pt.ipCount,
       share: Number(((pt.hits / totalHits) * 100).toFixed(1)),
-      precision: "ip-cluster",
+      precision: "ip",
       lastSeen: pt.lastSeen,
     }));
   }, [ipMap]);
+
+  // Chọn từ bảng cũng mở bản đồ IP; dữ liệu tải xong sẽ chọn đúng ghim.
+  useEffect(() => {
+    if (selectedIp) setMode("ip");
+  }, [selectedIp]);
+
+  useEffect(() => {
+    if (mode !== "ip") return;
+    setSelectedCountryCode(null);
+    const point = ipFeatures.find((item) => item.id === selectedIp);
+    setSelectedFeatureId(point?.id ?? null);
+    if (point) setFocusTarget({ lng: point.lng, lat: point.lat, zoom: 8, nonce: Date.now() });
+  }, [selectedIp, ipFeatures, mode]);
 
   const activeFeatures = mode === "ga4" ? ga4Features : ipFeatures;
 
@@ -177,6 +197,7 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
 
   const handleSelectMapFeature = (feature: MapMarkerFeature) => {
     setSelectedFeatureId(feature.id);
+    if (feature.ip) onSelectIp(feature.ip);
     if (mode === "ga4" && feature.countryCode) {
       setSelectedCountryCode(feature.countryCode);
     }
@@ -184,12 +205,14 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
   };
 
   const handleResetSelection = () => {
+    onSelectIp(null);
     setSelectedCountryCode(null);
     setSelectedFeatureId(null);
   };
 
   const handleSwitchMode = (nextMode: MapMode) => {
     if (nextMode === mode) return;
+    if (nextMode === "ga4") onSelectIp(null);
     setMode(nextMode);
     setSelectedFeatureId(null);
     if (nextMode === "ip") setSelectedCountryCode(null);
@@ -207,7 +230,7 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
           <p className="mt-0.5 text-sm text-slate-400">
             {mode === "ga4"
               ? "Phân bổ theo số phiên Google Analytics trong kỳ đã chọn"
-              : `Cụm tọa độ ước lượng từ nhật ký IP (MaxMind GeoIP) trong ${ipWindowDays} ngày gần nhất`}
+              : `Vị trí ước lượng của từng IP (MaxMind GeoIP) trong ${ipWindowDays} ngày gần nhất`}
           </p>
         </div>
 
@@ -408,7 +431,7 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
               /* Cột phải cho chế độ Bản đồ IP (MaxMind GeoIP) */
               <div className="flex flex-1 flex-col">
                 <div className="mb-2.5 flex items-center justify-between border-b border-slate-800/80 pb-2 text-xs text-slate-400">
-                  <span className="font-medium text-slate-300">Cụm tọa độ IP</span>
+                  <span className="font-medium text-slate-300">Danh sách IP</span>
                   {ipStatus === "ready" && ipMap?.available && (
                     <span className="font-mono text-emerald-300">
                       {numberFmt.format(ipMap.mappedIps ?? 0)}/{numberFmt.format(ipMap.totalIps ?? 0)} IP
@@ -416,6 +439,9 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
                   )}
                 </div>
 
+                {selectedIp && ipStatus === "ready" && ipMap?.available && !ipFeatures.some((point) => point.id === selectedIp) && (
+                  <p role="status" className="py-2 text-xs text-amber-300">{selectedIp}: Chưa có tọa độ trong kỳ đã chọn.</p>
+                )}
                 {ipStatus === "loading" && (
                   <p role="status" className="py-6 text-center text-xs text-slate-400">
                     Đang tổng hợp tọa độ IP…
@@ -455,6 +481,7 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
                           <button
                             type="button"
                             onClick={() => handleSelectMapFeature(pt)}
+                            aria-pressed={isActive}
                             className={`group w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
                               isActive
                                 ? "bg-emerald-500/15 ring-1 ring-emerald-400/40"
@@ -475,7 +502,7 @@ export function TrafficGeography({ data, days }: { data: TrafficApiResponse; day
                               </span>
                             </div>
                             <div className="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
-                              <span>{numberFmt.format(pt.secondaryValue ?? 0)} IP ước lượng</span>
+                              <span>Vị trí ước lượng</span>
                               <span className="font-mono">{percentFmt.format(pt.share ?? 0)}%</span>
                             </div>
                             <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800/90">

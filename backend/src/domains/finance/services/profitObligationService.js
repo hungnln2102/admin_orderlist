@@ -1,6 +1,96 @@
 const { db, TABLES, COLS } = require("@/db");
-const { getVietnamDateString } = require("@/utils/time");
+const { getVietnamDateString, getVietnamMonthString } = require("@/utils/time");
 const toNumber = (value) => Number(value) || 0;
+
+function calculateDebtDailyProgress({
+  amount,
+  debtEndDate,
+  debtInterestEnabled = false,
+  debtAnnualInterestRate = 0,
+  dailyRepaymentTarget = null,
+  createdAt = null,
+  paidThisMonth = 0,
+  periodMonth = getVietnamMonthString(),
+  todayStr = getVietnamDateString(),
+}) {
+  const safeAmount = Math.max(0, toNumber(amount));
+  const safePaid = Math.max(0, toNumber(paidThisMonth));
+  const rawEndDate = debtEndDate instanceof Date
+    ? getVietnamDateString(debtEndDate)
+    : String(debtEndDate || "").slice(0, 10);
+  const hasEndDate = Boolean(rawEndDate && /^\d{4}-\d{2}-\d{2}$/.test(rawEndDate));
+
+  let mode = "FLEXIBLE";
+  let dailyTarget = null;
+  let remainingDays = null;
+
+  if (hasEndDate) {
+    mode = "AUTO_DATED";
+    const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+    const endMs = Date.parse(`${rawEndDate}T00:00:00Z`);
+    remainingDays = Math.max(1, Math.floor((endMs - todayMs) / 86400000) + 1);
+    if (safeAmount <= 0) {
+      dailyTarget = 0;
+    } else {
+      const annualRate = debtInterestEnabled ? toNumber(debtAnnualInterestRate) : 0;
+      const estimatedTotal = safeAmount + ((safeAmount * annualRate) / 100) * (remainingDays / 365);
+      dailyTarget = Math.ceil(estimatedTotal / remainingDays);
+    }
+  } else {
+    const custom = toNumber(dailyRepaymentTarget);
+    if (dailyRepaymentTarget !== null && dailyRepaymentTarget !== undefined && custom > 0) {
+      mode = "CUSTOM_DAILY";
+      dailyTarget = Math.round(custom);
+    }
+  }
+
+  const targetMonth = String(periodMonth || getVietnamMonthString()).slice(0, 7);
+  const [y, m] = targetMonth.split("-").map(Number);
+  const lastDay = y && m ? new Date(y, m, 0).getDate() : 30;
+  const monthStartStr = `${targetMonth}-01`;
+  const monthEndStr = `${targetMonth}-${String(lastDay).padStart(2, "0")}`;
+
+  let elapsedDays = 0;
+  if (todayStr >= monthStartStr) {
+    const effectiveEndStr = todayStr > monthEndStr ? monthEndStr : todayStr;
+    const createdDateStr = createdAt ? getVietnamDateString(createdAt) : null;
+    const anchorStartStr = createdDateStr && /^\d{4}-\d{2}-\d{2}$/.test(createdDateStr) && createdDateStr > monthStartStr
+      ? createdDateStr
+      : monthStartStr;
+    if (anchorStartStr <= effectiveEndStr) {
+      elapsedDays = Math.max(
+        1,
+        Math.round((Date.parse(`${effectiveEndStr}T00:00:00Z`) - Date.parse(`${anchorStartStr}T00:00:00Z`)) / 86400000) + 1
+      );
+    }
+  }
+
+  if (mode === "FLEXIBLE" || dailyTarget === null) {
+    return {
+      mode,
+      dailyTarget: null,
+      remainingDays,
+      elapsedDays,
+      paidThisMonth: safePaid,
+      expectedToDate: 0,
+      dueToday: 0,
+      aheadAmount: 0,
+    };
+  }
+
+  const expectedToDate = dailyTarget * elapsedDays;
+  const diff = expectedToDate - safePaid;
+  return {
+    mode,
+    dailyTarget,
+    remainingDays,
+    elapsedDays,
+    paidThisMonth: safePaid,
+    expectedToDate,
+    dueToday: Math.max(0, diff),
+    aheadAmount: diff < 0 ? Math.abs(diff) : 0,
+  };
+}
 
 function calculatePersonalDebtMonthlyPayment(item) {
   if (item.type && item.type !== "DEBT_PAYABLE") return 0;
@@ -83,6 +173,10 @@ function buildFinancialObligationRecord(type, row) {
       [O.REPAYMENT_FREQUENCY]: row.debt_repayment_frequency ?? row.repayment_frequency ?? null,
       [O.DEBT_INTEREST_ENABLED]: Boolean(row.debt_interest_enabled),
       [O.DEBT_ANNUAL_INTEREST_RATE]: row.debt_annual_interest_rate ?? null,
+      [O.DAILY_REPAYMENT_TARGET]:
+        row.daily_repayment_target != null && toNumber(row.daily_repayment_target) > 0
+          ? toNumber(row.daily_repayment_target)
+          : null,
       [O.STATUS]: "ACTIVE",
       [O.IS_ACTIVE]: true,
     };
@@ -158,6 +252,7 @@ function receiptMonth(receipt) {
 
 module.exports = {
   calculatePersonalDebtMonthlyPayment,
+  calculateDebtDailyProgress,
   snapshotObligation,
   getMonthlyObligations,
   mergeObligationAmounts,

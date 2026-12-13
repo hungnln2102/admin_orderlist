@@ -9,7 +9,13 @@ interface IpReport {
   geoAvailable?: boolean;
 }
 
-export function TrafficIpTable({ days }: { days: number }) {
+interface TrafficIpTableProps {
+  days: number;
+  selectedIp: string | null;
+  onSelectIp: (ip: string) => void;
+}
+
+export function TrafficIpTable({ days, selectedIp, onSelectIp }: TrafficIpTableProps) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -72,8 +78,13 @@ export function TrafficIpTable({ days }: { days: number }) {
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {report.items?.map((row) => (
-                  <tr key={row.ip}>
-                    <td className="whitespace-nowrap p-2 font-mono text-sky-200">{row.ip}</td>
+                  <tr key={row.ip} className={row.ip === selectedIp ? "bg-sky-900/40" : undefined}>
+                    <td className="whitespace-nowrap p-2 font-mono text-sky-200">
+                      <button type="button" aria-pressed={row.ip === selectedIp} onClick={() => onSelectIp(row.ip)}
+                        className="rounded px-1 underline decoration-sky-700 underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-sky-300">
+                        {row.ip}
+                      </button>
+                    </td>
                     <td className="p-2">{[row.city, row.country].filter(Boolean).join(", ") || "Chưa xác định"}</td>
                     <td className="p-2 text-right tabular-nums">{row.hits.toLocaleString("vi-VN")}</td>
                     <td className="whitespace-nowrap p-2 text-right tabular-nums">

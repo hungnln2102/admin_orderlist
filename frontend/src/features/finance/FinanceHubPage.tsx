@@ -584,40 +584,79 @@ export const FinanceHubPage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: NGHĨA VỤ & CÔNG NỢ (1 thanh KPI thống nhất + 2 khối nối tiếp) */}
+          {/* TAB 2: NGHĨA VỤ & CÔNG NỢ (KPI nâng cấp + Khối 1 Cố định & Trả góp + Khối 2 Sổ nợ + Khối 3 Nhật ký) */}
           {activeTab === "OBLIGATIONS" && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-5 animate-in fade-in duration-200">
               {(() => {
                 const activeFixedTotal = data.fixedCosts.filter((f) => f.isActive).reduce((s, f) => s + f.amount, 0);
                 const activeFixedCount = data.fixedCosts.filter((f) => f.isActive).length;
+                const unpaidFixedCount = data.fixedCosts.filter((f) => f.isActive && !f.isPaidThisMonth).length;
+                const activeInstallments = data.installments.filter((i) => i.isEffective && i.status !== "COMPLETED");
+                const activeInstallmentTotal = activeInstallments.reduce((s, i) => s + i.monthlyAmount, 0);
+                const unpaidInstallmentCount = activeInstallments.filter((i) => !i.isPaidThisMonth).length;
+                const recurringMonthlyTotal = activeFixedTotal + activeInstallmentTotal;
+                const recurringActiveCount = activeFixedCount + activeInstallments.length;
+                const recurringTotalCount = data.fixedCosts.length + data.installments.length;
+                const recurringUnpaidCount = unpaidFixedCount + unpaidInstallmentCount;
+
                 const monthlyDebtBurden = data.breakEven.monthlyDebtBurden ?? 0;
                 const totalMonthlyObligations = activeFixedTotal + monthlyDebtBurden;
-                const personalDebtPayableTotal = data.personalAssets
-                  .filter((a) => a.type === "DEBT_PAYABLE")
-                  .reduce((s, a) => s + (a.amount || 0), 0);
-                const totalAllLiabilities =
-                  (data.netWorth.breakdown.totalInstallmentsRemainingDebt || 0) + personalDebtPayableTotal;
+                const paidMonthlyTotal = data.breakEven.paidMonthlyObligationsTotal ?? 0;
+                const paidMonthlyPct = totalMonthlyObligations > 0
+                  ? Math.min(100, Math.round((paidMonthlyTotal / totalMonthlyObligations) * 100))
+                  : 0;
+
+                const personalDebtPayableList = data.personalAssets.filter((a) => a.type === "DEBT_PAYABLE");
+                const personalDebtPayableTotal = personalDebtPayableList.reduce((s, a) => s + (a.amount || 0), 0);
+                const installmentsDebtTotal = data.netWorth.breakdown.totalInstallmentsRemainingDebt || 0;
+                const totalAllLiabilities = installmentsDebtTotal + personalDebtPayableTotal;
+                const totalLiabilityCount = activeInstallments.length + personalDebtPayableList.length;
+
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    <GlassCard className="!p-4 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border-amber-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Hôm Nay Cần Trả</span>
-                      <span className="text-xl font-black font-mono text-amber-300 mt-1 block">{formatVND(data.dailyBreakEven?.dailyBurden ?? 0)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Định mức ngày + Nợ gối đầu</span>
+                    <GlassCard className="!p-4 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border-amber-400/30 rounded-2xl flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-amber-300/90 uppercase tracking-wider">Hôm Nay Cần Trả</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-bold text-amber-300 whitespace-nowrap">Ưu tiên</span>
+                      </div>
+                      <span className="text-xl font-black font-mono text-amber-300 mt-1.5 block whitespace-nowrap">{formatVND(data.dailyBreakEven?.dailyBurden ?? 0)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1.5 block">Định mức ngày + Nợ gối đầu</span>
                     </GlassCard>
-                    <GlassCard className="!p-4 bg-gradient-to-br from-rose-950/40 via-slate-900 to-slate-950 border-rose-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng Nghĩa Vụ Tháng</span>
-                      <span className="text-xl font-black font-mono text-rose-300 mt-1 block">{formatVND(totalMonthlyObligations)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Cố định + Trả góp &amp; Nợ tháng</span>
+
+                    <GlassCard className="!p-4 bg-gradient-to-br from-rose-950/35 via-slate-900 to-slate-950 border-rose-500/20 rounded-2xl flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tổng Nghĩa Vụ Tháng</span>
+                        <span className="text-[11px] font-bold text-emerald-400 font-mono whitespace-nowrap">Đã trả {paidMonthlyPct}%</span>
+                      </div>
+                      <span className="text-xl font-black font-mono text-rose-300 mt-1.5 block whitespace-nowrap">{formatVND(totalMonthlyObligations)}</span>
+                      <div className="mt-2 space-y-1">
+                        <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                          <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-500" style={{ width: `${paidMonthlyPct}%` }} />
+                        </div>
+                        <span className="text-[11px] text-slate-500 block">Cố định + Trả góp &amp; Nợ tháng</span>
+                      </div>
                     </GlassCard>
+
                     <GlassCard className="!p-4 bg-gradient-to-br from-cyan-950/30 via-slate-900 to-slate-950 border-cyan-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Chi Phí Cố Định ({activeFixedCount}/{data.fixedCosts.length})</span>
-                      <span className="text-xl font-black font-mono text-cyan-300 mt-1 block">{formatVND(activeFixedTotal)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Trừ trực tiếp vào điểm hòa vốn</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Cố Định &amp; Trả Góp ({recurringActiveCount}/{recurringTotalCount})</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
+                          recurringUnpaidCount > 0 ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/15 text-emerald-300"
+                        }`}>
+                          {recurringUnpaidCount > 0 ? `${recurringUnpaidCount} chưa trả` : "Đã trả hết"}
+                        </span>
+                      </div>
+                      <span className="text-xl font-black font-mono text-cyan-300 mt-1.5 block whitespace-nowrap">{formatVND(recurringMonthlyTotal)}</span>
+                      <span className="text-[11px] text-slate-500 mt-1.5 block">Trừ trực tiếp vào điểm hòa vốn</span>
                     </GlassCard>
-                    <GlassCard className="!p-4 bg-gradient-to-br from-violet-950/40 via-slate-900 to-slate-950 border-violet-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng Dư Nợ Còn Lại</span>
-                      <span className="text-xl font-black font-mono text-violet-300 mt-1 block">{formatVND(totalAllLiabilities)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Trả góp + Nợ cá nhân phải trả</span>
+
+                    <GlassCard className="!p-4 bg-gradient-to-br from-violet-950/35 via-slate-900 to-slate-950 border-violet-500/20 rounded-2xl flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tổng Dư Nợ Còn Lại</span>
+                        <span className="text-[10px] text-violet-300 font-semibold whitespace-nowrap">{totalLiabilityCount} khoản</span>
+                      </div>
+                      <span className="text-xl font-black font-mono text-violet-300 mt-1.5 block whitespace-nowrap">{formatVND(totalAllLiabilities)}</span>
+                      <span className="text-[11px] text-slate-500 mt-1.5 block">Trả góp + Nợ cá nhân phải trả</span>
                     </GlassCard>
                   </div>
                 );
@@ -626,12 +665,18 @@ export const FinanceHubPage: React.FC = () => {
               <div id="section-fixed-costs">
                 <FixedCostList
                   items={data.fixedCosts}
+                  installments={data.installments}
                   payments={data.fixedCostPayments}
                   periodMonth={data.month}
                   onAdd={handleAddFixedCost}
                   onEdit={handleEditFixedCost}
                   onDelete={handleDeleteFixedCost}
-                  onRefresh={() => fetchData(month, period, year, startDate, endDate)}
+                  onAddInstallment={handleAddInstallment}
+                  onEditInstallment={handleEditInstallment}
+                  onDeleteInstallment={handleDeleteInstallment}
+                  onRefresh={async () => {
+                    await fetchData(month, period, year, startDate, endDate);
+                  }}
                   hidePaymentHistory
                   hideSummaryCards
                 />
@@ -651,6 +696,7 @@ export const FinanceHubPage: React.FC = () => {
                   debtLogs={data.debtPaymentLogs}
                   fixedCostPayments={data.fixedCostPayments}
                   hideSummaryCards
+                  hideInstallments
                   onRefresh={async () => {
                     await fetchData(month, period, year, startDate, endDate);
                   }}

@@ -48,6 +48,7 @@ export interface LocationItem {
 }
 
 export interface IpMapPoint {
+  ip: string;
   lat: number;
   lng: number;
   city: string | null;

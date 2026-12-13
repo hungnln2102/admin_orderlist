@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import ReactDOM from "react-dom";
 import {
   Receipt,
   Search,
@@ -9,8 +10,6 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
-  Scissors,
-  Sparkles,
   Eye,
   RefreshCw,
   ArrowUpRight,
@@ -21,11 +20,19 @@ import {
   HelpCircle,
   Link2,
   Layers,
+  Building2,
+  CreditCard,
+  Calendar,
+  PackagePlus,
+  DollarSign,
+  ShoppingCart,
+  Gift,
 } from "lucide-react";
 import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
 import { CustomSelect, TablePagination } from "@/shared/components";
 import { useRealtimeEvent } from "@/shared/context/RealtimeContext";
 import { formatCurrency, formatNumber } from "@/shared/utils";
+import type { AllocationType } from "../features/invoices/components/AllocateReceiptModal";
 
 const AllocateReceiptModal = lazy(() =>
   import("../features/invoices/components/AllocateReceiptModal").then((m) => ({
@@ -135,6 +142,28 @@ interface InvoicePagination {
   totalPages: number;
 }
 
+interface DropdownAllocationOption {
+  type: AllocationType;
+  label: string;
+  desc: string;
+  colorClass: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const OUT_DROPDOWN_OPTIONS: DropdownAllocationOption[] = [
+  { type: "FIXED_COST", label: "Chi Phí Cố Định", desc: "Server, mặt bằng, tool", colorClass: "text-purple-400", icon: Building2 },
+  { type: "PERSONAL_DEBT", label: "Trả Nợ Cá Nhân", desc: "Thẻ tín dụng, nợ ngoài", colorClass: "text-rose-400", icon: CreditCard },
+  { type: "INSTALLMENT", label: "Trả Góp Theo Kỳ", desc: "Hợp đồng mua trả góp", colorClass: "text-cyan-400", icon: Calendar },
+  { type: "EXTERNAL_IMPORT", label: "Nhập Ngoài Luồng", desc: "Mua nguồn, NCC ngoài", colorClass: "text-amber-400", icon: PackagePlus },
+  { type: "SUPPLIER_ORDER", label: "Thanh toán NCC", desc: "Gán theo mã đơn", colorClass: "text-sky-400", icon: Link2 },
+  { type: "OPERATIONAL_EXPENSE", label: "Chi Phí Đột Xuất", desc: "Ăn uống, ngoài luồng", colorClass: "text-emerald-400", icon: DollarSign },
+];
+
+const IN_DROPDOWN_OPTIONS: DropdownAllocationOption[] = [
+  { type: "ORDER", label: "Đơn Khách Hàng", desc: "Gán mã #MAVC, #MAVL", colorClass: "text-cyan-400", icon: ShoppingCart },
+  { type: "OTHER_INCOME", label: "Khách Tip / Tặng Thêm", desc: "Thu ngoài luồng đơn", colorClass: "text-pink-400", icon: Gift },
+];
+
 type TabType = "orders" | "other" | "unlisted";
 
 export const ReceiptsPage: React.FC = () => {
@@ -165,10 +194,86 @@ export const ReceiptsPage: React.FC = () => {
   const [pageSize, setPageSize] = useState<number>(15);
   const { page, setPage, resetPage } = useUrlPagination(pagination.totalPages);
   const [selectedReceipt, setSelectedReceipt] = useState<InvoiceReceipt | null>(null);
-  const [allocatingReceipt, setAllocatingReceipt] = useState<InvoiceReceipt | null>(null);
+  const [allocatingTarget, setAllocatingTarget] = useState<{
+    receipt: InvoiceReceipt;
+    initialType?: AllocationType | null;
+  } | null>(null);
+  const [openAllocMenu, setOpenAllocMenu] = useState<{
+    receipt: InvoiceReceipt;
+    style: React.CSSProperties;
+  } | null>(null);
+  const allocTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const allocMenuRef = useRef<HTMLDivElement | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [isPendingBatchesOpen, setIsPendingBatchesOpen] = useState<boolean>(false);
   const [expandedReceiptId, setExpandedReceiptId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!openAllocMenu) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        allocTriggerRef.current?.contains(target) ||
+        allocMenuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpenAllocMenu(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenAllocMenu(null);
+    };
+
+    const handleScroll = () => setOpenAllocMenu(null);
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [openAllocMenu]);
+
+  const handleToggleAllocMenu = (
+    receipt: InvoiceReceipt,
+    buttonEl: HTMLButtonElement
+  ) => {
+    if (openAllocMenu?.receipt.id === receipt.id) {
+      setOpenAllocMenu(null);
+      return;
+    }
+    allocTriggerRef.current = buttonEl;
+    const rect = buttonEl.getBoundingClientRect();
+    const isOutReceipt = receipt.transfer_type === "out";
+    const itemCount = isOutReceipt ? OUT_DROPDOWN_OPTIONS.length : IN_DROPDOWN_OPTIONS.length;
+    const estimatedHeight = itemCount * 48 + 42;
+    const menuWidth = 268;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+
+    setOpenAllocMenu({
+      receipt,
+      style: {
+        position: "fixed",
+        left,
+        width: menuWidth,
+        zIndex: 9999,
+        ...(openUpward
+          ? { bottom: window.innerHeight - rect.top + 6 }
+          : { top: rect.bottom + 6 }),
+      },
+    });
+  };
+
+  const handlePickAllocationType = (receipt: InvoiceReceipt, type: AllocationType) => {
+    setOpenAllocMenu(null);
+    setAllocatingTarget({ receipt, initialType: type });
+  };
 
   const toggleExpand = (id: number) => {
     setExpandedReceiptId((prev) => (prev === id ? null : id));
@@ -608,18 +713,14 @@ export const ReceiptsPage: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Line 3: Status / Note / Source split */}
+                  {/* Line 3: Partial allocation info or note */}
                   {activeTab === "unlisted" ? (
                     <div className="text-[11px] text-slate-300 space-y-1">
-                      {receipt.status === "PARTIALLY_ALLOCATED" ||
-                      (receipt.allocation_count && receipt.allocation_count > 0) ? (
+                      {(receipt.status === "PARTIALLY_ALLOCATED" ||
+                        (receipt.allocation_count && receipt.allocation_count > 0)) && (
                         <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[10.5px] text-amber-200">
-                          Phần còn lại (Gốc #{receipt.id}) • Gốc {formatCurrency(receipt.amount)} • Đã gán{" "}
-                          {formatCurrency(receipt.total_allocated || receipt.amount - unallocatedAmount)}
-                        </div>
-                      ) : (
-                        <div className="text-[10.5px] text-emerald-300 font-semibold">
-                          Biên lai gốc mới • Chưa phân bổ
+                          Gốc {formatCurrency(receipt.amount)} • Đã gán{" "}
+                          {formatCurrency(receipt.total_allocated || receipt.amount - unallocatedAmount)} ({receipt.allocation_count || 1} mục)
                         </div>
                       )}
                       {receipt.note && (
@@ -660,11 +761,19 @@ export const ReceiptsPage: React.FC = () => {
                       {(activeTab === "unlisted" || unallocatedAmount > 0) && (
                         <button
                           type="button"
-                          onClick={() => setAllocatingReceipt(receipt)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-bold text-cyan-200"
+                          onClick={(e) => handleToggleAllocMenu(receipt, e.currentTarget)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-bold text-cyan-200 cursor-pointer"
                         >
-                          <Link2 className="h-3 w-3" />
-                          <span>Gán Đơn</span>
+                          <span>
+                            {receipt.status === "PARTIALLY_ALLOCATED" || (receipt.allocation_count && receipt.allocation_count > 0)
+                              ? "Phân bổ tiếp"
+                              : "Phân bổ"}
+                          </span>
+                          <ChevronDown
+                            className={`h-3 w-3 transition-transform duration-150 ${
+                              openAllocMenu?.receipt.id === receipt.id ? "rotate-180" : ""
+                            }`}
+                          />
                         </button>
                       )}
                       <button
@@ -749,7 +858,7 @@ export const ReceiptsPage: React.FC = () => {
                   <>
                     <th className="py-3.5 px-4 min-w-[160px]">MÃ GIAO DỊCH / REF</th>
                     <th className="py-3.5 px-4 min-w-[140px]">SỐ TIỀN CÒN DƯ</th>
-                    <th className="py-3.5 px-4 min-w-[220px]">NGUỒN GỐC BIÊN LAI</th>
+                    <th className="py-3.5 px-4 min-w-[180px]">PHÂN BỔ</th>
                     <th className="py-3.5 px-4 min-w-[200px]">NGƯỜI GỬI / GHI CHÚ</th>
                     <th className="py-3.5 px-4 min-w-[150px]">NGÀY NHẬN TIỀN</th>
                   </>
@@ -866,25 +975,42 @@ export const ReceiptsPage: React.FC = () => {
                           </div>
                         </td>
 
-                        {/* Column 3: SỐ BIÊN LAI GÁN (tab orders & other) / NGUỒN GỐC (tab unlisted) */}
+                        {/* Column 3: SỐ BIÊN LAI GÁN (tab orders & other) / PHÂN BỔ dropdown (tab unlisted) */}
                         {activeTab === "unlisted" ? (
-                          <td className="py-3.5 px-4">
-                            {receipt.status === "PARTIALLY_ALLOCATED" || (receipt.allocation_count && receipt.allocation_count > 0) ? (
-                              <div className="space-y-1">
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold text-[11px]">
-                                  <Scissors className="w-3 h-3 text-amber-400" />
-                                  <span>Phần còn lại (Gốc #{receipt.id})</span>
-                                </span>
-                                <div className="text-[10.5px] text-slate-400 font-mono">
-                                  Gốc: <span className="text-slate-300 font-semibold">{formatCurrency(receipt.amount)}</span> • Đã gán: <span className="text-emerald-400 font-semibold">{formatCurrency(receipt.total_allocated || (receipt.amount - Number(receipt.unallocated_amount || 0)))}</span> ({receipt.allocation_count || 1} mục)
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {(() => {
+                              const isPartial =
+                                receipt.status === "PARTIALLY_ALLOCATED" ||
+                                Boolean(receipt.allocation_count && receipt.allocation_count > 0);
+                              const isMenuOpen = openAllocMenu?.receipt.id === receipt.id;
+                              return (
+                                <div className="space-y-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleToggleAllocMenu(receipt, e.currentTarget)}
+                                    title="Chọn loại để phân bổ ngay"
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition-all cursor-pointer active:scale-95 ${
+                                      isMenuOpen
+                                        ? "bg-cyan-500/25 border-cyan-400/60 text-white shadow-sm"
+                                        : "bg-cyan-500/12 hover:bg-cyan-500/20 border-cyan-500/35 text-cyan-200"
+                                    }`}
+                                  >
+                                    <span>{isPartial ? "Phân bổ tiếp" : "Phân bổ"}</span>
+                                    <ChevronDown
+                                      className={`w-3.5 h-3.5 opacity-80 transition-transform duration-150 ${
+                                        isMenuOpen ? "rotate-180" : ""
+                                      }`}
+                                    />
+                                  </button>
+                                  {isPartial && (
+                                    <div className="text-[10.5px] text-amber-300/90 font-mono">
+                                      Gốc {formatCurrency(receipt.amount)} • Đã gán{" "}
+                                      {formatCurrency(receipt.total_allocated || (receipt.amount - Number(receipt.unallocated_amount || 0)))} ({receipt.allocation_count || 1} mục)
+                                    </div>
+                                  )}
                                 </div>
-                              </div>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-semibold text-[11px]">
-                                <Sparkles className="w-3 h-3 text-emerald-400" />
-                                <span>Biên lai gốc mới</span>
-                              </span>
-                            )}
+                              );
+                            })()}
                           </td>
                         ) : (
                           <td className="py-3.5 px-4 text-center">
@@ -922,14 +1048,19 @@ export const ReceiptsPage: React.FC = () => {
                         {/* Action */}
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
-                            {(activeTab === "unlisted" || Number(receipt.unallocated_amount || 0) > 0) && (
+                            {activeTab !== "unlisted" && Number(receipt.unallocated_amount || 0) > 0 && (
                               <button
-                                onClick={() => setAllocatingReceipt(receipt)}
-                                title="Gán mã đơn hoặc phân bổ số dư"
+                                type="button"
+                                onClick={(e) => handleToggleAllocMenu(receipt, e.currentTarget)}
+                                title="Chọn loại để phân bổ số dư còn lại"
                                 className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-cyan-200 rounded-xl border border-cyan-500/30 hover:border-cyan-500/50 transition-all shadow-sm active:scale-95 font-semibold text-xs cursor-pointer"
                               >
-                                <Link2 className="w-3.5 h-3.5 text-cyan-400" />
-                                <span>Gán Đơn</span>
+                                <span>Phân bổ</span>
+                                <ChevronDown
+                                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                                    openAllocMenu?.receipt.id === receipt.id ? "rotate-180" : ""
+                                  }`}
+                                />
                               </button>
                             )}
                             <button
@@ -969,7 +1100,7 @@ export const ReceiptsPage: React.FC = () => {
                                       Số dư chưa gán: <strong className="font-mono text-amber-400">{formatCurrency(Number(receipt.unallocated_amount))}</strong>
                                     </span>
                                     <button
-                                      onClick={() => setAllocatingReceipt(receipt)}
+                                      onClick={() => setAllocatingTarget({ receipt, initialType: null })}
                                       className="inline-flex items-center gap-1 px-3 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer active:scale-95"
                                     >
                                       <Link2 className="w-3.5 h-3.5" />
@@ -1128,7 +1259,7 @@ export const ReceiptsPage: React.FC = () => {
                   onClick={() => {
                     const r = selectedReceipt;
                     setSelectedReceipt(null);
-                    setAllocatingReceipt(r);
+                    setAllocatingTarget({ receipt: r, initialType: null });
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white rounded-xl font-bold text-xs shadow-md shadow-cyan-950/40 transition-all active:scale-95"
                 >
@@ -1148,13 +1279,63 @@ export const ReceiptsPage: React.FC = () => {
         </div>
       )}
 
+      {/* Portal Dropdown Chọn Loại Phân Bổ */}
+      {openAllocMenu &&
+        typeof document !== "undefined" &&
+        ReactDOM.createPortal(
+          <div
+            ref={allocMenuRef}
+            style={openAllocMenu.style}
+            role="menu"
+            className="p-1.5 bg-[#0b1222]/98 backdrop-blur-xl border border-slate-700/90 rounded-2xl shadow-2xl shadow-black/80 space-y-1"
+          >
+            <div className="px-2.5 py-1 border-b border-slate-800/80 flex items-center justify-between text-[10px] uppercase font-bold text-slate-400">
+              <span>
+                {openAllocMenu.receipt.transfer_type === "out"
+                  ? "Chọn loại phân bổ chi (6)"
+                  : "Chọn loại phân bổ thu (2)"}
+              </span>
+              <span className="font-mono text-slate-500">
+                #{openAllocMenu.receipt.sepay_transaction_id || openAllocMenu.receipt.reference_code || openAllocMenu.receipt.id}
+              </span>
+            </div>
+            <div className="space-y-0.5 pt-0.5">
+              {(openAllocMenu.receipt.transfer_type === "out"
+                ? OUT_DROPDOWN_OPTIONS
+                : IN_DROPDOWN_OPTIONS
+              ).map((opt) => {
+                const OptIcon = opt.icon;
+                return (
+                  <button
+                    key={opt.type}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handlePickAllocationType(openAllocMenu.receipt, opt.type)}
+                    className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-800/85 transition-colors flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+                      <OptIcon className={`w-3.5 h-3.5 ${opt.colorClass}`} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-100 truncate">{opt.label}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
+
       {/* Lazy-loaded Modals (FE-08) */}
       <Suspense fallback={null}>
-        {allocatingReceipt && (
+        {allocatingTarget && (
           <AllocateReceiptModal
-            receipt={allocatingReceipt}
-            isOpen={!!allocatingReceipt}
-            onClose={() => setAllocatingReceipt(null)}
+            receipt={allocatingTarget.receipt}
+            isOpen={!!allocatingTarget}
+            initialAllocationType={allocatingTarget.initialType ?? null}
+            onClose={() => setAllocatingTarget(null)}
             onSuccess={fetchInvoices}
           />
         )}

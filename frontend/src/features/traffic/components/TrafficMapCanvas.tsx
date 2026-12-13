@@ -37,6 +37,35 @@ const HEATMAP_LAYER_ID = "traffic-heatmap";
 const HALO_LAYER_ID = "traffic-halo";
 const BUBBLE_LAYER_ID = "traffic-bubbles";
 
+const IP_PIN_LAYER_ID = "traffic-ip-pins";
+const CONNECTOR_ID = "traffic-ip-connectors";
+const INTERACTIVE_LAYERS = [BUBBLE_LAYER_ID, IP_PIN_LAYER_ID];
+
+function addPinImage(map: MapLibreMap, name: string, color: string) {
+  if (map.hasImage(name)) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = 48;
+  canvas.height = 60;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D unavailable");
+  ctx.scale(2, 2);
+  ctx.beginPath();
+  ctx.moveTo(12, 29);
+  ctx.bezierCurveTo(10, 25, 2, 17, 2, 11);
+  ctx.arc(12, 11, 10, Math.PI, Math.PI * 2);
+  ctx.bezierCurveTo(22, 17, 14, 25, 12, 29);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(12, 11, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  map.addImage(name, ctx.getImageData(0, 0, 48, 60), { pixelRatio: 2 });
+}
+
 const numberFmt = new Intl.NumberFormat("vi-VN");
 const percentFmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 
@@ -50,7 +79,8 @@ export interface MapMarkerFeature {
   value: number;
   secondaryValue?: number;
   share?: number;
-  precision: "city" | "country" | "ip-cluster";
+  ip?: string;
+  precision: "city" | "country" | "ip";
   lastSeen?: string;
 }
 
@@ -86,14 +116,35 @@ function buildGeoJson(
   selectedId: string | null,
   selectedCountryCode: string | null
 ) {
-  const maxVal = Math.max(1, ...features.map((f) => f.value));
+  const maxVal = features.reduce((max, feature) => Math.max(max, feature.value), 1);
+  const groups = new Map<string, string[]>();
+  for (const feature of features) {
+    if (feature.precision !== "ip") continue;
+    const key = `${feature.lng},${feature.lat}`;
+    const ids = groups.get(key);
+    if (ids) ids.push(feature.id);
+    else groups.set(key, [feature.id]);
+  }
+  // Keep coincident pins individually clickable while retaining their true GeoJSON coordinates.
+  const offsets = new Map<string, number[]>();
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    ids.sort();
+    const columns = Math.ceil(Math.sqrt(ids.length));
+    const rows = Math.ceil(ids.length / columns);
+    ids.forEach((id, index) => {
+      const row = Math.floor(index / columns);
+      const rowSize = Math.min(columns, ids.length - row * columns);
+      offsets.set(id, [(index % columns - (rowSize - 1) / 2) * 26, (row - (rows - 1) / 2) * 32]);
+    });
+  }
   return {
     type: "FeatureCollection" as const,
     features: features.map((f) => {
       const weight = Math.max(0.18, Math.sqrt(f.value / maxVal));
       const isSelected =
         (selectedId !== null && f.id === selectedId) ||
-        (selectedId === null && selectedCountryCode !== null && f.countryCode === selectedCountryCode);
+        (f.precision !== "ip" && selectedId === null && selectedCountryCode !== null && f.countryCode === selectedCountryCode);
       return {
         type: "Feature" as const,
         geometry: {
@@ -111,11 +162,28 @@ function buildGeoJson(
           precision: f.precision,
           weight,
           selected: isSelected ? 1 : 0,
-          hasPin: f.id === selectedId,
+          offset: offsets.get(f.id) ?? [0, 0],
+          hasPin: f.precision === "ip" || f.id === selectedId,
         },
       };
     }),
   };
+}
+
+function buildConnectors(map: MapLibreMap, data: ReturnType<typeof buildGeoJson>) {
+  const features = data.features.flatMap(({ geometry, properties }) => {
+    const [dx, dy] = properties.offset;
+    if (!dx && !dy) return [];
+    const [lng, lat] = geometry.coordinates;
+    const anchor = map.project([lng, lat]);
+    const tip = map.unproject([anchor.x + dx, anchor.y + dy]);
+    return [{
+      type: "Feature" as const,
+      geometry: { type: "LineString" as const, coordinates: [[lng, lat], tip.toArray()] },
+      properties: { selected: properties.selected },
+    }];
+  });
+  return { type: "FeatureCollection" as const, features };
 }
 
 export function TrafficMapCanvas({
@@ -287,17 +355,61 @@ export function TrafficMapCanvas({
         });
       }
 
+      if (!map.getSource(CONNECTOR_ID)) {
+        map.addSource(CONNECTOR_ID, { type: "geojson", data: buildConnectors(map, geoJsonRef.current) });
+        map.addLayer({
+          id: CONNECTOR_ID,
+          source: CONNECTOR_ID,
+          type: "line",
+          paint: {
+            "line-color": ["case", ["==", ["get", "selected"], 1], "#34d399", "#0891b2"],
+            "line-width": ["case", ["==", ["get", "selected"], 1], 2, 1],
+            "line-opacity": 0.65,
+          },
+        });
+      }
+      addPinImage(map, "traffic-ip-normal", "#22d3ee");
+      addPinImage(map, "traffic-ip-active", "#34d399");
+      if (!map.getLayer(IP_PIN_LAYER_ID)) {
+        map.addLayer({
+          id: IP_PIN_LAYER_ID,
+          type: "symbol",
+          source: SOURCE_ID,
+          filter: ["==", ["get", "precision"], "ip"],
+          layout: {
+            "icon-image": ["case", ["==", ["get", "selected"], 1], "traffic-ip-active", "traffic-ip-normal"],
+            "icon-anchor": "bottom",
+            "icon-offset": ["get", "offset"],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "icon-rotation-alignment": "viewport",
+            "icon-pitch-alignment": "viewport",
+            "symbol-sort-key": ["get", "selected"],
+            "symbol-z-order": "source",
+          },
+        });
+      }
+
       setMapReady(true);
       setMapError(null);
     };
 
     map.on("style.load", mountTrafficLayers);
 
+    const updateConnectors = () => {
+      const source = map.getSource<GeoJSONSource>(CONNECTOR_ID);
+      if (source) source.setData(buildConnectors(map, geoJsonRef.current));
+    };
+    map.on("moveend", updateConnectors);
+    map.on("zoom", updateConnectors);
+    map.on("rotate", updateConnectors);
+    map.on("pitch", updateConnectors);
+
     map.on("zoom", () => {
       if (!disposed) setZoom(map.getZoom());
     });
 
-    map.on("mouseenter", BUBBLE_LAYER_ID, (event: MapLayerMouseEvent) => {
+    map.on("mouseenter", INTERACTIVE_LAYERS, (event: MapLayerMouseEvent) => {
       map.getCanvas().style.cursor = "pointer";
       const id = event.features?.[0]?.properties?.id;
       if (typeof id === "string") {
@@ -305,19 +417,19 @@ export function TrafficMapCanvas({
       }
     });
 
-    map.on("mousemove", BUBBLE_LAYER_ID, (event: MapLayerMouseEvent) => {
+    map.on("mousemove", INTERACTIVE_LAYERS, (event: MapLayerMouseEvent) => {
       const id = event.features?.[0]?.properties?.id;
       if (typeof id === "string") {
         setHoveredFeature(featuresByIdRef.current.get(id) ?? null);
       }
     });
 
-    map.on("mouseleave", BUBBLE_LAYER_ID, () => {
+    map.on("mouseleave", INTERACTIVE_LAYERS, () => {
       map.getCanvas().style.cursor = "";
       setHoveredFeature(null);
     });
 
-    map.on("click", BUBBLE_LAYER_ID, (event: MapLayerMouseEvent) => {
+    map.on("click", INTERACTIVE_LAYERS, (event: MapLayerMouseEvent) => {
       const id = event.features?.[0]?.properties?.id;
       if (typeof id === "string") {
         const matched = featuresByIdRef.current.get(id);
@@ -350,6 +462,7 @@ export function TrafficMapCanvas({
     if (source) {
       source.setData(geoJson);
     }
+    map.getSource<GeoJSONSource>(CONNECTOR_ID)?.setData(buildConnectors(map, geoJson));
 
     // Tự căn khung nhìn ban đầu vào điểm lưu lượng lớn nhất khi dữ liệu tải lần đầu
     if (!autoFittedRef.current && features.length > 0) {
@@ -384,7 +497,7 @@ export function TrafficMapCanvas({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !selectedFeature) return;
+    if (!map || !mapReady || mode !== "ga4" || !selectedFeature) return;
 
     const marker = new Marker({ color: "#34d399", scale: 0.8 });
     const pin = marker.getElement();
@@ -398,7 +511,7 @@ export function TrafficMapCanvas({
     return () => {
       marker.remove();
     };
-  }, [mapReady, selectedFeature]);
+  }, [mapReady, mode, selectedFeature]);
 
   const handleZoomStep = (delta: number) => {
     const map = mapRef.current;

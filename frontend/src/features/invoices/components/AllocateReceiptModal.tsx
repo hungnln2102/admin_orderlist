@@ -40,14 +40,7 @@ interface InvoiceReceipt {
   note: string;
 }
 
-interface AllocateReceiptModalProps {
-  receipt: InvoiceReceipt | null;
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
-}
-
-type AllocationType =
+export type AllocationType =
   | "ORDER"
   | "SUPPLIER_ORDER"
   | "OPERATIONAL_EXPENSE"
@@ -57,13 +50,122 @@ type AllocationType =
   | "PERSONAL_DEBT"
   | "INSTALLMENT";
 
+interface AllocateReceiptModalProps {
+  receipt: InvoiceReceipt | null;
+  isOpen: boolean;
+  initialAllocationType?: AllocationType | null;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+const OUT_ALLOCATION_TYPES = new Set<AllocationType>([
+  "FIXED_COST",
+  "PERSONAL_DEBT",
+  "INSTALLMENT",
+  "EXTERNAL_IMPORT",
+  "SUPPLIER_ORDER",
+  "OPERATIONAL_EXPENSE",
+]);
+
+const IN_ALLOCATION_TYPES = new Set<AllocationType>(["ORDER", "OTHER_INCOME"]);
+
+interface AllocationOptionMeta {
+  type: AllocationType;
+  label: string;
+  desc: string;
+  activeClass: string;
+  badgeClass: string;
+  iconClass: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const OUT_ALLOCATION_OPTIONS: AllocationOptionMeta[] = [
+  {
+    type: "FIXED_COST",
+    label: "Chi Phí Cố Định",
+    desc: "Server, mặt bằng, tool",
+    activeClass: "bg-purple-500/15 border-purple-500/50 text-purple-300 shadow-md shadow-purple-950/40",
+    badgeClass: "bg-purple-500/15 border-purple-500/35 text-purple-200",
+    iconClass: "text-purple-400",
+    icon: Building2,
+  },
+  {
+    type: "PERSONAL_DEBT",
+    label: "Trả Nợ Cá Nhân",
+    desc: "Thẻ tín dụng, nợ ngoài",
+    activeClass: "bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-md shadow-rose-950/40",
+    badgeClass: "bg-rose-500/15 border-rose-500/35 text-rose-200",
+    iconClass: "text-rose-400",
+    icon: CreditCard,
+  },
+  {
+    type: "INSTALLMENT",
+    label: "Trả Góp Theo Kỳ",
+    desc: "Hợp đồng mua trả góp",
+    activeClass: "bg-cyan-500/15 border-cyan-500/50 text-cyan-300 shadow-md shadow-cyan-950/40",
+    badgeClass: "bg-cyan-500/15 border-cyan-500/35 text-cyan-200",
+    iconClass: "text-cyan-400",
+    icon: Calendar,
+  },
+  {
+    type: "EXTERNAL_IMPORT",
+    label: "Nhập Ngoài Luồng",
+    desc: "Mua nguồn, NCC ngoài",
+    activeClass: "bg-amber-500/15 border-amber-500/50 text-amber-300 shadow-md shadow-amber-950/40",
+    badgeClass: "bg-amber-500/15 border-amber-500/35 text-amber-200",
+    iconClass: "text-amber-400",
+    icon: PackagePlus,
+  },
+  {
+    type: "SUPPLIER_ORDER",
+    label: "Thanh toán NCC",
+    desc: "Gán theo mã đơn",
+    activeClass: "bg-cyan-500/10 border-cyan-500/40 text-cyan-200",
+    badgeClass: "bg-sky-500/15 border-sky-500/35 text-sky-200",
+    iconClass: "text-cyan-400",
+    icon: Link2,
+  },
+  {
+    type: "OPERATIONAL_EXPENSE",
+    label: "Chi Phí Đột Xuất",
+    desc: "Ăn uống, ngoài luồng",
+    activeClass: "bg-emerald-500/15 border-emerald-500/50 text-emerald-300 shadow-md shadow-emerald-950/40",
+    badgeClass: "bg-emerald-500/15 border-emerald-500/35 text-emerald-200",
+    iconClass: "text-emerald-400",
+    icon: DollarSign,
+  },
+];
+
+const IN_ALLOCATION_OPTIONS: AllocationOptionMeta[] = [
+  {
+    type: "ORDER",
+    label: "Đơn Khách Hàng",
+    desc: "Gán mã #MAVC, #MAVL",
+    activeClass: "bg-cyan-500/10 border-cyan-500/40 text-cyan-300 shadow-md shadow-cyan-950/40",
+    badgeClass: "bg-cyan-500/15 border-cyan-500/35 text-cyan-200",
+    iconClass: "text-cyan-400",
+    icon: ShoppingCart,
+  },
+  {
+    type: "OTHER_INCOME",
+    label: "Khách Tip / Tặng Thêm",
+    desc: "Thu ngoài luồng đơn",
+    activeClass: "bg-pink-500/10 border-pink-500/40 text-pink-300 shadow-md shadow-pink-950/40",
+    badgeClass: "bg-pink-500/15 border-pink-500/35 text-pink-200",
+    iconClass: "text-pink-400",
+    icon: Gift,
+  },
+];
+
 export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   receipt,
   isOpen,
+  initialAllocationType = null,
   onClose,
   onSuccess,
 }) => {
   const [allocationType, setAllocationType] = useState<AllocationType>("ORDER");
+  const [showTypePicker, setShowTypePicker] = useState<boolean>(!initialAllocationType);
   const [targetCode, setTargetCode] = useState<string>("");
   const [amount, setAmount] = useState<string>("");
   const [note, setNote] = useState<string>("");
@@ -185,7 +287,14 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
       const isOut = receipt.transfer_type === "out";
 
       if (isOut) {
-        setAllocationType("FIXED_COST");
+        const hasValidInitial = Boolean(
+          initialAllocationType && OUT_ALLOCATION_TYPES.has(initialAllocationType)
+        );
+        const resolvedType: AllocationType = hasValidInitial
+          ? (initialAllocationType as AllocationType)
+          : "FIXED_COST";
+        setAllocationType(resolvedType);
+        setShowTypePicker(!hasValidInitial);
         setImportId(generateRandomImportId());
         setSupplierName("");
         setTargetCode("");
@@ -203,7 +312,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
               setSelectedFixedCostId(String(matched.id));
             } else if (items.length > 0) {
               setSelectedFixedCostId(String(items[0].id));
-            } else {
+            } else if (!hasValidInitial) {
               setAllocationType((current) => current === "FIXED_COST" ? "OPERATIONAL_EXPENSE" : current);
             }
           })
@@ -228,6 +337,11 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             setInstallments(activeInstallments);
             setSelectedDebtId(activeDebts[0] ? String(activeDebts[0].id) : "");
             setSelectedInstallmentId(activeInstallments[0] ? String(activeInstallments[0].id) : "");
+            if (resolvedType === "PERSONAL_DEBT" && activeDebts[0] && Number(activeDebts[0].amount) > 0) {
+              setAmount(String(Math.min(avail, Number(activeDebts[0].amount))));
+            } else if (resolvedType === "INSTALLMENT" && activeInstallments[0] && Number(activeInstallments[0].monthlyAmount) > 0) {
+              setAmount(String(Math.min(avail, Number(activeInstallments[0].monthlyAmount))));
+            }
           })
           .catch(() => {
             if (!cancelled) setSummaryError("Không thể tải dữ liệu nợ và trả góp. Hãy mở lại màn hình phân bổ để thử lại.");
@@ -236,7 +350,11 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             if (!cancelled) setLoadingSummary(false);
           });
       } else {
-        setAllocationType("ORDER");
+        const hasValidInitial = Boolean(
+          initialAllocationType && IN_ALLOCATION_TYPES.has(initialAllocationType)
+        );
+        setAllocationType(hasValidInitial ? (initialAllocationType as AllocationType) : "ORDER");
+        setShowTypePicker(!hasValidInitial);
         setImportId("");
         setSupplierName("");
         if (receipt.note) {
@@ -245,7 +363,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             setTargetCode(match[0].toUpperCase());
           } else {
             setTargetCode("");
-            if (/tip|tang|cho thêm|cho them/i.test(receipt.note)) {
+            if (!hasValidInitial && /tip|tang|cho thêm|cho them/i.test(receipt.note)) {
               setAllocationType("OTHER_INCOME");
             }
           }
@@ -260,7 +378,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [receipt]);
+  }, [receipt, initialAllocationType]);
 
   if (!isOpen || !receipt) return null;
 
@@ -452,193 +570,94 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             </div>
           )}
 
-          {/* Allocation Type Selector (Categorized by transfer_type) */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-semibold text-slate-300">LOẠI MỤC ĐÍCH PHÂN BỔ</label>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${isOut ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20' : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'}`}>
-                {isOut ? 'TIỀN RA NGÂN HÀNG' : 'TIỀN VÀO NGÂN HÀNG'}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {isOut ? (
-                <>
-                  {/* FIXED_COST */}
-                  <button
-                    type="button"
-                    onClick={() => setAllocationType("FIXED_COST")}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      allocationType === "FIXED_COST"
-                        ? "bg-purple-500/15 border-purple-500/50 text-purple-300 shadow-md shadow-purple-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
-                      <Building2 className="w-4 h-4 text-purple-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Chi Phí Cố Định</div>
-                      <div className="text-[10px] text-slate-400">Server, mặt bằng, tool</div>
-                    </div>
-                  </button>
+          {/* Allocation Type Selector (Direct banner when pre-selected, full grid on demand) */}
+          {(() => {
+            const options = isOut ? OUT_ALLOCATION_OPTIONS : IN_ALLOCATION_OPTIONS;
+            const currentOption = options.find((o) => o.type === allocationType) || options[0];
+            const CurrentIcon = currentOption.icon;
 
-                  {/* PERSONAL_DEBT (Nợ Cá Nhân / Thẻ Tín Dụng) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAllocationType("PERSONAL_DEBT");
-                      if (debts.length > 0 && !selectedDebtId) {
-                        setSelectedDebtId(String(debts[0].id));
-                        if (Number(debts[0].amount) > 0) {
-                          setAmount(String(Math.min(availableAmount, Number(debts[0].amount))));
-                        }
-                      }
-                    }}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      allocationType === "PERSONAL_DEBT"
-                        ? "bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-md shadow-rose-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
-                      <CreditCard className="w-4 h-4 text-rose-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Trả Nợ Cá Nhân</div>
-                      <div className="text-[10px] text-slate-400">Thẻ tín dụng, nợ ngoài</div>
-                    </div>
-                  </button>
+            const handlePickType = (nextType: AllocationType) => {
+              setAllocationType(nextType);
+              if (nextType === "PERSONAL_DEBT" && debts.length > 0 && !selectedDebtId) {
+                setSelectedDebtId(String(debts[0].id));
+                if (Number(debts[0].amount) > 0) {
+                  setAmount(String(Math.min(availableAmount, Number(debts[0].amount))));
+                }
+              } else if (nextType === "INSTALLMENT" && installments.length > 0 && !selectedInstallmentId) {
+                setSelectedInstallmentId(String(installments[0].id));
+                if (Number(installments[0].monthlyAmount) > 0) {
+                  setAmount(String(Math.min(availableAmount, Number(installments[0].monthlyAmount))));
+                }
+              } else if (nextType === "EXTERNAL_IMPORT" && !importId) {
+                setImportId(generateRandomImportId());
+              }
+              if (initialAllocationType) {
+                setShowTypePicker(false);
+              }
+            };
 
-                  {/* INSTALLMENT (Trả Góp) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAllocationType("INSTALLMENT");
-                      if (installments.length > 0 && !selectedInstallmentId) {
-                        setSelectedInstallmentId(String(installments[0].id));
-                        if (Number(installments[0].monthlyAmount) > 0) {
-                          setAmount(String(Math.min(availableAmount, Number(installments[0].monthlyAmount))));
-                        }
-                      }
-                    }}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      allocationType === "INSTALLMENT"
-                        ? "bg-cyan-500/15 border-cyan-500/50 text-cyan-300 shadow-md shadow-cyan-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
-                      <Calendar className="w-4 h-4 text-cyan-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Trả Góp Theo Kỳ</div>
-                      <div className="text-[10px] text-slate-400">Hợp đồng mua trả góp</div>
-                    </div>
-                  </button>
+            return (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-300">LOẠI MỤC ĐÍCH PHÂN BỔ</label>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${isOut ? "bg-amber-500/10 text-amber-300 border border-amber-500/20" : "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"}`}>
+                    {isOut ? "TIỀN RA NGÂN HÀNG" : "TIỀN VÀO NGÂN HÀNG"}
+                  </span>
+                </div>
 
-                  {/* EXTERNAL_IMPORT (Nhập Ngoài Luồng) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAllocationType("EXTERNAL_IMPORT");
-                      if (!importId) setImportId(generateRandomImportId());
-                    }}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      allocationType === "EXTERNAL_IMPORT"
-                        ? "bg-amber-500/15 border-amber-500/50 text-amber-300 shadow-md shadow-amber-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
-                      <PackagePlus className="w-4 h-4 text-amber-400" />
+                {!showTypePicker && (
+                  <div className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${currentOption.badgeClass}`}>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="p-2 rounded-xl bg-slate-900/90 border border-slate-800 shrink-0">
+                        <CurrentIcon className={`w-4 h-4 ${currentOption.iconClass}`} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">{currentOption.label}</div>
+                        <div className="text-[10.5px] text-slate-300/80 truncate">{currentOption.desc}</div>
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Nhập Ngoài Luồng</div>
-                      <div className="text-[10px] text-slate-400">Mua nguồn, NCC ngoài</div>
-                    </div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowTypePicker(true)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer shrink-0"
+                    >
+                      Đổi loại
+                    </button>
+                  </div>
+                )}
 
-                  <button
-                    type="button"
-                    aria-pressed={allocationType === "SUPPLIER_ORDER"}
-                    onClick={() => setAllocationType("SUPPLIER_ORDER")}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      allocationType === "SUPPLIER_ORDER"
-                        ? "bg-cyan-500/10 border-cyan-500/40"
-                        : "bg-slate-950/40 border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
-                      <Link2 className="w-4 h-4 text-cyan-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Thanh toán NCC</div>
-                      <div className="text-[10px] text-slate-400">Gán theo mã đơn</div>
-                    </div>
-                  </button>
-
-                  {/* OPERATIONAL_EXPENSE */}
-                  <button
-                    type="button"
-                    onClick={() => setAllocationType("OPERATIONAL_EXPENSE")}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      allocationType === "OPERATIONAL_EXPENSE"
-                        ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-300 shadow-md shadow-emerald-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
-                      <DollarSign className="w-4 h-4 text-emerald-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Chi Phí Đột Xuất</div>
-                      <div className="text-[10px] text-slate-400">Ăn uống, ngoài luồng</div>
-                    </div>
-                  </button>
-                </>
-              ) : (
-                <>
-                  {/* ORDER */}
-                  <button
-                    type="button"
-                    onClick={() => setAllocationType("ORDER")}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-3 transition-all ${
-                      allocationType === "ORDER"
-                        ? "bg-cyan-500/10 border-cyan-500/40 text-cyan-300 shadow-md shadow-cyan-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                      <ShoppingCart className="w-4 h-4 text-cyan-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Đơn Khách Hàng</div>
-                      <div className="text-[10px] text-slate-400">Gán mã #MAVC, #MAVL</div>
-                    </div>
-                  </button>
-
-                  {/* OTHER_INCOME */}
-                  <button
-                    type="button"
-                    onClick={() => setAllocationType("OTHER_INCOME")}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-3 transition-all ${
-                      allocationType === "OTHER_INCOME"
-                        ? "bg-pink-500/10 border-pink-500/40 text-pink-300 shadow-md shadow-pink-950/40"
-                        : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                      <Gift className="w-4 h-4 text-pink-400" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">Khách Tip / Tặng Thêm</div>
-                      <div className="text-[10px] text-slate-400">Thu ngoài luồng đơn</div>
-                    </div>
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
+                {showTypePicker && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {options.map((opt) => {
+                      const OptIcon = opt.icon;
+                      const isActive = allocationType === opt.type;
+                      return (
+                        <button
+                          key={opt.type}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => handlePickType(opt.type)}
+                          className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                            isActive
+                              ? opt.activeClass
+                              : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
+                          }`}
+                        >
+                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
+                            <OptIcon className={`w-4 h-4 ${opt.iconClass}`} />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-slate-200">{opt.label}</div>
+                            <div className="text-[10px] text-slate-400">{opt.desc}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* FIXED_COST Fields (For Chi Phí Cố Định) */}
           {allocationType === "FIXED_COST" && (

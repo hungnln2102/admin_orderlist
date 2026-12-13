@@ -4,9 +4,9 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
-const { buildIpMapClusters, getTrafficIpMap } = require("../../src/domains/traffic/services/trafficIpService");
+const { buildIpMapPoints, getTrafficIpMap } = require("../../src/domains/traffic/services/trafficIpService");
 
-test("buildIpMapClusters groups nearby IPs by 0.01-deg grid without exposing raw IP strings", () => {
+test("buildIpMapPoints keeps individual IPs at identical GeoIP coordinates", () => {
   const now = Date.now();
   const entries = new Map([
     ["14.161.10.1", { ip: "14.161.10.1", hits: 25, lastSeenMs: now - 5000 }],
@@ -35,24 +35,34 @@ test("buildIpMapClusters groups nearby IPs by 0.01-deg grid without exposing raw
     },
   };
 
-  const result = buildIpMapClusters(entries, fakeReader);
+  const result = buildIpMapPoints(entries, fakeReader);
   assert.equal(result.totalIps, 4);
   assert.equal(result.mappedIps, 3);
   assert.equal(result.totalHits, 51);
-  assert.equal(result.points.length, 2);
-
-  const [hcm, hanoi] = result.points;
-  assert.equal(hcm.city, "Ho Chi Minh City");
-  assert.equal(hcm.countryCode, "VN");
-  assert.equal(hcm.ipCount, 2);
-  assert.equal(hcm.hits, 35);
-  assert.equal(hcm.lat, 10.78);
-  assert.equal(hcm.lng, 106.7);
-  assert.equal("ip" in hcm, false);
-
+  assert.deepEqual(result.points.map(({ ip }) => ip), ["14.161.10.1", "113.190.20.5", "14.161.10.2"]);
+  const [first, hanoi, last] = result.points;
+  assert.equal(first.city, "Ho Chi Minh City");
+  assert.equal(first.countryCode, "VN");
+  assert.equal(first.ipCount, 1);
+  assert.equal(first.hits, 25);
+  assert.equal(first.lat, 10.7764);
+  assert.equal(first.lng, 106.7009);
+  assert.equal(last.lat, first.lat);
+  assert.equal(last.lng, first.lng);
+  assert.equal(last.hits, 10);
   assert.equal(hanoi.city, "Hanoi");
-  assert.equal(hanoi.ipCount, 1);
-  assert.equal(hanoi.hits, 12);
+});
+
+test("buildIpMapPoints includes all mapped IPs beyond 500", () => {
+  const entries = new Map();
+  for (let i = 0; i < 501; i++) {
+    const ip = `2001:db8::${(i + 1).toString(16)}`;
+    entries.set(ip, { ip, hits: 1, lastSeenMs: 0 });
+  }
+  const reader = { get: () => ({ location: { latitude: 0, longitude: 0 } }) };
+  const result = buildIpMapPoints(entries, reader);
+  assert.equal(result.mappedIps, entries.size);
+  assert.deepEqual(new Set(result.points.map(({ ip }) => ip)), new Set(entries.keys()));
 });
 
 test("getTrafficIpMap returns log_not_configured when TRAFFIC_ACCESS_LOG_DIR is missing", async () => {

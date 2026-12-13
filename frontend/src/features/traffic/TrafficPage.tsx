@@ -39,6 +39,8 @@ import {
 import { DailyTrafficItem, DeviceItem, LocationItem, SourceItem, TopPageItem, TrafficApiResponse } from "./types";
 export const TrafficPage: React.FC = () => {
   const [days, setDays] = useState<number>(30);
+  const [selectedIp, setSelectedIp] = useState<string | null>(null);
+  useEffect(() => { setSelectedIp(null); }, [days]);
   const { data, loading, errorMsg, refresh: fetchTrafficData } = useTrafficData(days);
 
   // Active Tab cho 5 bảng stat
@@ -257,11 +259,11 @@ export const TrafficPage: React.FC = () => {
       ) : (
         <>
           <TrafficKpiGrid data={data} />
-          {data && data.days === days && <TrafficGeography data={data} days={days} />}
+          {data && data.days === days && <TrafficGeography data={data} days={days} selectedIp={selectedIp} onSelectIp={setSelectedIp} />}
           <TrafficChart data={data} days={days} chartPoints={chartPoints} hoveredChartIdx={hoveredChartIdx} setHoveredChartIdx={setHoveredChartIdx} maxVal={maxVal} getPtX={getPtX} getPtY={getPtY} pageviewLine={pageviewLine} visitorLine={visitorLine} baselineY={baselineY} pageviewArea={pageviewArea} visitorArea={visitorArea} />
         </>
       )}
-      <TrafficDataTable days={days} data={data} activeTab={activeTab} setActiveTab={setActiveTab} searchTerm={searchTerm} setSearchTerm={setSearchTerm} handleExportCSV={handleExportCSV} handleSort={handleSort} paginatedData={paginatedData} loading={loading} totalPages={totalPages} currentPage={currentPage} pageSize={pageSize} setCurrentPage={setCurrentPage} setPageSize={setPageSize} maxVal={maxVal} />
+      <TrafficDataTable selectedIp={selectedIp} onSelectIp={setSelectedIp} days={days} data={data} activeTab={activeTab} setActiveTab={setActiveTab} searchTerm={searchTerm} setSearchTerm={setSearchTerm} handleExportCSV={handleExportCSV} handleSort={handleSort} paginatedData={paginatedData} loading={loading} totalPages={totalPages} currentPage={currentPage} pageSize={pageSize} setCurrentPage={setCurrentPage} setPageSize={setPageSize} maxVal={maxVal} />
     </div>
   );
 };

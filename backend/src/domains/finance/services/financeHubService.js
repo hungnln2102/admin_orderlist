@@ -10,7 +10,7 @@
 const { db, TABLES, COLS } = require("@/db");
 const { SUPPLIER_PAYMENT_STATUS } = require("@/constants/supplierStatus");
 const { supplierOrderRemainingSql } = require("@/domains/suppliers/services/supplierOrderDebt");
-const { getMonthlyObligations } = require("./profitObligationService");
+const { getMonthlyObligations, calculateDebtDailyProgress } = require("./profitObligationService");
 const fixedCostService = require("./fixedCostService");
 const installmentService = require("./installmentService");
 const personalAssetService = require("./personalAssetService");
@@ -348,10 +348,18 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     ...nonDebtAssetRows,
     ...debtRows.map((row) => ({ ...row, type: "DEBT_PAYABLE" })),
   ];
-  const [vpbankCreditHistory, vpbankOverdraftProfiles] = await Promise.all([
+  const [vpbankCreditHistory, vpbankOverdraftProfiles, personalDebtPaidRows] = await Promise.all([
     getVpbankCreditHistory(personalAssetRows),
     getVpbankOverdraftProfiles(personalAssetRows),
+    db(TABLES.DEBT_PAYMENT_LOGS)
+      .where(log.TARGET_TYPE, "PERSONAL_DEBT")
+      .whereRaw("COALESCE(??, TO_CHAR(??, 'YYYY-MM')) = ?", [log.PERIOD_MONTH, log.PAYMENT_DATE, currentMonthStr])
+      .groupBy(log.TARGET_ID)
+      .select(log.TARGET_ID, db.raw(`COALESCE(SUM(${log.AMOUNT}), 0)::numeric as total_paid`)),
   ]);
+  const personalDebtPaidMap = new Map(
+    personalDebtPaidRows.map((row) => [Number(row[log.TARGET_ID]), toNumber(row.total_paid)])
+  );
 
   const mappedPersonalAssets = personalAssetRows.map((r) => ({
     id: Number(r.id),
@@ -380,6 +388,24 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     debtDueDay: r.debt_due_day ? Number(r.debt_due_day) : null,
     debtEndDate: r.debt_end_date || null,
     debtRepaymentFrequency: r.debt_repayment_frequency || null,
+    dailyRepaymentTarget:
+      r.daily_repayment_target != null && toNumber(r.daily_repayment_target) > 0
+        ? toNumber(r.daily_repayment_target)
+        : null,
+    dailyProgress:
+      r.type === "DEBT_PAYABLE"
+        ? calculateDebtDailyProgress({
+            amount: toNumber(r.amount),
+            debtEndDate: r.debt_end_date,
+            debtInterestEnabled: Boolean(r.debt_interest_enabled),
+            debtAnnualInterestRate: toNumber(r.debt_annual_interest_rate),
+            dailyRepaymentTarget: r.daily_repayment_target,
+            createdAt: r.created_at,
+            paidThisMonth: personalDebtPaidMap.get(Number(r.id)) || 0,
+            periodMonth: currentMonthStr,
+            todayStr: todayVNStr,
+          })
+        : null,
     updatedAt: r.updated_at,
     accountScope: r.account_scope || "PERSONAL",
   }));

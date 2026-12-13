@@ -10,6 +10,8 @@ export type TrafficTab = "daily" | "sources" | "pages" | "devices" | "locations"
 
 interface TrafficDataTableProps {
   days: number;
+  selectedIp: string | null;
+  onSelectIp: (ip: string) => void;
   data: TrafficApiResponse | null;
   activeTab: TrafficTab;
   setActiveTab: React.Dispatch<React.SetStateAction<TrafficTab>>;
@@ -27,7 +29,7 @@ interface TrafficDataTableProps {
   maxVal: number;
 }
 
-export const TrafficDataTable: React.FC<TrafficDataTableProps> = ({ days, data, activeTab, setActiveTab, searchTerm, setSearchTerm, handleExportCSV, handleSort, paginatedData, loading, totalPages, currentPage, pageSize, setCurrentPage, setPageSize, maxVal }) => (
+export const TrafficDataTable: React.FC<TrafficDataTableProps> = ({ days, selectedIp, onSelectIp, data, activeTab, setActiveTab, searchTerm, setSearchTerm, handleExportCSV, handleSort, paginatedData, loading, totalPages, currentPage, pageSize, setCurrentPage, setPageSize, maxVal }) => (
   <>
       {/* 4. HỆ THỐNG 5 BẢNG STAT ĐẦY ĐỦ (Tabbed Multi-Dimension Tables) */}
       <GlassCard className="!p-6 space-y-5">
@@ -91,7 +93,7 @@ export const TrafficDataTable: React.FC<TrafficDataTableProps> = ({ days, data, 
           </div>}
         </div>
 
-        {activeTab === "ips" ? <TrafficIpTable key={days} days={days} /> : <>
+        {activeTab === "ips" ? <TrafficIpTable key={days} days={days} selectedIp={selectedIp} onSelectIp={onSelectIp} /> : <>
         {/* Nội Dung Bảng Tương Ứng Với Tab Được Chọn */}
         <div className="overflow-x-auto min-h-[320px]">
           {/* TAB 1: BẢNG THEO NGÀY */}

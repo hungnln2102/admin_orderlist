@@ -318,8 +318,8 @@ const getSupplierDetailById = async (id) => {
   if (!isMavryk) {
     if (remainingDebt > 0 && accNum) {
       // Shop nợ NCC -> QR của NCC để Shop chuyển khoản trả NCC
-      const amount = Math.max(0, Math.round(remainingDebt) - supplierId);
-      vietqrUrl = buildVietQrImageUrl({ bankCode: bin, accountNumber: accNum, amount, accountName: accName });
+      const amount = Math.round(remainingDebt);
+      vietqrUrl = buildVietQrImageUrl({ bankCode: bin, accountNumber: accNum, amount, accountName: accName, addInfo: `N${supplierId}C` });
       qrTargetType = "SUPPLIER";
       qrBankInfo = {
         bank_name: bankName,
@@ -465,7 +465,7 @@ const paySupplierDebt = async (id) => {
       };
     }
 
-    const bankPaidAmount = Math.max(0, Math.round(settledDebt) - supplierId);
+    const bankPaidAmount = Math.round(settledDebt);
     const referenceCode = `MAN-SUPPLIER-${supplierId}-${Date.now()}`;
     const [receiptResult] = await trx(TABLES.PAYMENT_RECEIPT)
       .insert({
@@ -477,7 +477,7 @@ const paySupplierDebt = async (id) => {
         gateway: "MANUAL",
         reference_code: referenceCode,
         transfer_type: TRANSFER_TYPE.OUT,
-        note: `Thanh toán thủ công NCC${supplierId}`,
+        note: `Thanh toán thủ công N${supplierId}C`,
       })
       .returning("id");
     const receiptId = typeof receiptResult === "object" ? receiptResult.id : receiptResult;

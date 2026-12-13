@@ -102,3 +102,62 @@
 - Preview chỉ đọc và rehearsal trong transaction rollback đều đạt. QA đọc script không còn blocker. Apply atomic tạo biên lai279, allocation250, payment76. Dư nợ personal_debts1 và financial_obligations5 cùng24.335.652đ; đối soát observation1 chuyển RESOLVED/difference0, giữ originalReconciliation và chi tiết chứng từ xử lý.
 - Kiểm tra trong transaction toàn bộ account1004 và cash ledger giữ nguyên, số dư6.465.340đ. Xác minh độc lập sau ghi: đúng một biên lai theo mã giao dịch, payment ngày12/12, liên kết bank64/email860, getter danh sách biên lai trả279 với PERSONAL_DEBT. Getter thấu chi giữ số ngân hàng-24.335.652đ và không còn cảnh báo. Audit3244/3245 đã PUBLISHED. Preview sau ghi xác nhận alreadyLinked; không gọi apply lần hai.
 - Không sửa mã runtime hoặc schema, không cần triển khai lại. Script tạm được xóa sau nghiệm thu. scripts/scan_text_errors.py không tồn tại; kiểm UTF-8/BOM/mojibake trực tiếp trên báo cáo vừa sửa.
+
+
+## Nâng cấp giao diện Sidebar 1 cấp sang Floating Bento
+
+- Thiết kế lại [Sidebar.tsx](../frontend/src/layout/Sidebar.tsx) theo phong cách Floating Bento bo góc nổi trên Desktop (`lg:p-2` + thẻ bo góc `lg:rounded-2xl`, giữ nguyên bề rộng `272px` / `76px` của `AppLayout.tsx` để không ảnh hưởng bề rộng bảng Đơn hàng hay Tài Chính).
+- Thêm hàng nút Truy cập nhanh (`Tổng quan`, `Tài Chính`, `Đơn hàng`) với `preloadRoute`, ô icon vuông sắc nét cho từng mục menu, thanh chỉ báo trái và chấm màu tiết chế theo từng nhóm.
+- Chuyển sang chế độ Single-Accordion (tự đóng nhóm khác khi mở nhóm mới), lưu trạng thái nhóm vào `localStorage` (`v2_sidebar_open_group`) và tự động mở nhóm chứa `location.pathname` đang xem; hỗ trợ `Enter` nhảy nhanh tới mục khớp đầu tiên khi tìm kiếm và `Esc` để xóa từ khóa.
+- Tinh gọn chế độ Icon Rail (`76px`), đưa nút thu gọn (`PanelLeftClose`) vào trong Brand Header và bổ sung nút mở rộng (`PanelLeftOpen`) khi thu gọn, giữ nguyên `SidebarRailTooltip` và `SidebarProfileModal`.
+- Kiểm thử local: `cd frontend; npm run build` (`tsc && vite build` — 1900 modules) đạt trong `7.49s`; kiểm tra UTF-8, BOM, Mojibake và `git diff --check` trên `frontend/src/layout/Sidebar.tsx` đạt. Chưa kiểm tra trực quan trực tiếp trên trình duyệt dev/production.
+
+
+## Thiết kế lại Tab Nghĩa Vụ & Công Nợ (Gộp Trả Góp + Định Mức Ngày Sổ Nợ Cá Nhân)
+
+- Bổ sung migration [20261213000003_add_daily_repayment_target_to_debts.js](../backend/src/db/migrations/20261213000003_add_daily_repayment_target_to_debts.js) thêm cột nullable `daily_repayment_target` (`NUMERIC(18,2)`) cho `personal_debts`, `financial_obligations` và `personal_assets`, đồng bộ khai báo tại [tables.js](../backend/src/db/tables.js).
+- Thêm hàm thuần `calculateDebtDailyProgress` trong [profitObligationService.js](../backend/src/domains/finance/services/profitObligationService.js): nợ có `debt_end_date` tự chia định mức ngày và cộng dồn từ đầu tháng (hoặc ngày tạo theo giờ VN) trừ tổng `PERSONAL_DEBT` đã trả trong tháng; nợ không thời hạn hỗ trợ `daily_repayment_target` tùy chọn hoặc `NULL` (trả linh hoạt, không cộng dồn).
+- Cập nhật [personalAssetService.js](../backend/src/domains/finance/services/personalAssetService.js) lưu/xóa trắng `dailyRepaymentTarget` khi tạo/sửa nợ, và cập nhật [financeHubService.js](../backend/src/domains/finance/services/financeHubService.js) tổng hợp `SUM(amount)` trên `DEBT_PAYMENT_LOGS` theo tháng để gắn `dailyProgress` vào từng khoản nợ.
+- Thiết kế lại giao diện Tab `OBLIGATIONS` tại [FinanceHubPage.tsx](../frontend/src/features/finance/FinanceHubPage.tsx), [FixedCostList.tsx](../frontend/src/features/finance/components/FixedCostList.tsx), [DebtsAndInstallmentsSection.tsx](../frontend/src/features/finance/components/DebtsAndInstallmentsSection.tsx), [PersonalAssetsModal.tsx](../frontend/src/features/finance/components/PersonalAssetsModal.tsx) và [types.ts](../frontend/src/features/finance/types.ts): nâng cấp 4 thẻ KPI, gộp Trả góp theo kỳ vào Khối 1 cùng Chi phí cố định, tách Sổ Nợ Cá Nhân 2 cột theo Mẫu 1 (dải chỉ số 1 hàng mỏng + thanh hạn mức trực quan + chỉnh nhanh định mức ngày cho nợ không thời hạn).
+- Kiểm thử local: toàn bộ `node --test tests/unit/*.test.js` đạt 262/262 (gồm 5 ca mới trong [debtDailyProgress.test.js](../backend/tests/unit/debtDailyProgress.test.js)), `cd frontend; npm run build` (`tsc && vite build` — 1900 modules) đạt, kiểm tra `node --check`, UTF-8/BOM/Mojibake và `git diff --check` đạt. Chưa chạy migration trên DB thử/production và chưa kiểm thử trực quan trên trình duyệt thực tế.
+
+## Khắc phục API tổng hợp tài chính: thiếu schema quan sát nợ trực tiếp
+
+- Phê duyệt: Master trả lời “ok” cho Spec-Kit + Pre-Flight chạy riêng migration `20261213000002_add_direct_debt_observations.js` trên DB `mydtbmav`, kiểm chứng và cập nhật báo cáo.
+- Nguyên nhân đã xác minh: `getLatestVpbankAppBalanceObservations` sử dụng `credit_reconciliation_records.personal_debt_id`, nhưng DB cấu hình backend chưa áp dụng migration bổ sung cột này; PostgreSQL trả lỗi `42703` khi tải tháng `2026-12`.
+- Preflight chỉ đọc: đúng DB đích; bảng observation có 0 dòng, 0 dữ liệu vi phạm ràng buộc và không có khóa xung đột tại thời điểm kiểm tra. Chạy riêng migration bằng Knex, có giới hạn chờ khóa và transaction; migration đã commit, batch 42. Hai migration `20261213000001` và `20261213000003` giữ nguyên trạng thái chưa chạy.
+- Postflight: `personal_debt_id` và `account_id` là bigint nullable; khóa ngoại RESTRICT, hai CHECK và partial unique index hợp lệ; lịch sử Knex ghi nhận đúng migration. Không sửa mã nguồn, không ghi số dư, công nợ hoặc bút toán.
+- Kiểm chứng runtime trên DB thật trong chế độ READ ONLY: helper đọc OVERDRAFT và CREDIT_CARD đều thực thi thành công với danh sách 2 ID mỗi nhánh, trả 0 observation do bảng chưa có dữ liệu. `getFinanceSummary("2026-12", undefined, undefined, "month")` thành công, trả đủ 12 nhóm dữ liệu hiện hành. Không tạo fixture hoặc chạy integration có ghi trên DB nghiệp vụ; chưa xác minh HTTP có xác thực hoặc giao diện trình duyệt.
+
+
+### Cập nhật Sidebar: Gỡ bỏ khối Truy cập nhanh
+
+- Xóa khối `Truy cập nhanh` (`PINNED_SHORTCUTS` gồm 3 nút `Tổng quan`, `Tài Chính`, `Đơn hàng`) và các icon import không dùng khỏi [Sidebar.tsx](../frontend/src/layout/Sidebar.tsx), giữ lại ô tìm menu nhanh và khung Floating Bento.
+- Kiểm thử local: `cd frontend; npm run build` (`tsc && vite build` — 1900 modules) đạt trong `7.83s`; kiểm tra UTF-8, không BOM và `git diff --check` trên `frontend/src/layout/Sidebar.tsx` đạt.
+- QA độc lập xác nhận lại schema, lịch sử batch 42, FK/CHECK/index và hai helper cùng tổng hợp tháng trong phiên READ ONLY. Chưa thử ghi bản ghi sai/trùng. `scripts/scan_text_errors.py` không tồn tại; thay bằng giải mã UTF-8 nghiêm ngặt, kiểm BOM và dấu hiệu mojibake trên đúng báo cáo đã sửa, kết hợp `git diff --check`: đạt.
+
+### Bản đồ truy cập: mỗi IP một ghim
+
+- Master đã duyệt “ok” và yêu cầu “Tiếp”; triển khai local, không sửa DB hay phát hành production.
+- Backend trả một điểm mỗi IP với tọa độ MaxMind gốc; bỏ gộp ô 0,01 độ và giới hạn 500 cụm. IP thiếu tọa độ không tạo ghim giả.
+- Đồng bộ selectedIp giữa bảng, danh sách và bản đồ. Ghim thường xanh lam, active xanh ngọc; IP trùng tọa độ tách biểu tượng theo pixel và có đường nối về tọa độ gốc.
+- Backend trafficIpMap 4/4 đạt, gồm IP trùng tọa độ và 501 IP; frontend npm run build đạt (cảnh báo bundle MapLibre lớn).
+- Chrome headless với React thật và HTTP fixture: bảng sang bản đồ, ghim sang bảng, thiếu tọa độ, chuyển GA4 rồi chọn lại IP, đổi kỳ xóa active đều đạt. MapLibre thật/SwiftShader với style local xác minh hai IP đồng vị trí có vùng bấm riêng. Stress 2.003 IP render đủ định danh trong khoảng 1.460 ms ở một lượt đo local; không phải SLA production.
+- Chưa kiểm tra access log/MMDB production hoặc tile mạng thật. Harness trình duyệt chạy tạm qua stdin, không thêm dependency.
+- scripts/scan_text_errors.py không tồn tại; thay bằng giải mã UTF-8 nghiêm ngặt, kiểm BOM, dấu hiệu mojibake và git diff --check trên các file thay đổi.
+
+
+## Dropdown Phân Bổ trực tiếp tại bảng Biên Lai (/invoices)
+
+- Thay cột `NGUỒN GỐC BIÊN LAI` (và bỏ badge `Biên lai gốc mới`) ở tab `CHƯA ĐƯỢC LIỆT KÊ` của [ReceiptsPage.tsx](../frontend/src/pages/ReceiptsPage.tsx) thành cột `PHÂN BỔ` với nút dropdown Portal dark-glass `Phân bổ ▾` / `Phân bổ tiếp ▾` (hiển thị 6 loại cho giao dịch chi `out`, 2 loại cho giao dịch thu `in`, tự đảo chiều lên trên khi gần mép dưới, đóng khi click outside / `Esc` / cuộn). Giữ thông tin phần còn lại khi `PARTIALLY_ALLOCATED` ngay dưới nút và thu gọn cột `THAO TÁC` còn nút xem chi tiết.
+- Cập nhật [AllocateReceiptModal.tsx](../frontend/src/features/invoices/components/AllocateReceiptModal.tsx) nhận `initialAllocationType` để mở thẳng form chi tiết của loại đã chọn (ẩn lưới chọn 6 card lớn, thay bằng thanh badge loại đang điền kèm nút `Đổi loại` và giữ đầy đủ dữ liệu gợi ý ban đầu cho từng loại).
+- Kiểm thử local: `cd frontend; npm run build` (`tsc && vite build`), kiểm tra UTF-8, không BOM, không mojibake và `git diff --check` trên các file sửa.
+
+### Thanh toán công nợ NCC: nội dung N[ID]C và số tiền đầy đủ
+
+- Phê duyệt: Master chốt `N[ID]C`, sau đó xác nhận “ok, thực hiện thay đổi logic cho tôi”. Thay thế phương án tên NCC bằng mã `N6C`, `N12C` và đối soát mã cùng số tiền.
+- Nguyên nhân: QR, biên lai thủ công và settlement trừ ID NCC khỏi công nợ; webhook tìm ngược bằng tiền chuyển cộng ID, bỏ qua nội dung. Đã bỏ phép trừ này đồng bộ trong ba dịch vụ backend.
+- QR thanh toán công nợ tại chi tiết NCC chứa addInfo `N{id}C`, chuyển toàn bộ công nợ. Biên lai thủ công và audit sử dụng cùng mã, không ghi suffix cho lần thanh toán mới. Mã phân bổ nội bộ `NCC-{id}` vẫn giữ để tương thích lịch sử và chống ghi trùng.
+- Webhook tiền ra yêu cầu đúng một mã N[ID]C độc lập, không phân biệt hoa thường, đúng NCC và tổng công nợ còn lại bằng tiền chuyển. Không dò theo số tiền đơn thuần. Thiếu mã, sai tiền, mã dính chữ khác hoặc nhiều mã sẽ giữ biên lai chưa phân bổ theo luồng hiện có. QR cũ đã lưu cần tạo lại; không sửa giao dịch lịch sử.
+- Kiểm thử: targeted 17/17; toàn bộ `cd backend; npm test` đạt 279/279. Fixture gọi QR/manual/settlement thật với DB mock, xác minh số tiền QR = biên lai = allocation = outbox; chống settlement lặp và từ chối số tiền đã trừ ID. Webhook kiểm tra N1C/N11C, n6c, thiếu mã, nhiều mã, NCC6, N06C, XN6C và N6CX. Không chuyển tiền thật, không ghi DB nghiệp vụ, không triển khai production.
+- Kiểm tra cú pháp và diff đạt. Repo thiếu `scripts/scan_text_errors.py`; kiểm tra thay thế UTF-8 nghiêm ngặt, BOM và dấu hiệu mojibake trên đúng ba dịch vụ, test mới và báo cáo.

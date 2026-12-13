@@ -50,6 +50,17 @@ export type DebtRepaymentFrequency = "DAILY" | "MONTHLY";
 export type DebtKind = "PERSONAL_EXTERNAL" | "CREDIT_CARD" | "OVERDRAFT";
 export type VpbankInstrumentTargetKind = "PERSONAL_BANK_ACCOUNT" | "CREDIT_CARD" | "OVERDRAFT";
 
+export interface DebtDailyProgress {
+  mode: "AUTO_DATED" | "CUSTOM_DAILY" | "FLEXIBLE";
+  dailyTarget: number | null;
+  remainingDays: number | null;
+  elapsedDays: number;
+  paidThisMonth: number;
+  expectedToDate: number;
+  dueToday: number;
+  aheadAmount: number;
+}
+
 export interface VpbankInstrumentConfig {
   accountNumber: string | null;
   cardNumber: string | null;
@@ -108,6 +119,8 @@ export interface PersonalAsset {
   debtDueDay?: number | null;
   debtEndDate?: string | null;
   debtRepaymentFrequency?: DebtRepaymentFrequency | null;
+  dailyRepaymentTarget?: number | null;
+  dailyProgress?: DebtDailyProgress | null;
   debtKind?: DebtKind | null;
   debtInitialLimit?: number | null;
   vpbankCredit?: VpbankCreditObservation | null;
@@ -121,6 +134,7 @@ export interface PersonalAsset {
 export interface BreakEvenMetrics {
   initialDeficit: number;
   breakEvenTarget: number;
+  paidMonthlyObligationsTotal?: number;
   shopGrossProfit: number;
   shopRevenue: number;
   shopCogs: number;

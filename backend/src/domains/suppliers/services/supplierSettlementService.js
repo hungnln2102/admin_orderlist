@@ -87,11 +87,8 @@ async function settleSupplierDebtTransaction({
     };
   }
 
-  const suffixAmount = numericSupplierId;
-  const expectedBankPaidAmount = Math.max(0, settledDebt - suffixAmount);
-  if (expectedBankPaidAmount <= 0) {
-    throw new Error("Công nợ NCC phải lớn hơn suffix ID để ghi nhận thanh toán qua ngân hàng.");
-  }  if (paidAmount !== expectedBankPaidAmount) {
+  const expectedBankPaidAmount = settledDebt;
+  if (paidAmount !== expectedBankPaidAmount) {
     throw new Error(
       `Số tiền thanh toán NCC không khớp: cần ${expectedBankPaidAmount.toLocaleString("vi-VN")} đ, nhận ${paidAmount.toLocaleString("vi-VN")} đ.`
     );
@@ -102,7 +99,7 @@ async function settleSupplierDebtTransaction({
     throw new Error("Biên lai không đủ số dư để tất toán công nợ NCC.");
   }
 
-  const auditNote = `NCC${numericSupplierId} | settledDebt=${settledDebt} | bankPaidAmount=${paidAmount} | suffixAmount=${suffixAmount}`;
+  const auditNote = `N${numericSupplierId}C | settledDebt=${settledDebt} | bankPaidAmount=${paidAmount}`;
   const receiver = supplier[SUPPLIER_COLS.NUMBER_BANK]
     ? `${supplier[SUPPLIER_COLS.SUPPLIER_NAME]} (${supplier[SUPPLIER_COLS.NUMBER_BANK]})`
     : supplier[SUPPLIER_COLS.SUPPLIER_NAME];
@@ -144,7 +141,6 @@ async function settleSupplierDebtTransaction({
       supplier_name: supplier[SUPPLIER_COLS.SUPPLIER_NAME],
       amount: paidAmount,
       settledDebt,
-      suffixAmount,
       receiptId: numericReceiptId,
       summary: `Đã thanh toán công nợ NCC "${supplier[SUPPLIER_COLS.SUPPLIER_NAME]}" (${paidAmount.toLocaleString("vi-VN")} đ; NCC${numericSupplierId})`,
       hasBankTransferNotification,
@@ -157,7 +153,6 @@ async function settleSupplierDebtTransaction({
     receiptId: numericReceiptId,
     settledDebt,
     bankPaidAmount: paidAmount,
-    suffixAmount,
   };
 }
 

@@ -7,7 +7,6 @@ const { createGunzip } = require("node:zlib");
 const maxmind = require("maxmind");
 
 const DAY_MS = 86_400_000;
-const MAX_IP_MAP_CLUSTERS = 500;
 const canonicalIp = (address) => isIP(address) === 6 && !address.includes("%")
   ? new URL(`http://[${address}]`).hostname.slice(1, -1)
   : address;
@@ -72,71 +71,32 @@ async function getGeoReader() {
   return geoReader;
 }
 
-/**
- * Tổng hợp các IP có tọa độ GeoIP thành cụm theo lưới 0.01 độ (~1.1km) để vẽ bản đồ, không lộ IP thô.
- */
-function buildIpMapClusters(entries, reader, { maxPoints = MAX_IP_MAP_CLUSTERS } = {}) {
+function buildIpMapPoints(entries, reader) {
   let totalHits = 0;
-  let mappedIps = 0;
-  const clusters = new Map();
+  const points = [];
 
   for (const { ip, hits, lastSeenMs } of entries.values()) {
     totalHits += hits;
-    const geo = reader?.get(ip);
-    const rawLat = geo?.location?.latitude;
-    const rawLng = geo?.location?.longitude;
-    if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) continue;
+    const geo = reader.get(ip);
+    const lat = geo?.location?.latitude;
+    const lng = geo?.location?.longitude;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
 
-    mappedIps++;
-    const lat = Math.round(rawLat * 100) / 100;
-    const lng = Math.round(rawLng * 100) / 100;
-    const key = `${lat},${lng}`;
-    const city = geo?.city?.names?.en ?? geo?.subdivisions?.[0]?.names?.en ?? null;
-    const country = geo?.country?.names?.en ?? null;
-    const countryCode = geo?.country?.iso_code ?? null;
-
-    const existing = clusters.get(key);
-    if (existing) {
-      existing.ipCount += 1;
-      existing.hits += hits;
-      existing.lastSeenMs = Math.max(existing.lastSeenMs, lastSeenMs);
-      if (!existing.city && city) existing.city = city;
-      if (!existing.country && country) existing.country = country;
-      if (!existing.countryCode && countryCode) existing.countryCode = countryCode;
-    } else {
-      clusters.set(key, {
-        lat,
-        lng,
-        city,
-        country,
-        countryCode,
-        ipCount: 1,
-        hits,
-        lastSeenMs,
-      });
-    }
-  }
-
-  const points = [...clusters.values()]
-    .sort((a, b) => b.hits - a.hits || b.ipCount - a.ipCount || b.lastSeenMs - a.lastSeenMs)
-    .slice(0, maxPoints)
-    .map(({ lat, lng, city, country, countryCode, ipCount, hits, lastSeenMs }) => ({
+    points.push({
+      ip,
       lat,
       lng,
-      city,
-      country,
-      countryCode,
-      ipCount,
+      city: geo.city?.names?.en ?? geo.subdivisions?.[0]?.names?.en ?? null,
+      country: geo.country?.names?.en ?? null,
+      countryCode: geo.country?.iso_code ?? null,
+      ipCount: 1,
       hits,
       lastSeen: new Date(lastSeenMs).toISOString(),
-    }));
+    });
+  }
 
-  return {
-    points,
-    totalIps: entries.size,
-    mappedIps,
-    totalHits,
-  };
+  points.sort((a, b) => b.hits - a.hits || b.lastSeen.localeCompare(a.lastSeen) || a.ip.localeCompare(b.ip));
+  return { points, totalIps: entries.size, mappedIps: points.length, totalHits };
 }
 
 async function getTrafficIps({ days, search, page }) {
@@ -180,7 +140,7 @@ async function getTrafficIpMap({ days }) {
     };
   }
 
-  const summary = buildIpMapClusters(logResult.entries, reader);
+  const summary = buildIpMapPoints(logResult.entries, reader);
   return {
     available: true,
     geoAvailable: true,
@@ -188,4 +148,4 @@ async function getTrafficIpMap({ days }) {
   };
 }
 
-module.exports = { getTrafficIps, getTrafficIpMap, buildIpMapClusters };
+module.exports = { getTrafficIps, getTrafficIpMap, buildIpMapPoints };

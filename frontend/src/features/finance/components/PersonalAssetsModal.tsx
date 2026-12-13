@@ -86,6 +86,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
   const [debtHasEndDate, setDebtHasEndDate] = useState(false);
   const [debtEndDate, setDebtEndDate] = useState("");
   const [debtRepaymentFrequency, setDebtRepaymentFrequency] = useState<DebtRepaymentFrequency>("MONTHLY");
+  const [dailyRepaymentTarget, setDailyRepaymentTarget] = useState("");
   const [debtKind, setDebtKind] = useState<DebtKind>("PERSONAL_EXTERNAL");
   const [debtInitialLimit, setDebtInitialLimit] = useState("");
   const [debtAccountNumber, setDebtAccountNumber] = useState("");
@@ -122,6 +123,11 @@ export const PersonalAssetsModal: React.FC<Props> = ({
       setDebtHasEndDate(Boolean(editingItem.debtEndDate));
       setDebtEndDate(editingItem.debtEndDate || "");
       setDebtRepaymentFrequency(editingItem.debtRepaymentFrequency || "MONTHLY");
+      setDailyRepaymentTarget(
+        editingItem.dailyRepaymentTarget && editingItem.dailyRepaymentTarget > 0
+          ? String(editingItem.dailyRepaymentTarget)
+          : ""
+      );
       setDebtKind(editingItem.debtKind || "PERSONAL_EXTERNAL");
       setDebtInitialLimit(editingItem.debtInitialLimit ? String(editingItem.debtInitialLimit) : "");
       setDebtAccountNumber(editingItem.debtAccountNumber || "");
@@ -145,6 +151,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
       setDebtHasEndDate(false);
       setDebtEndDate("");
       setDebtRepaymentFrequency("MONTHLY");
+      setDailyRepaymentTarget("");
       setDebtKind("PERSONAL_EXTERNAL");
       setDebtInitialLimit("");
       setDebtAccountNumber("");
@@ -346,6 +353,10 @@ export const PersonalAssetsModal: React.FC<Props> = ({
         debtDueDay: isDebtAsset && debtDueDay ? Number(debtDueDay) : null,
         debtEndDate: (isDebtAsset && debtHasEndDate && debtEndDate) ? debtEndDate : null,
         debtRepaymentFrequency: isDebtAsset ? debtRepaymentFrequency : null,
+        dailyRepaymentTarget:
+          isPayable && !debtHasEndDate && parseAmountInput(dailyRepaymentTarget) > 0
+            ? parseAmountInput(dailyRepaymentTarget)
+            : null,
         cardLastDigits: isDebtAsset ? (cardLastDigits.trim() || null) : null,
         bankName: isDebtAsset ? (bankName.trim() || null) : null,
       });
@@ -570,11 +581,27 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                       ))}
                     </div>
                   ) : (
-                    <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 text-[11px] text-slate-400 leading-relaxed flex items-start gap-2">
-                      <span className="text-rose-400 font-bold shrink-0">ℹ️</span>
-                      <span>
-                        Nợ không thời hạn / Thẻ tín dụng: Mỗi tháng chỉ cần thanh toán tối thiểu hoặc gom đóng định kỳ vào ngày {debtDueDay || 15}, không bắt buộc thời hạn tất toán dứt điểm.
-                      </span>
+                    <div className="space-y-2.5">
+                      {isPayable && (
+                        <div>
+                          <label className="mb-1.5 block text-xs text-slate-300 font-medium">
+                            Định mức trả mỗi ngày <span className="text-slate-500 font-normal">(tùy chọn)</span>
+                          </label>
+                          <CurrencyInputVN
+                            value={dailyRepaymentTarget ? Number(dailyRepaymentTarget) : null}
+                            onChange={(val) => setDailyRepaymentTarget(val > 0 ? String(val) : "")}
+                            accentColor="rose"
+                            placeholder="Để trống = trả linh hoạt, không cộng dồn"
+                            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-mono font-bold text-white focus:border-rose-400 focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 text-[11px] text-slate-400 leading-relaxed flex items-start gap-2">
+                        <span className="text-rose-400 font-bold shrink-0">ℹ️</span>
+                        <span>
+                          Nợ không thời hạn / Thẻ tín dụng: Nếu để trống định mức ngày, khoản nợ ở chế độ trả linh hoạt (không cộng dồn). Nếu nhập định mức, hệ thống sẽ tự cộng dồn mỗi ngày mới và trừ khi có giao dịch trả nợ.
+                        </span>
+                      </div>
                     </div>
                   )}
 

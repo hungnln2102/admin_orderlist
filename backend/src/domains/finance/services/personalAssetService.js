@@ -52,6 +52,10 @@ function mapDebtRowToDto(row) {
     debtDueDay: row.debt_due_day ? Number(row.debt_due_day) : null,
     debtEndDate: row.debt_end_date || null,
     debtRepaymentFrequency: row.debt_repayment_frequency || null,
+    dailyRepaymentTarget:
+      row.daily_repayment_target != null && toNumber(row.daily_repayment_target) > 0
+        ? toNumber(row.daily_repayment_target)
+        : null,
     debtKind: row.debt_kind || null,
     debtInitialLimit: toNumber(row.debt_initial_limit),
     debtAccountNumber: row.debt_account_number || null,
@@ -163,7 +167,7 @@ async function validateProfitAccount(profitConfig) {
   }
 }
 
-function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumber, debtInterestEnabled, debtInterestFrequency, debtAnnualInterestRate, debtDueDay, debtEndDate, debtRepaymentFrequency, preserveExternalInterest = false }) {
+function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumber, debtInterestEnabled, debtInterestFrequency, debtAnnualInterestRate, debtDueDay, debtEndDate, debtRepaymentFrequency, dailyRepaymentTarget, preserveExternalInterest = false }) {
   const isDebt = type === "DEBT_PAYABLE" || type === "DEBT_RECEIVABLE";
   if (!isDebt) {
     return {
@@ -176,6 +180,7 @@ function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumb
       debt_due_day: null,
       debt_end_date: null,
       debt_repayment_frequency: null,
+      daily_repayment_target: null,
     };
   }
 
@@ -210,6 +215,15 @@ function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumb
   const repaymentFrequency = debtRepaymentFrequency || "MONTHLY";
   if (!DEBT_REPAYMENT_FREQUENCIES.has(repaymentFrequency)) throw new Error("Chu kỳ quy đổi nợ không hợp lệ");
 
+  let normalizedDailyTarget = null;
+  if (!endDate && dailyRepaymentTarget !== undefined && dailyRepaymentTarget !== null && String(dailyRepaymentTarget).trim() !== "") {
+    const parsedDaily = parseDebtAmount(dailyRepaymentTarget);
+    if (!Number.isFinite(parsedDaily) || parsedDaily < 0) {
+      throw new Error("Định mức trả mỗi ngày phải là số không âm");
+    }
+    normalizedDailyTarget = parsedDaily > 0 ? Math.round(parsedDaily) : null;
+  }
+
   return {
     debt_kind: kind,
     debt_initial_limit: initialLimit,
@@ -220,6 +234,7 @@ function normalizeDebtConfig({ type, debtKind, debtInitialLimit, debtAccountNumb
     debt_due_day: dueDay,
     debt_end_date: endDate,
     debt_repayment_frequency: repaymentFrequency,
+    daily_repayment_target: normalizedDailyTarget,
   };
 }
 
@@ -265,6 +280,7 @@ async function createPersonalAsset(payload) {
     debtDueDay: payload.debtDueDay,
     debtEndDate: payload.debtEndDate,
     debtRepaymentFrequency: payload.debtRepaymentFrequency,
+    dailyRepaymentTarget: payload.dailyRepaymentTarget,
   });
 
   const cardLastDigits = payload.cardLastDigits !== undefined ? (payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null) : null;
@@ -354,6 +370,7 @@ async function updatePersonalAsset(id, payload) {
         debtDueDay: payload.debtDueDay !== undefined ? payload.debtDueDay : existingDebt.debt_due_day,
         debtEndDate: payload.debtEndDate !== undefined ? payload.debtEndDate : existingDebt.debt_end_date,
         debtRepaymentFrequency: payload.debtRepaymentFrequency !== undefined ? payload.debtRepaymentFrequency : existingDebt.debt_repayment_frequency,
+        dailyRepaymentTarget: payload.dailyRepaymentTarget !== undefined ? payload.dailyRepaymentTarget : existingDebt.daily_repayment_target,
         preserveExternalInterest: existingDebt.debt_kind === "PERSONAL_EXTERNAL" && Boolean(existingDebt.debt_interest_enabled),
       });
       const updateData = { updated_at: trx.fn.now(), ...debtConfig };
@@ -403,6 +420,7 @@ async function updatePersonalAsset(id, payload) {
     debtDueDay: payload.debtDueDay !== undefined ? payload.debtDueDay : existing.debt_due_day,
     debtEndDate: payload.debtEndDate !== undefined ? payload.debtEndDate : existing.debt_end_date,
     debtRepaymentFrequency: payload.debtRepaymentFrequency !== undefined ? payload.debtRepaymentFrequency : existing.debt_repayment_frequency,
+    dailyRepaymentTarget: payload.dailyRepaymentTarget !== undefined ? payload.dailyRepaymentTarget : existing.daily_repayment_target,
     preserveExternalInterest: existing.type === "DEBT_PAYABLE"
       && existing.debt_kind === "PERSONAL_EXTERNAL" && Boolean(existing.debt_interest_enabled),
   });

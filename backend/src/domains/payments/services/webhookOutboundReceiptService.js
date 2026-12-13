@@ -42,19 +42,18 @@ async function processOutboundReceiptInTrx({
   await trx(TABLES.PAYMENT_RECEIPT).where(COLS.PAYMENT_RECEIPT.ID, receiptId)
     .update({ [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: outgoingAccount.id });
 
-const candidateSuppliers = await trx(`${TABLES.SUPPLIER} as s`)
-  .leftJoin(`${TABLES.SUPPLIER_ORDER_COST_LOG} as l`, `l.${COLS.SUPPLIER_ORDER_COST_LOG.SUPPLY_ID}`, `s.${COLS.SUPPLIER.ID}`)
-  .where(`l.${COLS.SUPPLIER_ORDER_COST_LOG.NCC_PAYMENT_STATUS}`, SUPPLIER_PAYMENT_STATUS.UNPAID)
-  .groupBy(`s.${COLS.SUPPLIER.ID}`, `s.${COLS.SUPPLIER.NUMBER_BANK}`)
-  .havingRaw(
-    `COALESCE(SUM(${supplierOrderRemainingSql("l")}), 0) = ? + s.${COLS.SUPPLIER.ID}`,
-    [transferAmount]
-  )
-  .select(`s.${COLS.SUPPLIER.ID}`, `s.${COLS.SUPPLIER.NUMBER_BANK}`);
+  const markers = Array.from(String(noteContent || "").matchAll(/(?<![\p{L}\p{M}\p{N}_])N([1-9]\d*)C(?![\p{L}\p{M}\p{N}_])/giu));
+  const supplierId = markers.length === 1 ? Number(markers[0][1]) : null;
+  // PostgreSQL stores supply_id as a signed 32-bit integer.
+  const validSupplierId = Number.isSafeInteger(supplierId) && supplierId <= 2147483647;
+  const candidate = validSupplierId && await trx(`${TABLES.SUPPLIER_ORDER_COST_LOG} as l`)
+    .where(`l.${COLS.SUPPLIER_ORDER_COST_LOG.SUPPLY_ID}`, supplierId)
+    .where(`l.${COLS.SUPPLIER_ORDER_COST_LOG.NCC_PAYMENT_STATUS}`, SUPPLIER_PAYMENT_STATUS.UNPAID)
+    .groupBy(`l.${COLS.SUPPLIER_ORDER_COST_LOG.SUPPLY_ID}`)
+    .havingRaw(`SUM(${supplierOrderRemainingSql("l")}) = ?`, [transferAmount])
+    .first(`l.${COLS.SUPPLIER_ORDER_COST_LOG.SUPPLY_ID}`);
 
-// Chỉ đạo tối cao của Master: Bỏ đối soát theo nội dung chuyển khoản, chỉ khớp theo số tiền công thức
-if (candidateSuppliers.length === 1) {
-  const supplierId = Number(candidateSuppliers[0].id);
+if (candidate) {
   const settlement = await settleSupplierDebtTransaction({
     trx,
     supplierId,
