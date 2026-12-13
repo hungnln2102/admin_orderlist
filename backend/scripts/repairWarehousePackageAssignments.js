@@ -141,7 +141,9 @@ async function packageUsage(trx, state, plans, { enforceCapacity = false } = {})
   }
   return summarize(state, plans).map((item) => {
     const used = usage.find((row) => String(row.packageProductId) === String(item.packageId));
-    if (enforceCapacity && (!used || used.usedSlots > used.totalSlots)) {
+    const minimumUsage = new Set(currentKeys(state).filter((key) => Number(key[K.ACCOUNT_SLOT_ID]) === item.slotId)
+      .map((key) => key[K.ID_ORDER] ? String(key[K.ID_ORDER]).trim().toUpperCase() : `standalone-${key[K.ID]}`)).size;
+    if (enforceCapacity && (!used || used.usedSlots > used.totalSlots || used.usedSlots < minimumUsage)) {
       throw new Error(`Package capacity verification failed for slot ${item.slotId}`);
     }
     return { ...item, usedSlots: used?.usedSlots ?? null, totalSlots: used?.totalSlots ?? null };

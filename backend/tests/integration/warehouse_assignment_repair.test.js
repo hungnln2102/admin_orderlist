@@ -42,7 +42,7 @@ test("assignment repair previews, restores missing packages and is idempotent", 
     const [key] = await db(TABLES.ACTIVATION_KEYS).insert({
       key_code: `KEY-${code}`, id_order: code, product_name_id: product.id,
       account_slot_id: slots[i === 0 ? 0 : 1].id, assigned_account: "old@example.test",
-      status: "ACTIVATED", activated_at: db.fn.now(), target_variant_tag: "Renew",
+      status: "ACTIVATED", activated_at: i === 0 ? null : db.fn.now(), target_variant_tag: "Renew",
     }).returning("*");
     keys.push(key);
   }

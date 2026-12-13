@@ -42,13 +42,14 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
     return key;
   }
   const current = await addKey(0, { legacy: true });
+  await db(TABLES.ACTIVATION_KEYS).where("id", current.id).update({ activated_at: null });
   const sibling = await addKey(1);
   const history = await addKey(0, { status: "EXPIRED" });
   const revoked = await addKey(0);
   await db(TABLES.ACTIVATION_KEYS).where("id", revoked.id).update({ status: "REVOKED" });
   await db(TABLES.ORDER_LIST).where("id_order", revoked.id_order).update({ slot: accounts[0].account_username });
   const listed = await service.getPackageProducts({ productNameId: pn.id });
-  assert.equal(listed.find((p) => p.id === packages[0].id).usedSlots, 1);
+  assert.equal(listed.find((p) => p.id === packages[0].id).usedSlots, 1, "Legacy ACTIVATED key with null activated_at must consume capacity");
   assert.equal(listed.find((p) => p.id === packages[0].id).slotAssignments[0].orderCode, current.id_order);
   await assert.rejects(service.updatePackageProduct(packages[0].id, { totalSlots: 0 }), /Sức chứa/);
   await assert.rejects(service.updatePackageProduct(packages[0].id, { accountUsername: accounts[1].account_username, accountSlotId: slots[1].id }), /gói khác/);

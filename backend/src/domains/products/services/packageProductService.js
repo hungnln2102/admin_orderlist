@@ -102,7 +102,6 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       for (const row of linkedRows) query.orWhere((legacy) => legacy.whereNull(key.PACKAGE_PRODUCT_ID)
         .where(key.ACCOUNT_SLOT_ID, row.warehouse_slot_id).where(key.PRODUCT_NAME_ID, row.product_name_id));
     })
-    .whereNotNull(key.ACTIVATED_AT)
     .where(key.STATUS, "ACTIVATED")
     .where((query) => {
       query.where((standalone) => {

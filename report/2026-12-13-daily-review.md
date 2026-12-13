@@ -54,3 +54,11 @@
 - Integration PostgreSQL local cách ly đạt ba bộ mới, gồm 8 ca báo cáo ở runner, với rename sibling/current-history, null FK, rollback, lock contention thật, recovery chờ advisory lock khi rename, capacity và idempotence. Bộ activation key rules cũ đạt 8/8. Kiểm tra script bao gồm slot NULL ngoài preview và khách không có key làm vượt sức chứa.
 - Đã thêm ba bộ integration mới vào GitHub Actions. Toàn bộ unit Node 22 đạt 242/242 trước khi hoàn tất rà soát. Không gọi provider thật.
 - Không thay UNAVAILABLE, hạn dịch vụ, profile, provider hoặc thông tin đơn gốc. Không tự cấp hàng loạt lúc xóa. Trạng thái triển khai và kết quả production sẽ được bổ sung sau CI.
+
+### Kết quả triển khai và dữ liệu production
+
+- Commit `f87d0951` đã qua [CI và triển khai lần 58](https://github.com/hungnln2102/admin_orderlist/actions/runs/49075319114). GitHub Ubuntu đạt unit, integration ngân hàng, ba bộ mới và build frontend. Runtime helper/script đã đối chiếu SHA256 với local, API public health HTTP 200.
+- Preview production xác nhận đúng 3 gói thiếu, 16 key cần nối FK, 11 key và 11 đơn cần cập nhật email. Đã apply trong một transaction, tạo gói 56 cho slot70, 57 cho slot77, 58 cho slot95. Giữ gói54/53/50 và toàn bộ cấu hình slot.
+- Sau apply, cả 21 key có liên kết đúng, không còn email cũ hoặc FK gói trống trong nhóm mục tiêu. 15 sự kiện 3181–3195 đã PUBLISHED, gồm 11 ORDER_UPDATED, 3 PACKAGE_PRODUCT_CREATED và một audit sửa liên kết có trạng thái trước/sau.
+- Đối chiếu sau ghi phát hiện key16 đang ACTIVATED nhưng activated_at NULL, làm gói57 bị tính 4/5. Bổ sung sửa nguồn bỏ điều kiện timestamp vì trạng thái và quyền đơn hàng đã xác định hiệu lực. Regression dùng key không có timestamp đã đạt trên PostgreSQL local, gồm capacity/remap/repair. Script bổ sung điều kiện tổng sử dụng không được nhỏ hơn phân bổ hiện hành đã kiểm kê.
+- Năm dịch vụ vẫn UNAVAILABLE theo phạm vi duyệt. Slot70 vẫn giữ hạn 12/12/2026. Không gọi Fix Ades, không sửa thời điểm kích hoạt để che lỗi thống kê, không gia hạn hoặc cấp đổi tài khoản khách.
