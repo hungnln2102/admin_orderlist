@@ -176,7 +176,9 @@ describe("Adobe Recovery Package Slot Validation", () => {
     if (Object.prototype.hasOwnProperty.call(options, "enabled")) {
       slotRows.forEach((slot) => { slot.status_check_enabled = options.enabled; });
     }
-    slotRows[0].profile_name = "Profile First";
+    slotRows[0].profile_name = options.profileName === undefined ? "Profile First" : options.profileName;
+    if (options.unavailable) slotRows.forEach((slot) => { slot.status = "UNAVAILABLE"; });
+    if (options.slotExpiredAt) slotRows.forEach((slot) => { slot.expired_at = options.slotExpiredAt; });
     const validationCalls = [];
     const deletedPackages = [];
     const updatedOrderSlots = [];
@@ -283,6 +285,36 @@ describe("Adobe Recovery Package Slot Validation", () => {
     assert.equal(result.statusProviderKey, null);
     assert.deepEqual(validationCalls, []);
     assert.deepEqual(deletedPackages, []);
+  });
+
+  it("current unavailable Adobe slot with manual profile returns the same account without provider calls", async (t) => {
+    const { result, validationCalls, deletedPackages } = await runRecoveryWithStatuses(t, {}, {
+      enabled: false, current: true, unavailable: true, slotExpiredAt: "2000-01-01",
+    });
+    assert.equal(result.account, "first.pkg@example.test");
+    assert.equal(result.statusProviderKey, null);
+    assert.deepEqual(validationCalls, []);
+    assert.deepEqual(deletedPackages, []);
+  });
+
+  it("nonrecovery unavailable Adobe manual slot remains accessible", async (t) => {
+    const { result } = await runRecoveryWithStatuses(t, {}, {
+      enabled: false, current: true, unavailable: true, initial: true,
+    });
+    assert.equal(result.already_activated, true);
+    assert.equal(result.account, "first.pkg@example.test");
+  });
+
+  it("unavailable slot with blank profile does not bypass direct activation guard", async (t) => {
+    await assert.rejects(runRecoveryWithStatuses(t, {}, {
+      enabled: false, current: true, unavailable: true, initial: true, profileName: "  ",
+    }), /Tài khoản đã ngừng cấp/);
+  });
+
+  it("enabled status checking does not trust profile on an unavailable slot", async (t) => {
+    await assert.rejects(runRecoveryWithStatuses(t, {}, {
+      enabled: true, current: true, unavailable: true, initial: true,
+    }), /Tài khoản đã ngừng cấp/);
   });
 
   it("initial activation returns selected profile and status control", async (t) => {

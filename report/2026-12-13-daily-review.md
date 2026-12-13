@@ -64,3 +64,11 @@
 - Năm dịch vụ vẫn UNAVAILABLE theo phạm vi duyệt. Slot70 vẫn giữ hạn 12/12/2026. Không gọi Fix Ades, không sửa thời điểm kích hoạt để che lỗi thống kê, không gia hạn hoặc cấp đổi tài khoản khách.
 - Bản sửa timestamp tại commit `31d67212` đã qua [CI và triển khai lần 59](https://github.com/hungnln2102/admin_orderlist/actions/runs/49075668016), gồm 242/242 unit, ngân hàng, ba bộ integration mới và build. Runtime source đối chiếu SHA256 theo Git blob LF khớp, public health HTTP 200.
 - Preview chỉ đọc sau rollout cuối xác nhận đủ sáu gói, 21 key đủ điều kiện, không còn FK thiếu hoặc email cũ. Số sử dụng/tổng theo slot69/70/76/77/78/95 lần lượt là 1/5, 5/5, 5/5, 5/5, 5/5, 0/5. Database thử cách ly đã được xóa sau kiểm chứng.
+
+## Ưu tiên profile thủ công khi tắt kiểm tra trạng thái Adobe
+
+- Đã duyệt quy tắc mới cho Adobe. Khi `status_check_enabled === false` và tên profile sau trim không trống, `UNAVAILABLE` được xử lý thành `AVAILABLE`. Khi bật kiểm tra, profile không ghi đè provider. Giá trị null, profile trống và dịch vụ ngoài Adobe không được phục hồi bằng quy tắc này.
+- Helper chung tại slotProviderSettings.js ghép bản ghi hiện có với payload trước khi lưu. Sửa riêng công tắc, riêng profile hoặc lưu lại dịch vụ đủ điều kiện đều phục hồi raw status. List hỗ trợ dữ liệu cũ chưa ghi lại và giữ trạng thái IN_USE/EXPIRED ngoài điều kiện chuyển UNAVAILABLE.
+- Các cổng tra tài khoản hiện tại, kích hoạt trực tiếp, lựa chọn candidate có/không có tag và thống kê quy tắc dùng cùng chính sách. Candidate vẫn phải đúng nhóm, còn hạn và còn sức chứa. Không thêm điều kiện hạn slot mới cho tra tài khoản hiện tại, giữ quyền đơn và hành vi hạn cũ.
+- Unit Node 22 đạt 247/247. Integration local cách ly đạt partial save/list/manual status, chuyển gói, recovery/rename đồng thời, repair và 8 ca activation rules. Bổ sung ca candidate đã quá hạn không được chọn dù có profile; khi hạn hợp lệ thì trả profile mà không gọi validation. Ca current legacy quá hạn slot được bảo toàn theo phạm vi duyệt.
+- Đã thêm integration warehouse_manual_profile_status.test.js vào CI. Dự kiến phục hồi production đúng bốn slot69/76/77/95 sau khi kiểm tra dưới khóa. Slot78 giữ AVAILABLE; slot70 giữ UNAVAILABLE vì cờ null. Không sửa key/đơn/gói/profile/hạn/provider và không gọi provider trong bước phục hồi.

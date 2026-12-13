@@ -7,6 +7,8 @@ const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { orderTable } = require("@/domains/orders/services/orderStorage");
 const { findAdobeStatusProvider, findDirectAdobeSource } = require("@/domains/system/services/adobeOrderSourceService");
+const { isAdobeManualProfileAvailable } = require("@/domains/warehouse/services/slotProviderSettings");
+const PROFILE_TRIM_CHARACTERS = " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
 function matchesPackageTag(pack, targetTag) {
   return pack.variantTags?.includes(targetTag);
@@ -347,6 +349,9 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
     }
     const paidOrder = order && [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED].includes(order[O.STATUS]);
     const checkKey = String(key[keyCols.KEY_CODE] || "").trim().toUpperCase() === code;
+    const warehouseProduct = await trx(TABLES.PRODUCT_NAMES)
+      .where(COLS.PRODUCT_NAMES.ID, key[keyCols.PRODUCT_NAME_ID]).first(COLS.PRODUCT_NAMES.NAME);
+    const warehouseName = String(warehouseProduct?.[COLS.PRODUCT_NAMES.NAME] || "").trim();
     if (gptPortal) {
       const P = COLS.PRODUCT_NAMES;
       const product = await trx(TABLES.PRODUCT_NAMES).where(P.ID, key[keyCols.PRODUCT_NAME_ID]).first(P.NAME);
@@ -512,7 +517,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         })
         .first(`slot.${S.PASSWORD}`, `slot.${S.STATUS_CHECK_ENABLED}`,
           `slot.${S.STATUS_PROVIDER_KEY}`, `slot.${S.PROFILE_NAME}`, `slot.${S.VARIANT_TAG}`, `slot.${S.STATUS}`, `account.${A.ACCOUNT_USERNAME}`);
-      if (assignedSlot && String(assignedSlot[S.STATUS] || "").toUpperCase() !== "UNAVAILABLE") {
+      if (assignedSlot && (String(assignedSlot[S.STATUS] || "").toUpperCase() !== "UNAVAILABLE" ||
+          isAdobeManualProfileAvailable(assignedSlot, warehouseName))) {
         const assignedAccount = assignedSlot[A.ACCOUNT_USERNAME];
         const normalizedAccount = String(assignedAccount || "").trim().toLowerCase();
         const statusProviderKey = await resolveStatusProvider(assignedSlot, currentPackage?.[pack.PROVIDER_BY_SLOT]);
@@ -575,7 +581,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
           .where(COLS.ACCOUNT_SLOTS.ID, key.account_slot_id)
           .first()
         : null;
-      if (String(assignedSlot?.[S.STATUS] || "").toUpperCase() === "UNAVAILABLE" ||
+      if ((String(assignedSlot?.[S.STATUS] || "").toUpperCase() === "UNAVAILABLE" &&
+          !isAdobeManualProfileAvailable(assignedSlot, warehouseName)) ||
           (gptPortal && (!assignedSlot || (assignedSlot[S.EXPIRED_AT] && new Date(assignedSlot[S.EXPIRED_AT]) <= new Date())))) {
         throw new Error("Tài khoản đã ngừng cấp. Vui lòng sử dụng luồng khôi phục tài khoản.");
       }
@@ -654,7 +661,12 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       })
       .modify((builder) => {
         if (targetTag) {
-          builder.whereRaw("UPPER(??) IS DISTINCT FROM ?", [`ss.${S.STATUS}`, "UNAVAILABLE"]);
+          builder.where((availability) => {
+            availability.whereRaw("UPPER(??) IS DISTINCT FROM ?", [`ss.${S.STATUS}`, "UNAVAILABLE"]);
+            if (/^adobe\b/i.test(warehouseName)) availability.orWhere((manual) => manual
+              .where(`ss.${S.STATUS_CHECK_ENABLED}`, false)
+              .whereRaw("NULLIF(BTRIM(??, ?), '') IS NOT NULL", [`ss.${S.PROFILE_NAME}`, PROFILE_TRIM_CHARACTERS]));
+          });
           builder.whereRaw(`BTRIM(ss.${COLS.ACCOUNT_SLOTS.VARIANT_TAG}) = ?`, [targetTag]);
           const slotIds = availablePackages.map((item) => item.warehouseSlotId);
           builder.whereIn(`ss.${S.ID}`, slotIds);
@@ -662,7 +674,13 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
             ...slotIds, `ss.${S.ID}`,
           ]);
         } else {
-          builder.whereIn("ss.status", ["AVAILABLE", "available"]);
+          builder.where((availability) => {
+            availability.whereIn(`ss.${S.STATUS}`, ["AVAILABLE", "available"]);
+            if (/^adobe\b/i.test(warehouseName)) availability.orWhere((manual) => manual
+              .whereRaw("UPPER(??) = ?", [`ss.${S.STATUS}`, "UNAVAILABLE"])
+              .where(`ss.${S.STATUS_CHECK_ENABLED}`, false)
+              .whereRaw("NULLIF(BTRIM(??, ?), '') IS NOT NULL", [`ss.${S.PROFILE_NAME}`, PROFILE_TRIM_CHARACTERS]));
+          });
         }
       })
       .orderBy("ss.id", "asc")
@@ -840,12 +858,16 @@ const listActivationKeyRules = async () => {
   const S = COLS.ACCOUNT_SLOTS;
   const [packages, unavailableSlots] = await Promise.all([
     getPackageProducts(),
-    db(TABLES.ACCOUNT_SLOTS)
-      .whereIn(S.NAME_ID, rules.map((rule) => rule.product_name_id))
-      .whereRaw("UPPER(??) = ?", [S.STATUS, "UNAVAILABLE"])
-      .pluck(S.ID),
+    db({ slot: TABLES.ACCOUNT_SLOTS })
+      .join({ product: TABLES.PRODUCT_NAMES }, `product.${COLS.PRODUCT_NAMES.ID}`, `slot.${S.NAME_ID}`)
+      .whereIn(`slot.${S.NAME_ID}`, rules.map((rule) => rule.product_name_id))
+      .whereRaw("UPPER(??) = ?", [`slot.${S.STATUS}`, "UNAVAILABLE"])
+      .select(`slot.${S.ID}`, `slot.${S.STATUS_CHECK_ENABLED}`, `slot.${S.PROFILE_NAME}`,
+        `product.${COLS.PRODUCT_NAMES.NAME} as warehouse_name`),
   ]);
-  const unavailableSlotIds = new Set(unavailableSlots.map(Number));
+  const unavailableSlotIds = new Set(unavailableSlots
+    .filter((slot) => !isAdobeManualProfileAvailable(slot, slot.warehouse_name))
+    .map((slot) => Number(slot[S.ID])));
   return rules.map((rule) => ({
     ...rule,
     available_slots_count: packages.reduce((count, item) =>

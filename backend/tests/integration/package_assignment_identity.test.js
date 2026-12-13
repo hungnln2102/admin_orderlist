@@ -116,4 +116,32 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
   assert.equal(overCapacity.totalSlots, 4);
   assert.equal(overCapacity.usedSlots, 5, "Existing overcapacity must remain observable");
   await assert.rejects(service.updatePackageProduct(packages[0].id, { totalSlots: 4 }), /Sức chứa/);
+  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[1].id).update({
+    status: "UNAVAILABLE", status_check_enabled: false, profile_name: "Manual Candidate", expired_at: "2099-01-01",
+  });
+  const pending = await addKey(1);
+  await db(TABLES.ACTIVATION_KEYS).where("id", pending.id).update({
+    package_product_id: null, account_slot_id: null, assigned_account: null, activated_at: null,
+  });
+  const manualAllocation = await activation.activateKeyWithTransaction({ keyCode: pending.key_code });
+  assert.equal(manualAllocation.account, accounts[1].account_username,
+    "Real candidate SQL must allow an unavailable Adobe slot with explicitly disabled checks and a manual profile");
+  assert.equal(manualAllocation.profile_name, "Manual Candidate");
+  assert.equal(manualAllocation.status_check_enabled, false);
+  const needsReplacement = await addKey(0);
+  await db(TABLES.ACTIVATION_KEYS).where("id", needsReplacement.id).update({ package_product_id: null });
+  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[1].id).update({ expired_at: "2020-01-01" });
+  let validations = 0;
+  const replacementOptions = {
+    keyCode: needsReplacement.key_code, recovery: "check",
+    validateReplacement: async () => { validations += 1; return { status_type: "active" }; },
+  };
+  const expiredCandidate = await activation.activateKeyWithTransaction(replacementOptions);
+  assert.equal(expiredCandidate.outOfStock, true, "Manual profile must not bypass replacement slot expiry");
+  assert.equal(validations, 0);
+  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[1].id).update({ expired_at: "2099-01-01" });
+  const recoveredCandidate = await activation.activateKeyWithTransaction(replacementOptions);
+  assert.equal(recoveredCandidate.account, accounts[1].account_username);
+  assert.equal(recoveredCandidate.profile_name, "Manual Candidate");
+  assert.equal(validations, 0, "Manual profile replacement must not call status validation");
 });

@@ -4,7 +4,7 @@ const SS = COLS.ACCOUNT_SLOTS;
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
 const warehouseSlotService = require("./warehouseSlotService");
-const { slotProviderSettings } = require("./slotProviderSettings");
+const { slotProviderSettings, effectiveSlotStatus, isAdobeManualProfileAvailable } = require("./slotProviderSettings");
 const { renameWarehouseAccountInTrx } = require("./warehouseAssignmentSyncService");
 const { getPackageProducts } = require("@/domains/products/services/packageProductService");
 const publishWarehouseEvent = (trx, eventName, payload) => publishEventInTrx(trx, {
@@ -80,13 +80,12 @@ const listWarehouseAccounts = async () => {
     const resolvedTag = srv.variant_tag || "";
     const packageUsage = usageBySlot.get(Number(srv.id));
     const hasLinkedPackage = linkedSlotIds.has(Number(srv.id));
-    let status = srv.status || "AVAILABLE";
-    if (hasLinkedPackage) {
-      status = "IN_USE";
-    } else if (srv[COLS.PRODUCT_NAMES.IS_PACKAGE]) {
-      status = "AVAILABLE";
-    } else if (status === "UNAVAILABLE") {
-      status = "IN_USE";
+    let status = effectiveSlotStatus(srv, srv.display_name);
+    const manualProfile = isAdobeManualProfileAvailable(srv, srv.display_name);
+    if (!manualProfile) {
+      if (hasLinkedPackage) status = "IN_USE";
+      else if (srv[COLS.PRODUCT_NAMES.IS_PACKAGE]) status = "AVAILABLE";
+      else if (status === "UNAVAILABLE") status = "IN_USE";
     }
     const rawSessionState = typeof srv[SS.SESSION_AUTH_STATE] === "string"
       ? srv[SS.SESSION_AUTH_STATE].trim().toUpperCase()
@@ -218,6 +217,7 @@ const createWarehouseAccount = async (payload) => {
         .whereRaw("COALESCE(variant_tag, '') = ?", [variantTag])
         .first();
 
+      Object.assign(providerSettings, slotProviderSettings(slot, existingService || { [SS.STATUS]: "AVAILABLE" }, slotName));
       if (existingService) {
         await trx(TABLES.STOCK_SERVICES)
           .where({ id: existingService.id })

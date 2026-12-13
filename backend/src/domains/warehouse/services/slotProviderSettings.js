@@ -1,7 +1,20 @@
 const { COLS } = require("@/db/tables");
 const SS = COLS.ACCOUNT_SLOTS;
 
-function slotProviderSettings(payload) {
+function isAdobeManualProfileAvailable(slot, productName) {
+  return /^adobe\b/i.test(String(productName || "").trim())
+    && slot[SS.STATUS_CHECK_ENABLED] === false
+    && typeof slot[SS.PROFILE_NAME] === "string"
+    && slot[SS.PROFILE_NAME].trim().length > 0;
+}
+
+function effectiveSlotStatus(slot, productName) {
+  const status = slot[SS.STATUS] || "AVAILABLE";
+  return String(status).trim().toUpperCase() === "UNAVAILABLE" && isAdobeManualProfileAvailable(slot, productName)
+    ? "AVAILABLE" : status;
+}
+
+function slotProviderSettings(payload, existingSlot = {}, productName = "") {
   const values = {};
   for (const [property, column] of [
     ["otpEnabled", SS.OTP_ENABLED],
@@ -25,7 +38,10 @@ function slotProviderSettings(payload) {
     if (profileName && profileName.length > 255) throw new TypeError("Profile name must not exceed 255 characters");
     values[SS.PROFILE_NAME] = profileName;
   }
+  const merged = { ...existingSlot, ...values };
+  if (String(existingSlot[SS.STATUS] || "").trim().toUpperCase() === "UNAVAILABLE"
+      && isAdobeManualProfileAvailable(merged, productName)) values[SS.STATUS] = "AVAILABLE";
   return values;
 }
 
-module.exports = { slotProviderSettings };
+module.exports = { slotProviderSettings, isAdobeManualProfileAvailable, effectiveSlotStatus };

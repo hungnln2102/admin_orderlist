@@ -102,7 +102,7 @@ const addServiceSlotToAccount = async (accountId, payload) => {
         service_note: note ? String(note).trim() : null,
         variant_tag: variantTag ? String(variantTag).trim() : null,
         [SS.PROVIDER_KEY]: cleanProviderKey,
-        ...slotProviderSettings(payload || {}),
+        ...slotProviderSettings(payload || {}, { [SS.STATUS]: "AVAILABLE" }, slotName),
         created_at: now,
         updated_at: now,
       })
@@ -200,7 +200,7 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
     : payload?.provider_key;
 
   return await withTransaction(async (trx) => {
-    const existingSlot = await trx(TABLES.STOCK_SERVICES)
+    let existingSlot = await trx(TABLES.STOCK_SERVICES)
       .where("id", numericSlotId)
       .first();
 
@@ -211,6 +211,8 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
     if (accountUsername && String(accountUsername).trim()) {
       await renameWarehouseAccountInTrx(trx, existingSlot.account_id, accountUsername);
     }
+    existingSlot = await trx(TABLES.STOCK_SERVICES).where("id", numericSlotId).forUpdate().first();
+    if (!existingSlot) throw new Error("Warehouse service changed. Please retry.");
     const now = new Date();
     const updateData = {
       updated_at: now,
@@ -231,7 +233,9 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
       }
     }
     if (hasProviderKey) updateData[SS.PROVIDER_KEY] = String(rawProviderKey || "").trim() || null;
-    Object.assign(updateData, slotProviderSettings(payload || {}));
+    const productName = await trx(TABLES.PRODUCT_NAMES).where(COLS.PRODUCT_NAMES.ID, existingSlot.name_id)
+      .first(COLS.PRODUCT_NAMES.NAME);
+    Object.assign(updateData, slotProviderSettings(payload || {}, existingSlot, productName?.[COLS.PRODUCT_NAMES.NAME]));
 
     if (expiresAt !== undefined) {
       if (!expiresAt || !String(expiresAt).trim()) {
