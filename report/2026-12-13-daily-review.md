@@ -228,3 +228,12 @@
 - Bổ sung tên sự kiện Đồng bộ giao dịch cá nhân và phân hệ Giao dịch cá nhân. Không sửa dữ liệu Event Store, không phát lại sự kiện hoặc thao tác tiền.
 - Kiểm thử mới xác minh list/detail/filter/stats, tương thích PROCESSED cũ và trạng thái outbox. Toàn bộ backend npm.cmd test đạt 283/283; frontend npm.cmd run build đạt, có cảnh báo chunk lớn.
 - Kiểm tra UTF-8/BOM/mojibake và git diff --check trên các file sửa. Repo thiếu scripts/scan_text_errors.py nên dùng kiểm tra thay thế. Chưa triển khai VPS hoặc kiểm thử trình duyệt đăng nhập. Subagent lỗi Unknown model Codex.
+
+
+### Thiết kế lại Danh Mục Tài Khoản & Ví (Mẫu 1 — 2 Tầng Co Giãn, TK Cá Nhân trước Sổ)
+
+- Phê duyệt: Master chọn Mẫu 1 và duyệt triển khai trực tiếp vào [SavingsAndAssetsSection.tsx](../frontend/src/features/finance/components/SavingsAndAssetsSection.tsx).
+- Sắp xếp lại thứ tự khối Cá nhân trong `unifiedAccounts` để tài khoản ngân hàng cá nhân (`CASH_BANK`) luôn hiển thị trước sổ tiết kiệm và tài sản đầu tư (`SAVINGS`, `GOLD_INVESTMENT`), đồng thời bỏ chuỗi giả `"Sổ tích lũy"` ở ô số tài khoản khi sổ không có STK.
+- Tách giao diện lưới thành 2 tầng độc lập (`Ví Shop` và `Tài Khoản & Sổ Cá Nhân`) với lưới co giãn theo số lượng mục (`<=1` cột đơn, `2` mục dùng 2 cột từ `lg`, `>=3` mục dùng 3 cột từ `xl`) giúp thẻ cân đối theo hàng ngay cả khi có nhiều sổ và tài khoản cá nhân.
+- Gom khối ước tính lãi `calculateSavingsProfit` trên thẻ `Tiết Kiệm` thành 1 dải ngang 3 cột (`Lãi / ngày`, `Tháng BQ`, `Năm (ròng)`), đưa badge lãi suất/khấu trừ lên phần đầu thẻ và bổ sung khung `Số tài khoản` gọn ở thẻ `Cá Nhân` cùng nút biểu tượng cấu hình `VPBank` (`Settings2`).
+- Kiểm thử local: `cd frontend; npm run build` (`tsc && vite build` — 1901 modules) đạt trong `8.90s`; `scripts/scan_text_errors.py` không tồn tại nên kiểm tra thay thế bằng giải mã UTF-8 nghiêm ngặt, kiểm BOM, mojibake và `git diff --check` trên các file vừa sửa. Chưa kiểm thử trực quan trên trình duyệt dev/production.
