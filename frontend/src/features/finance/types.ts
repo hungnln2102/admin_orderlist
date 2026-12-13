@@ -44,7 +44,7 @@ export interface Installment {
 
 export type ProfitFrequency = "DAILY" | "MONTHLY" | "YEARLY";
 
-export type ProfitDestination = "REINVEST" | "CASH_BANK" | "SHOP_BALANCE" | "OTHER";
+export type ProfitDestination = "REINVEST" | "CASH_BANK" | "SHOP_BALANCE" | "OTHER" | "ESTIMATE_ONLY";
 
 export type DebtRepaymentFrequency = "DAILY" | "MONTHLY";
 export type DebtKind = "PERSONAL_EXTERNAL" | "CREDIT_CARD" | "OVERDRAFT";
@@ -111,6 +111,7 @@ export interface PersonalAsset {
   profitFrequency?: ProfitFrequency | null;
   annualInterestRate?: number;
   profitDestination?: ProfitDestination | null;
+  profitDeductionRate?: number;
   profitAccountId?: number | null;
   profitCreditTime?: string | null;
   debtInterestEnabled?: boolean;

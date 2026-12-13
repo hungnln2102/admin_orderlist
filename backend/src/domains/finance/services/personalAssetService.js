@@ -20,7 +20,7 @@ const toNumber = (val) => {
 };
 
 const PROFIT_FREQUENCIES = new Set(["DAILY", "MONTHLY", "YEARLY"]);
-const PROFIT_DESTINATIONS = new Set(["REINVEST", "CASH_BANK", "SHOP_BALANCE", "OTHER"]);
+const PROFIT_DESTINATIONS = new Set(["REINVEST", "CASH_BANK", "SHOP_BALANCE", "OTHER", "ESTIMATE_ONLY"]);
 const DEBT_REPAYMENT_FREQUENCIES = new Set(["DAILY", "MONTHLY"]);
 
 function isDebtProfile(asset) {
@@ -102,10 +102,15 @@ async function publishPersonalDebtLedgerMutationInTrx(trx, { action, asset, log,
   });
 }
 
-function normalizeProfitConfig({ type, profitEnabled, profitFrequency, annualInterestRate, profitDestination, profitAccountId, profitCreditTime }) {
+function normalizeProfitConfig({ type, profitEnabled, profitFrequency, annualInterestRate, profitDestination, profitAccountId, profitCreditTime, profitDeductionRate = 0 }) {
+  const deductionRate = Number(profitDeductionRate);
+  if (!Number.isFinite(deductionRate) || deductionRate < 0 || deductionRate > 100) {
+    throw new Error("Tỷ lệ khấu trừ phải từ 0 đến 100 phần trăm");
+  }
   if (!profitEnabled) {
     return {
       profit_enabled: false,
+      [COLS.PERSONAL_ASSETS.PROFIT_DEDUCTION_RATE]: deductionRate,
       profit_frequency: null,
       annual_interest_rate: null,
       profit_destination: null,
@@ -147,6 +152,7 @@ function normalizeProfitConfig({ type, profitEnabled, profitFrequency, annualInt
 
   return {
     profit_enabled: true,
+    [COLS.PERSONAL_ASSETS.PROFIT_DEDUCTION_RATE]: deductionRate,
     profit_frequency: frequency,
     annual_interest_rate: rate,
     profit_destination: destination,
@@ -267,6 +273,7 @@ async function createPersonalAsset(payload) {
     profitDestination: payload.profitDestination,
     profitAccountId: payload.profitAccountId,
     profitCreditTime: payload.profitCreditTime,
+    profitDeductionRate: payload.profitDeductionRate,
   });
   await validateProfitAccount(profitConfig);
   const debtConfig = normalizeDebtConfig({
@@ -338,6 +345,7 @@ async function createPersonalAsset(payload) {
     cardLastDigits: created.card_last_digits || null,
     bankName: created.bank_name || null,
     profitEnabled: Boolean(created.profit_enabled),
+    profitDeductionRate: toNumber(created[COLS.PERSONAL_ASSETS.PROFIT_DEDUCTION_RATE]),
     profitFrequency: created.profit_frequency || null,
     annualInterestRate: toNumber(created.annual_interest_rate),
     profitDestination: created.profit_destination || null,
@@ -407,6 +415,7 @@ async function updatePersonalAsset(id, payload) {
     profitDestination: payload.profitDestination !== undefined ? payload.profitDestination : existing.profit_destination,
     profitAccountId: payload.profitAccountId !== undefined ? payload.profitAccountId : existing.profit_account_id,
     profitCreditTime: payload.profitCreditTime !== undefined ? payload.profitCreditTime : existing.profit_credit_time,
+    profitDeductionRate: payload.profitDeductionRate !== undefined ? payload.profitDeductionRate : existing[COLS.PERSONAL_ASSETS.PROFIT_DEDUCTION_RATE],
   });
   await validateProfitAccount(profitConfig);
   const debtConfig = normalizeDebtConfig({
@@ -465,6 +474,7 @@ async function updatePersonalAsset(id, payload) {
     cardLastDigits: updated.card_last_digits || null,
     bankName: updated.bank_name || null,
     profitEnabled: Boolean(updated.profit_enabled),
+    profitDeductionRate: toNumber(updated[COLS.PERSONAL_ASSETS.PROFIT_DEDUCTION_RATE]),
     profitFrequency: updated.profit_frequency || null,
     annualInterestRate: toNumber(updated.annual_interest_rate),
     profitDestination: updated.profit_destination || null,

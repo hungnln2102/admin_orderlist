@@ -5,68 +5,39 @@ require("module-alias/register");
 const { calculateDebtDailyProgress } = require("@/domains/finance/services/profitObligationService");
 
 test("calculateDebtDailyProgress — quy tắc nợ có thời hạn và không thời hạn", async (t) => {
-  await t.test("Nợ có thời hạn tự chia định mức ngày, cộng dồn từ đầu tháng và trừ biến động trả nợ", () => {
-    const day13 = calculateDebtDailyProgress({
-      amount: 1000000,
-      debtEndDate: "2026-12-22",
-      debtInterestEnabled: false,
-      debtAnnualInterestRate: 0,
-      createdAt: "2026-11-01T00:00:00Z",
-      paidThisMonth: 0,
-      periodMonth: "2026-12",
-      todayStr: "2026-12-13",
-    });
-
-    assert.equal(day13.mode, "AUTO_DATED");
-    assert.equal(day13.remainingDays, 10);
-    assert.equal(day13.dailyTarget, 100000);
-    assert.equal(day13.elapsedDays, 13);
-    assert.equal(day13.expectedToDate, 1300000);
-    assert.equal(day13.dueToday, 1300000);
-    assert.equal(day13.aheadAmount, 0);
-
-    // Khi có biến động trả nợ 450.000đ trong tháng -> trừ thẳng vào lũy kế
-    const afterRepay = calculateDebtDailyProgress({
-      amount: 1000000,
-      debtEndDate: "2026-12-22",
-      debtInterestEnabled: false,
-      debtAnnualInterestRate: 0,
-      createdAt: "2026-11-01T00:00:00Z",
-      paidThisMonth: 450000,
-      periodMonth: "2026-12",
-      todayStr: "2026-12-13",
-    });
-
-    assert.equal(afterRepay.dueToday, 850000);
-    assert.equal(afterRepay.aheadAmount, 0);
+  await t.test("recalculates after each payment and excludes future interest", () => {
+    const input = {
+      debtEndDate: "2027-07-25", todayStr: "2026-12-13",
+      periodMonth: "2026-12", debtInterestEnabled: true,
+      debtAnnualInterestRate: 30, createdAt: "2026-11-01T00:00:00Z",
+    };
+    const before = calculateDebtDailyProgress({ ...input, amount: 24335652, paidThisMonth: 0 });
+    const morning = calculateDebtDailyProgress({ ...input, amount: 23835652, paidThisMonth: 500000 });
+    const afternoon = calculateDebtDailyProgress({ ...input, amount: 23335652, paidThisMonth: 1000000 });
+    assert.equal(before.mode, "AUTO_DATED");
+    assert.equal(before.remainingDays, 225);
+    assert.equal(before.dailyTarget, 108159);
+    assert.equal(morning.dailyTarget, 105937);
+    assert.equal(afternoon.dailyTarget, 103715);
+    assert.equal(afternoon.paidThisMonth, 1000000);
+    assert.equal(afternoon.expectedToDate, 0);
+    assert.equal(afternoon.dueToday, 0);
+    assert.equal(afternoon.aheadAmount, 0);
+    const tomorrow = calculateDebtDailyProgress({ ...input, amount: 23335652, todayStr: "2026-12-14" });
+    assert.equal(tomorrow.remainingDays, 224);
+    assert.equal(tomorrow.dailyTarget, 104178);
   });
 
-  await t.test("Nợ có thời hạn trả vượt lũy kế -> dueToday = 0 và báo aheadAmount", () => {
-    const ahead = calculateDebtDailyProgress({
-      amount: 1000000,
-      debtEndDate: "2026-12-22",
-      createdAt: "2026-12-01T00:00:00+07:00",
-      paidThisMonth: 1500000,
-      periodMonth: "2026-12",
-      todayStr: "2026-12-13",
-    });
-
-    assert.equal(ahead.dueToday, 0);
-    assert.equal(ahead.aheadAmount, 200000);
-  });
-
-  await t.test("Nợ tạo giữa tháng chỉ cộng dồn từ ngày tạo theo giờ Việt Nam", () => {
-    const midMonth = calculateDebtDailyProgress({
-      amount: 1000000,
-      debtEndDate: "2026-12-22",
-      createdAt: "2026-12-10T18:00:00Z", // 01:00 ngày 11/12/2026 giờ VN
-      paidThisMonth: 0,
-      periodMonth: "2026-12",
-      todayStr: "2026-12-13",
-    });
-
-    assert.equal(midMonth.elapsedDays, 3); // 11, 12, 13
-    assert.equal(midMonth.dueToday, 300000);
+  await t.test("handles maturity, overdue debt and full repayment", () => {
+    for (const todayStr of ["2026-12-22", "2026-12-23"]) {
+      const input = { debtEndDate: "2026-12-22", todayStr, periodMonth: "2026-12" };
+      const outstanding = calculateDebtDailyProgress({ ...input, amount: 500000 });
+      assert.equal(outstanding.remainingDays, 1);
+      assert.equal(outstanding.dailyTarget, 500000);
+      const settled = calculateDebtDailyProgress({ ...input, amount: 0, paidThisMonth: 500000 });
+      assert.equal(settled.dailyTarget, 0);
+      assert.equal(settled.aheadAmount, 0);
+    }
   });
 
   await t.test("Nợ không thời hạn để trống định mức -> chế độ FLEXIBLE, không cộng dồn", () => {

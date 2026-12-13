@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useState, useMemo } from "react";
 import { GlassCard } from "@/shared/components/GlassCard";
 import { CopyButton } from "@/shared/components";
 import { formatVND } from "@/shared/utils";
+import { calculateSavingsProfit } from "../utils/savingsProfit";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { PersonalAsset, PersonalAssetType } from "../types";
 import {
@@ -490,6 +491,18 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
                   </div>
 
                   {/* Card Footer: STK/Address + Copy + Meta */}
+                  {acc.subType === "PERSONAL_SAVINGS" && acc.rawItem.profitEnabled && (
+                    <div className="rounded-lg bg-purple-500/5 px-3 py-2 text-[11px] text-purple-200 space-y-1">
+                      <div>Dự tính thực nhận · Khấu trừ {acc.rawItem.profitDeductionRate ?? 0}%</div>
+                      {[{ label: "Ngày", divisor: 365 }, { label: "Tháng bình quân", divisor: 12 }, { label: "Năm", divisor: 1 }].map(({ label, divisor }) => (
+                        <div key={label} className="flex justify-between gap-2">
+                          <span>{label}</span>
+                          <span className="font-mono">{formatVND(calculateSavingsProfit(acc.amount, acc.rawItem.annualInterestRate ?? 0, acc.rawItem.profitDeductionRate ?? 0).annualNet / divisor)}</span>
+                        </div>
+                      ))}
+                      {acc.rawItem.profitDestination === "ESTIMATE_ONLY" && <div className="text-slate-400">Chỉ dự tính · Thực nhận theo ngân hàng</div>}
+                    </div>
+                  )}
                   <div className="pt-2.5 border-t border-slate-800/80 space-y-1">
                     {hasAccountNumber && (
                       <div className="flex items-center justify-between gap-2">

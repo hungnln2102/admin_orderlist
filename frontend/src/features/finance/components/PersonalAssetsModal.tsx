@@ -43,6 +43,7 @@ const defaultDebtEndDate = () => {
 };
 
 const profitDestinationLabels: Record<ProfitDestination, string> = {
+  ESTIMATE_ONLY: "Chỉ dự tính — tiền thực nhận theo ngân hàng",
   REINVEST: "Tái đầu tư vào chính quỹ",
   CASH_BANK: "Tiền mặt / tài khoản cá nhân",
   SHOP_BALANCE: "Số dư ví Shop",
@@ -74,7 +75,8 @@ export const PersonalAssetsModal: React.FC<Props> = ({
   const [profitEnabled, setProfitEnabled] = useState(false);
   const [profitFrequency, setProfitFrequency] = useState<ProfitFrequency>("MONTHLY");
   const [annualInterestRate, setAnnualInterestRate] = useState("");
-  const [profitDestination, setProfitDestination] = useState<ProfitDestination>("REINVEST");
+  const [profitDestination, setProfitDestination] = useState<ProfitDestination>("ESTIMATE_ONLY");
+  const [profitDeductionRate, setProfitDeductionRate] = useState("0");
   const [profitAccountId, setProfitAccountId] = useState("");
   const [profitCreditTime, setProfitCreditTime] = useState("07:00");
   const [profitAccounts, setProfitAccounts] = useState<ProfitAccountOption[]>([]);
@@ -111,6 +113,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
       setType(editingItem.type);
       setNote(editingItem.note || "");
       setProfitEnabled(Boolean(editingItem.profitEnabled));
+      setProfitDeductionRate(String(editingItem.profitDeductionRate ?? 0));
       setProfitFrequency(editingItem.profitFrequency || "MONTHLY");
       setAnnualInterestRate(editingItem.annualInterestRate ? String(editingItem.annualInterestRate) : "");
       setProfitDestination(editingItem.profitDestination || "REINVEST");
@@ -141,7 +144,8 @@ export const PersonalAssetsModal: React.FC<Props> = ({
       setProfitEnabled(false);
       setProfitFrequency("MONTHLY");
       setAnnualInterestRate("");
-      setProfitDestination("REINVEST");
+      setProfitDestination("ESTIMATE_ONLY");
+      setProfitDeductionRate("0");
       setProfitAccountId("");
       setProfitCreditTime("07:00");
       setDebtInterestEnabled(false);
@@ -310,6 +314,10 @@ export const PersonalAssetsModal: React.FC<Props> = ({
       notify.warning("Vui lòng nhập lãi suất năm lớn hơn 0");
       return;
     }
+    if (!Number.isFinite(Number(profitDeductionRate)) || Number(profitDeductionRate) < 0 || Number(profitDeductionRate) > 100) {
+      notify.warning("Tỷ lệ khấu trừ phải từ 0 đến 100 phần trăm");
+      return;
+    }
     if (isYieldAsset && profitEnabled && ["CASH_BANK", "SHOP_BALANCE"].includes(profitDestination) && !profitAccountId) {
       notify.warning("Vui lòng chọn tài khoản nhận tiền sinh lời");
       return;
@@ -339,6 +347,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
         amount: amountValue,
         note: note.trim(),
         profitEnabled: isYieldAsset && profitEnabled,
+        profitDeductionRate: isYieldAsset ? Number(profitDeductionRate) : 0,
         profitFrequency: isYieldAsset && profitEnabled ? profitFrequency : null,
         annualInterestRate: isYieldAsset && profitEnabled ? annualRateValue : null,
         profitDestination: isYieldAsset && profitEnabled ? profitDestination : null,
@@ -858,7 +867,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
 
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className="mb-1.5 block text-[11px] text-slate-400">Lãi chuyển về đâu?</label>
+                          <label className="mb-1.5 block text-[11px] text-slate-400">Cách theo dõi lãi</label>
                           <CustomSelect
                             value={profitDestination}
                             onChange={(val) => {
@@ -876,7 +885,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                           />
                         </div>
 
-                        <div>
+                        {profitDestination !== "ESTIMATE_ONLY" && <div>
                           <label className="mb-1.5 block text-[11px] text-slate-400">Giờ ghi nhận lãi</label>
                           <input
                             type="time"
@@ -884,7 +893,15 @@ export const PersonalAssetsModal: React.FC<Props> = ({
                             onChange={(event) => setProfitCreditTime(event.target.value)}
                             className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-purple-400 focus:outline-none"
                           />
-                        </div>
+                        </div>}
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-[11px] text-slate-400">Khấu trừ trên lãi (%)</label>
+                        <input type="number" min="0" max="100" step="0.0001"
+                          value={profitDeductionRate} onChange={(event) => setProfitDeductionRate(event.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-white" />
+                        <p className="mt-1 text-[10px] text-slate-400">Nhập 5 cho mức khấu trừ 5%. Số thực nhận lấy từ ngân hàng.</p>
                       </div>
 
                       {["CASH_BANK", "SHOP_BALANCE"].includes(profitDestination) && (
@@ -948,6 +965,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
               annualRateValue={annualRateValue}
               estimatedDebtTotal={estimatedDebtTotal}
               profitEnabled={profitEnabled}
+              profitDeductionRate={Number(profitDeductionRate) || 0}
               annualProfit={annualProfit}
               periodProfit={periodProfit}
               periodLabel={periodLabel}

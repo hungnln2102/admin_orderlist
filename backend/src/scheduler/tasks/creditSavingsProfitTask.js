@@ -1,4 +1,4 @@
-const { db, TABLES, withTransaction } = require("@/db");
+const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { creditFinancialAccount } = require("@/domains/wallets/services/walletService");
 const { getVietnamDateString, getVietnamMonthString, VIETNAM_TZ } = require("@/utils/time");
 const { withAdvisoryLock } = require("../withAdvisoryLock");
@@ -59,6 +59,8 @@ async function creditSavingsProfitTask(triggerSource = "cron_minutely", now = ne
       .where("type", "SAVINGS")
       .where("profit_enabled", true)
       .where("annual_interest_rate", ">", 0)
+      .where((query) => query.whereNull(COLS.PERSONAL_SAVINGS.PROFIT_DESTINATION)
+        .orWhereNot(COLS.PERSONAL_SAVINGS.PROFIT_DESTINATION, "ESTIMATE_ONLY"))
       .select("id", "profit_credit_time", "profit_frequency", "profit_last_credited_period");
 
     let creditedCount = 0;
@@ -80,6 +82,7 @@ async function creditSavingsProfitTask(triggerSource = "cron_minutely", now = ne
           .forUpdate()
           .first();
         if (!lockedAsset || !lockedAsset.profit_enabled) return false;
+        if (lockedAsset[COLS.PERSONAL_SAVINGS.PROFIT_DESTINATION] === "ESTIMATE_ONLY") return false;
 
         const frequency = lockedAsset.profit_frequency || "MONTHLY";
         const period = getProfitPeriod(frequency, now);

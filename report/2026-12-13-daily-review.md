@@ -1,3 +1,15 @@
+- Master phê duyệt chế độ chỉ dự tính kèm tỷ lệ khấu trừ riêng từng sổ, dùng mức 5% cho nhu cầu Super Sinh Lời. Không khẳng định khoản khấu trừ là thuế TNCN khi chưa có chứng từ.
+- Thêm `ESTIMATE_ONLY`: tác vụ định kỳ loại khỏi truy vấn ứng viên và kiểm tra lại sau khóa bản ghi; không cộng số dư, không tăng gốc, không đánh dấu kỳ đã nhận lãi. Chế độ cũ giữ nguyên hành vi ghi tiền.
+- Thêm `profit_deduction_rate` qua TABLES/COLS và migration `20261213000004_add_savings_profit_deduction.js`, mặc định 0%, ràng buộc 0–100%. API tạo/sửa/summary trả tỷ lệ riêng từng sổ; cập nhật một phần giữ cấu hình cũ.
+- Form mặc định sổ mới ở chế độ chỉ dự tính, có nhập tỷ lệ khấu trừ. Phần xem trước và thẻ sổ hiển thị dự tính thực nhận ngày/tháng bình quân/năm, chỉ làm tròn lúc hiển thị. Không tự áp 5% cho sổ khác.
+- Kiểm chứng công thức frontend thực tế: 103.262.840đ × 3% × 95% cho 8.063đ/ngày, 245.249đ/tháng bình quân, 2.942.991đ/năm; kiểm tra cả 0% và 100%.
+- Kiểm thử backend `npm.cmd test`: 280/280 đạt; gồm mock tạo/sửa/đọc lại cấu hình, validation và tác vụ không ghi tiền cho sổ chỉ dự tính. Không kết nối DB nghiệp vụ trong các fixture mới.
+- Frontend `npm.cmd run build` đạt (TypeScript và Vite); có cảnh báo kích thước chunk. `git diff --check` và kiểm tra UTF-8/BOM/mojibake đạt trên các file thay đổi.
+- Migration chưa chạy; chưa đặt 5% vào bản ghi thật, chưa triển khai production, chưa kiểm thử trình duyệt có đăng nhập. Cần chạy migration trước khi dùng API lưu cấu hình mới.
+- Repo thiếu `scripts/scan_text_errors.py`: kiểm tra thay thế UTF-8 nghiêm ngặt, BOM và dấu hiệu mojibake trên file sửa. Subagent không khởi chạy được do `Unknown model Codex`.
+
+
+
 ## VPBank IMAP và cột Nhận / Chuyển
 
 - Bóc tài khoản trích nợ, tài khoản ghi có và tên người hưởng từ email chuyển tiền VPBank. Giữ định danh dưới dạng chuỗi, kể cả số đầu 0 và ký tự che.
@@ -161,3 +173,14 @@
 - Webhook tiền ra yêu cầu đúng một mã N[ID]C độc lập, không phân biệt hoa thường, đúng NCC và tổng công nợ còn lại bằng tiền chuyển. Không dò theo số tiền đơn thuần. Thiếu mã, sai tiền, mã dính chữ khác hoặc nhiều mã sẽ giữ biên lai chưa phân bổ theo luồng hiện có. QR cũ đã lưu cần tạo lại; không sửa giao dịch lịch sử.
 - Kiểm thử: targeted 17/17; toàn bộ `cd backend; npm test` đạt 279/279. Fixture gọi QR/manual/settlement thật với DB mock, xác minh số tiền QR = biên lai = allocation = outbox; chống settlement lặp và từ chối số tiền đã trừ ID. Webhook kiểm tra N1C/N11C, n6c, thiếu mã, nhiều mã, NCC6, N06C, XN6C và N6CX. Không chuyển tiền thật, không ghi DB nghiệp vụ, không triển khai production.
 - Kiểm tra cú pháp và diff đạt. Repo thiếu `scripts/scan_text_errors.py`; kiểm tra thay thế UTF-8 nghiêm ngặt, BOM và dấu hiệu mojibake trên đúng ba dịch vụ, test mới và báo cáo.
+### Định mức trả nợ theo dư nợ còn lại
+
+- Master phê duyệt “ok”: định mức/ngày bằng dư nợ hiện tại chia số ngày còn lại, làm tròn lên đến đồng, tính cả ngày hiện tại và ngày đáo hạn; đến hạn/quá hạn dùng tối thiểu một ngày.
+- Sửa `calculateDebtDailyProgress` để không cộng lãi tương lai ước tính. Dư nợ đã giảm sau thanh toán nên không trừ lại số tiền đã trả tháng.
+- Luồng trả nợ hiện có cập nhật dư nợ trong transaction và giao diện gọi tải lại sau thành công; không cần sửa luồng ghi tiền hoặc schema.
+- Nợ có thời hạn bỏ phép nhân định mức mới ngược về các ngày trước; thay ô Lũy kế bằng Số ngày còn lại. Nợ không thời hạn với định mức tự đặt giữ nguyên cộng dồn.
+- Kiểm thử tập trung: `node --test tests/unit/debtDailyProgress.test.js tests/unit/vpbankVerifiedDebtPayment.test.js` đạt 12/12. Bao gồm hai lần trả 500.000đ cùng ngày, chuyển ngày, tất toán, đến hạn/quá hạn và chống trả trùng.
+- Kiểm tra TypeScript: `cd frontend; npx.cmd tsc --noEmit` đạt. `git diff --check` và kiểm tra thay thế UTF-8/BOM/mojibake đạt trên năm file thay đổi.
+- Chưa kiểm thử giao diện đăng nhập thực tế, chưa triển khai production và không ghi dữ liệu nghiệp vụ. Subagent không khởi chạy được do cấu hình `Unknown model Codex`.
+- Repo thiếu `scripts/scan_text_errors.py`; kiểm tra thay thế UTF-8 nghiêm ngặt, BOM, dấu hiệu mojibake trên đúng file sửa và báo cáo.
+### Sinh lời chỉ dự tính và khấu trừ theo từng sổ

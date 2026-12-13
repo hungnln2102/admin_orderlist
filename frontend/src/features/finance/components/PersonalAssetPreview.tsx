@@ -1,4 +1,5 @@
 import React from "react";
+import { calculateSavingsProfit } from "../utils/savingsProfit";
 import { Calendar, Clock3, Coins, CreditCard, ShieldCheck, Sparkles, TrendingUp, Wallet, Zap } from "lucide-react";
 
 interface PersonalAssetPreviewProps {
@@ -19,6 +20,7 @@ interface PersonalAssetPreviewProps {
   annualRateValue: number;
   estimatedDebtTotal: number;
   profitEnabled: boolean;
+  profitDeductionRate: number;
   annualProfit: number;
   periodProfit: number;
   periodLabel: string;
@@ -45,6 +47,7 @@ export const PersonalAssetPreview: React.FC<PersonalAssetPreviewProps> = ({
   annualRateValue,
   estimatedDebtTotal,
   profitEnabled,
+  profitDeductionRate,
   annualProfit,
   periodProfit,
   periodLabel,
@@ -154,13 +157,21 @@ export const PersonalAssetPreview: React.FC<PersonalAssetPreviewProps> = ({
                   </div>
 
                   <div className="p-4 rounded-xl bg-slate-950/90 border border-slate-800 space-y-1">
-                    <span className="text-xs text-slate-400 block font-medium">Ước tính sinh lời mỗi {periodLabel}</span>
+                    <span className="text-xs text-slate-400 block font-medium">Dự tính thực nhận mỗi {periodLabel}</span>
                     <span className={`text-2xl font-black font-mono block ${amountValue > 0 && profitEnabled ? "text-purple-300" : "text-slate-500"}`}>
-                      {amountValue > 0 && profitEnabled ? `+${periodProfit.toLocaleString("vi-VN", { maximumFractionDigits: 0 })} ₫` : "0 ₫"}
+                      {amountValue > 0 && profitEnabled ? `+${(periodProfit * (1 - profitDeductionRate / 100)).toLocaleString("vi-VN", { maximumFractionDigits: 0 })} ₫` : "0 ₫"}
                     </span>
                     <span className="text-[10px] text-slate-500 block">
-                      Ước tính cả năm: {amountValue > 0 && profitEnabled ? `+${annualProfit.toLocaleString("vi-VN", { maximumFractionDigits: 0 })} ₫` : "0 ₫"}
+                      Trước khấu trừ: {profitEnabled ? periodProfit.toLocaleString("vi-VN", { maximumFractionDigits: 0 }) : 0} ₫ · Khấu trừ {profitDeductionRate}%: {profitEnabled ? (periodProfit * profitDeductionRate / 100).toLocaleString("vi-VN", { maximumFractionDigits: 0 }) : 0} ₫
                     </span>
+                    <div className="pt-2 space-y-1 text-xs text-purple-200">
+                      {[{ label: "Ngày", divisor: 365 }, { label: "Tháng bình quân", divisor: 12 }, { label: "Năm", divisor: 1 }].map(({ label, divisor }) => (
+                        <div key={label} className="flex justify-between gap-2">
+                          <span>{label}</span>
+                          <span className="font-mono">{(profitEnabled ? calculateSavingsProfit(amountValue, annualRateValue, profitDeductionRate).annualNet / divisor : 0).toLocaleString("vi-VN", { maximumFractionDigits: 0 })} ₫</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   {profitEnabled ? (
@@ -169,10 +180,10 @@ export const PersonalAssetPreview: React.FC<PersonalAssetPreviewProps> = ({
                         <span className="text-slate-400">Hình thức nhận lãi:</span>
                         <span className="font-semibold text-white">{profitDestinationLabels[profitDestination]}</span>
                       </div>
-                      <div className="flex items-center justify-between border-t border-slate-800/70 pt-2">
+                      {profitDestination !== "ESTIMATE_ONLY" && <div className="flex items-center justify-between border-t border-slate-800/70 pt-2">
                         <span className="text-slate-400">Giờ ghi nhận:</span>
                         <span className="font-mono text-purple-300">{profitCreditTime} hàng ngày</span>
-                      </div>
+                      </div>}
                     </div>
                   ) : (
                     <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 text-xs text-slate-400 italic text-center">
@@ -182,7 +193,9 @@ export const PersonalAssetPreview: React.FC<PersonalAssetPreviewProps> = ({
 
                   <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs text-purple-200 flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 shrink-0 text-purple-400" />
-                    <span>Lợi nhuận từ quỹ này sẽ tự động gia tăng vào Tài sản ròng (Net Worth) của bạn.</span>
+                    <span>{profitDestination === "ESTIMATE_ONLY"
+                      ? "Chỉ dự tính theo số tiền gốc hiện tại và lãi suất cố định; không cộng tiền. Lãi thực nhận theo giao dịch ngân hàng."
+                      : "Lãi dự tính sau khấu trừ dùng để tham khảo. Chế độ tự ghi lãi hiện tại vẫn tính theo lãi trước khấu trừ."}</span>
                   </div>
                 </div>
               ) : (

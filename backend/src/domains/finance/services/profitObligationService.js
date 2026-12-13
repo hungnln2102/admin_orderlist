@@ -5,8 +5,6 @@ const toNumber = (value) => Number(value) || 0;
 function calculateDebtDailyProgress({
   amount,
   debtEndDate,
-  debtInterestEnabled = false,
-  debtAnnualInterestRate = 0,
   dailyRepaymentTarget = null,
   createdAt = null,
   paidThisMonth = 0,
@@ -32,9 +30,8 @@ function calculateDebtDailyProgress({
     if (safeAmount <= 0) {
       dailyTarget = 0;
     } else {
-      const annualRate = debtInterestEnabled ? toNumber(debtAnnualInterestRate) : 0;
-      const estimatedTotal = safeAmount + ((safeAmount * annualRate) / 100) * (remainingDays / 365);
-      dailyTarget = Math.ceil(estimatedTotal / remainingDays);
+      // amount is the current outstanding debt, already reduced by repayments.
+      dailyTarget = Math.ceil(safeAmount / remainingDays);
     }
   } else {
     const custom = toNumber(dailyRepaymentTarget);
@@ -69,6 +66,20 @@ function calculateDebtDailyProgress({
     return {
       mode,
       dailyTarget: null,
+      remainingDays,
+      elapsedDays,
+      paidThisMonth: safePaid,
+      expectedToDate: 0,
+      dueToday: 0,
+      aheadAmount: 0,
+    };
+  }
+
+  // A moving target cannot be applied retroactively to elapsed days.
+  if (mode === "AUTO_DATED") {
+    return {
+      mode,
+      dailyTarget,
       remainingDays,
       elapsedDays,
       paidThisMonth: safePaid,

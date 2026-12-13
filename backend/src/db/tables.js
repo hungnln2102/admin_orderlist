@@ -553,6 +553,7 @@ const COLS = {
     CATEGORY_SOURCE: "category_source", OBSERVED_BALANCE_AFTER: "observed_balance_after", BALANCE_PROJECTION_STATUS: "balance_projection_status",
     BUSINESS_KEY: "business_key", SOURCE: "source", NOTE: "note", METADATA: "metadata", CREATED_AT: "created_at", UPDATED_AT: "updated_at",
   }, PERSONAL_ASSETS: {
+    PROFIT_DEDUCTION_RATE: "profit_deduction_rate",
     ID: "id",
     NAME: "name",
     TYPE: "type",
@@ -581,6 +582,7 @@ const COLS = {
     UPDATED_AT: "updated_at",
   },
   PERSONAL_SAVINGS: {
+    PROFIT_DEDUCTION_RATE: "profit_deduction_rate",
     ID: "id",
     NAME: "name",
     TYPE: "type",

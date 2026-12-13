@@ -370,6 +370,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     cardLastDigits: r.card_last_digits || null,
     bankName: r.bank_name || null,
     profitEnabled: Boolean(r.profit_enabled),
+    profitDeductionRate: toNumber(r[COLS.PERSONAL_ASSETS.PROFIT_DEDUCTION_RATE]),
     profitFrequency: r.profit_frequency || null,
     annualInterestRate: toNumber(r.annual_interest_rate),
     profitDestination: r.profit_destination || null,
@@ -397,8 +398,6 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
         ? calculateDebtDailyProgress({
             amount: toNumber(r.amount),
             debtEndDate: r.debt_end_date,
-            debtInterestEnabled: Boolean(r.debt_interest_enabled),
-            debtAnnualInterestRate: toNumber(r.debt_annual_interest_rate),
             dailyRepaymentTarget: r.daily_repayment_target,
             createdAt: r.created_at,
             paidThisMonth: personalDebtPaidMap.get(Number(r.id)) || 0,
