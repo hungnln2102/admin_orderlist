@@ -20,9 +20,13 @@ test("calculateDebtDailyProgress — quy tắc nợ có thời hạn và không 
     assert.equal(morning.dailyTarget, 105937);
     assert.equal(afternoon.dailyTarget, 103715);
     assert.equal(afternoon.paidThisMonth, 1000000);
-    assert.equal(afternoon.expectedToDate, 0);
-    assert.equal(afternoon.dueToday, 0);
+    assert.equal(afternoon.expectedToDate, 1348295);
+    assert.equal(afternoon.dueToday, 348295);
     assert.equal(afternoon.aheadAmount, 0);
+    const ahead = calculateDebtDailyProgress({ ...input, amount: 23335652, paidThisMonth: 1856103 });
+    assert.equal(ahead.expectedToDate, 1348295);
+    assert.equal(ahead.dueToday, 0);
+    assert.equal(ahead.aheadAmount, 507808);
     const tomorrow = calculateDebtDailyProgress({ ...input, amount: 23335652, todayStr: "2026-12-14" });
     assert.equal(tomorrow.remainingDays, 224);
     assert.equal(tomorrow.dailyTarget, 104178);
@@ -36,7 +40,8 @@ test("calculateDebtDailyProgress — quy tắc nợ có thời hạn và không 
       assert.equal(outstanding.dailyTarget, 500000);
       const settled = calculateDebtDailyProgress({ ...input, amount: 0, paidThisMonth: 500000 });
       assert.equal(settled.dailyTarget, 0);
-      assert.equal(settled.aheadAmount, 0);
+      assert.equal(settled.dueToday, 0);
+      assert.equal(settled.aheadAmount, 500000);
     }
   });
 

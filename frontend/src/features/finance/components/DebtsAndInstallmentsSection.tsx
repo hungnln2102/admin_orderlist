@@ -718,11 +718,15 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                             </div>
                           </div>
                           <div className="pl-2.5 min-w-0">
-                            <div className="text-[10px] text-slate-500">
-                              Số ngày còn lại
+                            <div className={`text-[10px] ${dailyProgress.dueToday > 0 ? "text-amber-300/85" : "text-emerald-300/85"}`}>
+                              Lũy kế ({dailyProgress.elapsedDays} ngày)
                             </div>
-                            <div className="font-mono font-black whitespace-nowrap truncate text-slate-200">
-                              {dailyProgress.remainingDays} ngày
+                            <div className={`font-mono font-black whitespace-nowrap truncate ${
+                              dailyProgress.dueToday > 0 ? "text-amber-300" : "text-emerald-300"
+                            }`}>
+                              {dailyProgress.aheadAmount > 0
+                                ? `Vượt +${formatVND(dailyProgress.aheadAmount)}`
+                                : formatVND(dailyProgress.dueToday)}
                             </div>
                           </div>
                         </div>

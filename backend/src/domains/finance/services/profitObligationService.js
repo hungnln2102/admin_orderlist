@@ -75,20 +75,6 @@ function calculateDebtDailyProgress({
     };
   }
 
-  // A moving target cannot be applied retroactively to elapsed days.
-  if (mode === "AUTO_DATED") {
-    return {
-      mode,
-      dailyTarget,
-      remainingDays,
-      elapsedDays,
-      paidThisMonth: safePaid,
-      expectedToDate: 0,
-      dueToday: 0,
-      aheadAmount: 0,
-    };
-  }
-
   const expectedToDate = dailyTarget * elapsedDays;
   const diff = expectedToDate - safePaid;
   return {
