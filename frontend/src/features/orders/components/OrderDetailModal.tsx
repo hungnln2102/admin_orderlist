@@ -217,7 +217,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   <Calendar className="w-3 h-3" /> Trạng Thái & Thời Hạn
                 </div>
                 <div className="flex items-center gap-3 flex-wrap">
-                  <div className="inline-block">{renderStatusBadge(order.status)}</div>
+                  <div className="inline-block">{renderStatusBadge(order.status, order.has_partial_payment)}</div>
                   <div className="text-slate-400 text-[11px]">
                     Thời hạn: <span className="text-white font-bold">{order.days || 365} ngày</span>
                   </div>
@@ -280,6 +280,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     <Check className="w-6 h-6" />
                   </div>
                   <div className="text-emerald-400 font-bold text-sm">Thanh toán thành công</div>
+                  {Number(order.suffix_waived_amount) > 0 && (
+                    <p className="text-xs text-slate-300">Đã thu {fmt(Number(order.paid_amount))} ₫, miễn hậu tố {fmt(Number(order.suffix_waived_amount))} ₫.</p>
+                  )}
                   <p className="text-xs text-slate-400">Đơn hàng đã hoàn tất thanh toán. Không cần quét QR thu tiền.</p>
                 </div>
               ) : isCanceled ? (
@@ -289,6 +292,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   </div>
                   <div className="text-rose-400 font-bold text-sm">Đơn hàng đã hoàn</div>
                   <p className="text-xs text-slate-400">Đơn hàng này đã được chuyển sang luồng hoàn tiền.</p>
+                </div>
+              ) : order.has_partial_payment ? (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 text-xs text-slate-300 space-y-3">
+                  <h4 className="font-bold text-amber-300">Đã thanh toán một phần</h4>
+                  <dl className="space-y-2">
+                    <div className="flex justify-between gap-2"><dt>Giá đơn</dt><dd className="font-mono">{fmt(Number(order.payment_price))} ₫</dd></div>
+                    <div className="flex justify-between gap-2"><dt>Đã thanh toán</dt><dd className="font-mono text-emerald-300">{fmt(Number(order.paid_amount))} ₫</dd></div>
+                    <div className="flex justify-between gap-2"><dt>Còn thiếu</dt><dd className="font-mono font-bold text-amber-300">{fmt(Number(order.remaining_amount))} ₫</dd></div>
+                  </dl>
+                  <p className="leading-relaxed">Khi khách chuyển thêm tiền, vào mục Biên lai và phân bổ giao dịch mới cho đơn #{order.id_order}.</p>
                 </div>
               ) : order.is_variant_inactive ? (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 text-center space-y-2 h-full flex flex-col items-center justify-center">

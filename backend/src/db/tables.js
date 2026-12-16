@@ -211,6 +211,7 @@ const COLS = {
     CREDIT_PAID_AMOUNT: "credit_paid_amount",
   },
   ORDER_LIST: {
+    PAYMENT_CYCLE: "payment_cycle",
     ID: "id",
     ID_ORDER: "id_order",
     ID_PRODUCT: "id_product",
@@ -298,6 +299,7 @@ const COLS = {
     CREATED_AT: "created_at",
   },
   PAYMENT_RECEIPT_ALLOCATIONS: {
+    ORDER_PAYMENT_CYCLE: "order_payment_cycle",
     ID: "id",
     PROFIT_COVERED_AMOUNT: "profit_covered_amount",
     PROFIT_SNAPSHOT_ID: "profit_snapshot_id",

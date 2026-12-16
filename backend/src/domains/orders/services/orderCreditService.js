@@ -7,6 +7,7 @@ const { buildVietQrImageUrl } = require("@/utils/qrUrl");
 const { ensureSupplierCostLog } = require("./supplierCostLogService");
 const { calculateRemainingDaysVietnam } = require("@/utils/time");
 const { orderTable: getOrderTable } = require("./orderStorage");
+const { assertNoPartialPayment } = require("./orderReceiptCycle");
 
 async function emitOrderEvent(trx, eventName, payload) {
   const aggregateId = payload.orderId || payload.order_id || payload.id || payload.id_order || "";
@@ -49,6 +50,7 @@ async function payOrderWithCredit(id, creditNoteId) {
   return await withTransaction(async (trx) => {
     const order = await getOrderTable(trx).where({ id: Number(id) }).forUpdate().first();
     if (!order) throw new Error("Không tìm thấy đơn hàng.");
+    assertNoPartialPayment(order);
 
     const creditNote = await trx(TABLES.REFUND_CREDIT_NOTES).where({ id: Number(creditNoteId) }).forUpdate().first();
     if (!creditNote) throw new Error("Không tìm thấy mã credit.");
@@ -107,7 +109,7 @@ async function payOrderWithCredit(id, creditNoteId) {
       credit_paid_amount: totalCreditPaid,
     };
 
-    if (isRenewal) {
+    if (isRenewal && isFullyPaid) {
       const renewal = await calculateNewExpiry(order, { trx });
       updateFields.order_date = renewal.newOrderDate;
       updateFields.expired_at = renewal.newExpiredAt;

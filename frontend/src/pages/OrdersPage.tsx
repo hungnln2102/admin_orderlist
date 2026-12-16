@@ -82,11 +82,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
       "ORDER_UPDATED",
       "ORDER_DELETED",
       "ORDER_PAID",
+      "PAYMENT_RECEIPT_MUTATED",
       "ORDER_RENEWED",
       "ORDER_EXPIRED",
       "WEBHOOK_MONEY_IN",
     ],
-    () => {
+    (event) => {
+      if (event.type === "PAYMENT_RECEIPT_MUTATED" && event.payload?.allocationType !== "ORDER") return;
       refreshOrders();
     }
   );
@@ -705,7 +707,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
           <OrderDetailModal
             isOpen={isViewModalOpen}
             onClose={() => setIsViewModalOpen(false)}
-            order={selectedOrder}
+            order={orders.find((order) => order.id === selectedOrder?.id && order.order_kind === selectedOrder?.order_kind) ?? selectedOrder}
             productsCatalog={productsCatalog}
             onOrderUpdated={refreshOrders}
           />

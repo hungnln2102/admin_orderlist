@@ -33,6 +33,7 @@ import {
   getInvoiceBatchSuffix,
   getMatchableOrders,
   getShopBankAccounts,
+  type MatchableOrder,
 } from "../api/invoicesApiClient";
 
 interface BankAccount {
@@ -44,21 +45,6 @@ interface BankAccount {
   bankShortCode?: string;
   bankDisplayName?: string;
   isDefault?: boolean;
-}
-
-interface MatchableOrder {
-  id: number;
-  orderCode: string;
-  orderPrefix?: string;
-  customer: string;
-  price: number;
-  catalogBasePrice?: number;
-  displayName?: string;
-  variantName?: string;
-  status: string;
-  orderDate?: string;
-  informationOrder?: string;
-  productId?: string | number;
 }
 
 interface SavedBatch {
@@ -97,6 +83,7 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
 
   // Orders list (Unpaid / Renew required / Processing)
   const [matchableOrders, setMatchableOrders] = useState<MatchableOrder[]>([]);
+  const [hasPartialOrders, setHasPartialOrders] = useState(false);
   const [knownOrdersByCode, setKnownOrdersByCode] = useState<Record<string, MatchableOrder>>({});
   const [loadingOrders, setLoadingOrders] = useState(false);
 
@@ -201,6 +188,7 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
         });
         if (res.ok && !cancelled) {
           const json = await res.json();
+          if (cancelled) return;
           const ordersList: MatchableOrder[] = Array.isArray(json?.data)
             ? json.data
             : Array.isArray(json?.orders)
@@ -208,7 +196,13 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
             : Array.isArray(json)
             ? json
             : [];
-          setMatchableOrders(ordersList);
+          const eligible = ordersList.filter((order) => !order.has_partial_payment);
+          setMatchableOrders(eligible);
+          const partialCodes = new Set(ordersList.filter((order) => order.has_partial_payment).map((order) => order.orderCode));
+          setHasPartialOrders(partialCodes.size > 0);
+          if (partialCodes.size) {
+            setSelectedOrderCodes((prev) => prev.filter((code) => !partialCodes.has(code)));
+          }
           setKnownOrdersByCode((prev) => {
             const next = { ...prev };
             for (const item of ordersList) {
@@ -269,7 +263,7 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setRawOrderCodesInput(val);
-    const parsed = parsePastedCodes(val);
+    const parsed = parsePastedCodes(val).filter((code) => !knownOrdersByCode[code]?.has_partial_payment);
     if (parsed.length > 0) {
       setSelectedOrderCodes((prev) => Array.from(new Set([...prev, ...parsed])));
     }
@@ -818,6 +812,11 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                         </div>
                       </div>
 
+                      {hasPartialOrders && (
+                        <p className="text-xs text-amber-300">
+                          Đơn đã thu một phần không thể gộp. Khi nhận tiền, chọn biên lai mới rồi chọn Phân bổ → Đơn khách hàng.
+                        </p>
+                      )}
                       {/* Danh sách đơn hàng */}
                       <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
                         {loadingOrders ? (

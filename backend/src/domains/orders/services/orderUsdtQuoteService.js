@@ -1,5 +1,6 @@
 const { TABLES, COLS, withTransaction } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
+const { assertNoPartialPayment } = require("./orderReceiptCycle");
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { getRawConfig } = require("@/domains/finance/services/binanceProviderConfigService");
 const { getOnlineUsdtRate } = require("@/domains/finance/services/binanceProviderRateService");
@@ -60,6 +61,7 @@ async function generateOrderUsdtQuote(orderId, { forceRefresh = false } = {}) {
     if (!order) {
       throw new Error("Không tìm thấy đơn hàng.");
     }
+    assertNoPartialPayment(order);
     if (!PAYABLE_STATUSES.includes(order[O.STATUS])) {
       throw new Error(`Đơn hàng #${order[O.ID_ORDER]} đang ở trạng thái ${order[O.STATUS]}, không thể tạo báo giá USDT.`);
     }

@@ -20,16 +20,49 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
     const rollback = new Error("Rollback transfer details fixture");
     await assert.rejects(withTransaction(async (trx) => {
       const accountNumber = "0399867512";
-      const [account] = await trx(TABLES.FINANCIAL_ACCOUNTS).insert({
+      const [account, other] = await trx(TABLES.FINANCIAL_ACCOUNTS).insert([accountNumber, "0399867513"].map((number) => ({
         label: "VPBank transfer details test", account_type: "bank", account_scope: "PERSONAL",
-        account_number: accountNumber, bank_bin: "970432", bank_short_code: "VPB",
+        account_number: number, bank_bin: "970432", bank_short_code: "VPB",
         bank_display_name: "VPBank", balance: 200000, is_active: true, is_deleted: false,
-      }).returning("id");
-      for (const [index, direction] of ["OUTFLOW", "INFLOW", "OUTFLOW", "OUTFLOW"].entries()) {
+      }))).returning("id");
+      const [learned, keyword, manual, archived] = await trx(TABLES.PERSONAL_SPENDING_CATEGORIES)
+        .insert(["learned", "keyword", "manual", "archived"].map((name) => ({
+          name: `VPBank fixture ${name}`, code: `vpbank_fixture_${name}`, is_active: name !== "archived",
+          keywords: JSON.stringify(name === "keyword" ? ["fixturekeyword"] : []),
+        }))).returning("id");
+      const cases = [
+        { name: "outgoing before email", expected: learned },
+        { name: "incoming after email", incoming: true, expected: learned },
+        { name: "ambiguous app logs", ambiguous: true },
+        { name: "manual before repeated email", manual: true, expected: manual },
+        { name: "conflicting categories", conflict: true },
+        { name: "other account", owner: other },
+        { name: "opposite direction", direction: "INFLOW" },
+        { name: "missing leading zero", remote: "938701457" },
+        { name: "masked history", remote: "093***1458" },
+        { name: "inactive category", category: archived },
+        { name: "different beneficiary", beneficiary: "LE VAN B" },
+        { name: "automatic history", source: "RULE" },
+        { name: "unverified history", unverified: true },
+      ];
+      for (const [index, scenario] of cases.entries()) {
+        const direction = scenario.incoming ? "INFLOW" : "OUTFLOW";
         const isOutgoing = direction === "OUTFLOW";
-        const time = `2026-12-12T23:2${index}:46+07:00`;
+        const time = `2026-12-12T23:${20 + index}:46+07:00`;
         const reference = `FT2634348306361${index}`;
-        const remoteAccount = "0938701455";
+        const remoteAccount = String(938701450 + index).padStart(10, "0");
+        const history = {
+          financial_account_id: (scenario.owner || account).id, direction: scenario.direction || direction,
+          source: "VPBANK_APP_NOTIFICATION", category_source: scenario.source || "MANUAL",
+          category_id: (scenario.category || learned).id, occurred_at: "2026-12-10T00:00:00Z",
+          amount: 20000, merchant_normalized: "fixture",
+          metadata: { vpbankTransfer: {
+            emailReceiptId: scenario.unverified ? null : index + 1, beneficiaryName: scenario.beneficiary || "Le Van A",
+            [isOutgoing ? "destinationAccountNumber" : "sourceAccountNumber"]: scenario.remote || remoteAccount,
+          } },
+        };
+        await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).insert(history);
+        if (scenario.conflict) await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).insert({ ...history, category_id: manual.id });
         const email = () => processEmailMessageInTrx(trx, {
           uid: index + 1,
           subject: "Transfer successful",
@@ -37,7 +70,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           authenticationResults: "mx.google.com; dkim=pass header.d=vpb.com.vn;",
           text: [
             `Ma giao dich: ${reference}`,
-            `Ngay, gio giao dich: 12/12/2026 23:2${index}:46`,
+            `Ngay, gio giao dich: 12/12/2026 23:${20 + index}:46`,
             `Tai khoan trich no: ${isOutgoing ? accountNumber : remoteAccount}`,
             "So tien trich no: 10,000 VND",
             `Tai khoan ghi co: ${isOutgoing ? remoteAccount : accountNumber}`,
@@ -46,18 +79,22 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           ].join("\n"),
         }, { mailboxAlias: "transfer-fixture@example.test", folderName: "INBOX", uidValidity: 1 });
         const app = (offset = 0) => applyVpbankBankMovementInTrx(trx, account.id, validateAndNormalizePayload({
-          accountMask: accountNumber, direction, amount: 10000,
+          accountMask: accountNumber, direction, amount: 10000, content: "fixturekeyword",
           balance: 190000 + index * 10000 - offset,
           occurredAt: new Date(new Date(time).getTime() + 3000 + offset).toISOString(),
-          ...(index === 1 ? { bankReference: reference } : {}),
+          ...(scenario.incoming ? { bankReference: reference } : {}),
         }));
-        if (index === 1) await email();
+        if (scenario.incoming) await email();
         const result = await app();
-        if (index === 2) await app(1000);
-        if (index !== 1) await email();
-        if (index === 3) await email();
+        if (scenario.ambiguous) await app(1000);
+        if (scenario.manual) await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("id", result.transactionId)
+          .update({ category_source: "MANUAL", category_id: manual.id });
+        if (!scenario.incoming) await email();
+        if (scenario.manual) await email();
         const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("id", result.transactionId).first();
-        if (index === 2) {
+        assert.equal(log.category_id, (scenario.expected || keyword).id, scenario.name);
+        assert.equal(log.category_source, scenario.manual ? "MANUAL" : "RULE", scenario.name);
+        if (scenario.ambiguous) {
           assert.equal(log.metadata.vpbankTransfer, undefined);
         } else {
           assert.equal(log.metadata.vpbankTransfer[isOutgoing ? "destinationAccountNumber" : "sourceAccountNumber"], remoteAccount);
@@ -65,6 +102,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         }
         const transfers = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", account.id);
         assert.equal(transfers.length, index + (index >= 2 ? 2 : 1));
+        const current = await trx(TABLES.FINANCIAL_ACCOUNTS).where("id", account.id).first();
+        assert.equal(Number(current.balance), 190000 + index * 10000 - (scenario.ambiguous ? 1000 : 0), scenario.name);
       }
       throw rollback;
     }), (error) => {

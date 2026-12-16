@@ -7,15 +7,13 @@ const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStora
  *     → Dùng chung processOrderPayment (cập nhật trạng thái đơn, cộng ngày gia hạn, phát EventBus).
  */
 const { db, TABLES, COLS, withTransaction } = require("@/db");
-const { syncReceiptProfit, coverReceiptObligation } = require("@/domains/finance/services/receiptProfitService");
 const { usesVpbankNotificationBalance } = require("@/domains/finance/services/vpbankBalanceSource");
-const { EVENTS, publishEventInTrx } = require("@/events");
+const { getVietnamDateString } = require("@/utils/time");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
 const { processOrderPayment } = require("@/domains/orders/services/orderPaymentService");
 const { resolveOrdersWithCatalogPrices } = require("./batchPaymentService");
-const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
-const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
+const { MATCHABLE_ORDER_STATUSES, paymentSnapshot, paymentAmounts, replayPaymentAmounts, assertNoPartialPayment } = require("@/domains/orders/services/orderReceiptCycle");
 const receiptAllocationService = require("./receiptAllocationService");
 
 const getReceiptTable = () => db(TABLES.PAYMENT_RECEIPT);
@@ -262,12 +260,6 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
  */
 const allocateReceipt = (...args) => receiptAllocationService.allocateReceipt(...args);
 
-const MATCHABLE_ORDER_STATUSES = [
-  ORDER_STATUS.UNPAID,
-  ORDER_STATUS.RENEW_REQUIRED,
-  ORDER_STATUS.PROCESSING,
-];
-
 async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
   const limitNum = Math.max(1, Math.min(200, Number(limit) || 50));
   const normalizedStatus = String(status || "").trim().toUpperCase();
@@ -284,6 +276,10 @@ async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
       "status",
       "order_date",
       "information_order",
+      sales.GROSS_SELLING_PRICE,
+      sales.CREDIT_PAID_AMOUNT,
+      sales.PAYMENT_CYCLE,
+      sales.SUPPLY_ID,
       "id_product"
     )
     .whereIn("status", statusFilter)
@@ -298,7 +294,7 @@ async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
        .orWhereILike("customer", s)
        .orWhereILike("information_order", s)
        .orWhereILike("transaction", s);
-    });
+    }).orderByRaw("UPPER(??) = ? DESC", [sales.ID_ORDER, q.trim().toUpperCase()]);
   }
 
   const rows = await query
@@ -308,13 +304,9 @@ async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
   const enrichedRows = await resolveOrdersWithCatalogPrices(db, rows);
 
   return enrichedRows.map((r) => {
-    const isRenew = [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"].includes(r.status);
-    const suffix = extractSlotSuffix(r) || 0;
-    const basePrice = Number(r.catalogBasePrice || 0);
-    const dynamicPrice = isRenew && basePrice > 0 ? applySuffixToPrice(basePrice, suffix) : Number(r.price || 0);
-    const effectivePrice = Math.max(Number(r.price || 0), dynamicPrice);
-
+    const cycle = paymentSnapshot(r, r.catalogBasePrice);
     return {
+      ...paymentAmounts(cycle),
       id: Number(r.id),
       id_order: r.id_order,
       orderCode: r.id_order,
@@ -323,8 +315,8 @@ async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
       displayName: r.display_name || "",
       variantName: r.variant_name || "",
       customer: r.customer || "",
-      price: effectivePrice,
-      gross_selling_price: basePrice > 0 ? basePrice : effectivePrice,
+      price: cycle.price,
+      gross_selling_price: cycle.basePrice,
       status: r.status,
       orderDate: r.order_date,
       informationOrder: r.information_order || "",
@@ -351,6 +343,7 @@ async function createInvoice(payload) {
     sender = "",
     receiver = "",
     reference_code,
+    idempotencyKey,
     note = "",
     order_code,
     financial_account_id,
@@ -364,43 +357,50 @@ async function createInvoice(payload) {
 
   return withTransaction(async (trx) => {
     const cleanOrderCode = order_code ? String(order_code).trim().toUpperCase() : null;
-    let order = null;
-
-    if (cleanOrderCode) {
-      order = await trx(TABLES.ORDER_LIST)
-        .where({ id_order: cleanOrderCode })
-        .modify(excludeLegacyPurchases)
-        .forUpdate()
-        .first();
-
-      if (!order) {
-        throw new Error(`Không tìm thấy đơn hàng "${cleanOrderCode}".`);
-      }
-
-      if (![ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED, ORDER_STATUS.PROCESSING].includes(order.status)) {
-        throw new Error(`Đơn hàng ${cleanOrderCode} đang ở trạng thái ${order.status}, không thể thanh toán.`);
-      }
+    if (cleanOrderCode && transfer_type !== "in") throw new Error("Thanh toán đơn hàng cần biên lai tiền vào.");
+    const suppliedReference = reference_code?.trim() || (cleanOrderCode && String(idempotencyKey || "").trim());
+    if (cleanOrderCode && (!suppliedReference || suppliedReference.length > 255)) {
+      throw new Error("Cần mã tham chiếu hoặc mã yêu cầu cố định, tối đa 255 ký tự, khi tạo biên lai gắn đơn.");
     }
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const resolvedDate = payment_date ? String(payment_date).slice(0, 10) : todayStr;
-    const refCode = reference_code && reference_code.trim()
-      ? reference_code.trim()
-      : `MAN-${Date.now().toString(36).toUpperCase()}`;
+    const refCode = suppliedReference || `MAN-${Date.now().toString(36).toUpperCase()}`;
 
-    const isAllocatedToOrder = Boolean(order);
-    const initialStatus = isAllocatedToOrder
-      ? RECEIPT_STATUS.FULLY_ALLOCATED
-      : RECEIPT_STATUS.UNALLOCATED;
-    const unallocatedAmount = isAllocatedToOrder ? 0 : numAmount;
+    const requestKey = cleanOrderCode ? "manual:" + refCode : null;
+    if (requestKey) {
+      // A concurrent retry must see the committed receipt before inserting a second bank entry.
+      await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [requestKey]);
+      const prior = await trx(allocationTable)
+        .whereNotNull(allocations.ORDER_PAYMENT_CYCLE)
+        .whereRaw("?? ->> 'requestKey' = ?", [allocations.ORDER_PAYMENT_CYCLE, requestKey]).first();
+      if (prior) {
+        if (prior[allocations.TARGET_CODE] !== cleanOrderCode || Number(prior[allocations.AMOUNT]) !== numAmount) {
+          throw new Error("Mã tham chiếu đã được dùng cho giao dịch khác.");
+        }
+        const receipt = await trx(TABLES.PAYMENT_RECEIPT).where(COLS.PAYMENT_RECEIPT.ID, prior[allocations.RECEIPT_ID]).first();
+        const R = COLS.PAYMENT_RECEIPT;
+        const savedDate = receipt[R.PAYMENT_DATE];
+        const hasDifferentDate = payment_date && (savedDate instanceof Date
+          ? getVietnamDateString(savedDate)
+          : String(savedDate).slice(0, 10)) !== resolvedDate;
+        if (Number(receipt[R.FINANCIAL_ACCOUNT_ID] || 0) !== Number(financial_account_id || 0) ||
+            receipt[R.TRANSFER_TYPE] !== transfer_type || receipt[R.GATEWAY] !== (gateway.trim() || "MANUAL") ||
+            hasDifferentDate) {
+          throw new Error("Mã tham chiếu đã được dùng cho giao dịch khác.");
+        }
+        return { receipt, alreadyProcessed: true, ...await replayPaymentAmounts(trx, prior[allocations.ORDER_PAYMENT_CYCLE]), orderUpdated: null };
+      }
+    }
 
     // 1. Thêm bản ghi vào billing.payment_receipt
     const [receipt] = await trx(TABLES.PAYMENT_RECEIPT)
       .insert({
         payment_date: resolvedDate,
+        ...(cleanOrderCode && financial_account_id && { [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: Number(financial_account_id) }),
         amount: numAmount,
-        unallocated_amount: unallocatedAmount,
-        status: initialStatus,
+        unallocated_amount: numAmount,
+        status: RECEIPT_STATUS.UNALLOCATED,
         sender: sender.trim() || null,
         receiver: receiver.trim() || null,
         gateway: gateway.trim() || "MANUAL",
@@ -413,22 +413,16 @@ async function createInvoice(payload) {
     const receiptId = typeof receipt.id === "object" ? receipt.id.id : receipt.id;
 
     // 2. Nếu có gán đơn hàng ngay -> Phân bổ và cập nhật đơn
-    let orderResult = null;
-    if (order) {
-      await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).insert({
-        receipt_id: receiptId,
-        allocation_type: ALLOCATION_TYPE.ORDER,
-        target_code: order.id_order,
-        amount: numAmount,
-        remaining_balance: 0,
-        note: note.trim() || "Gán đơn khi tạo biên lai thủ công",
-        created_by: created_by || ALLOCATION_CREATOR.ADMIN,
-      });
-
-      orderResult = await processOrderPayment(trx, order, numAmount, {
-        receiptId,
-        action: "MANUAL_RECEIPT_CREATE",
-      });
+    let allocationResult = null;
+    if (cleanOrderCode) {
+      allocationResult = await receiptAllocationService.allocateReceiptCommand(trx, receiptId, {
+        allocation_type: ALLOCATION_TYPE.ORDER, target_code: cleanOrderCode, amount: numAmount,
+        note: note.trim() || "Gán đơn khi tạo biên lai thủ công", created_by, idempotencyKey: requestKey,
+      }, true);
+      if (allocationResult.alreadyProcessed) throw new Error("Mã tham chiếu đã được ghi nhận.");
+      receipt[COLS.PAYMENT_RECEIPT.STATUS] = allocationResult.status;
+      receipt[COLS.PAYMENT_RECEIPT.UNALLOCATED_AMOUNT] = allocationResult.unallocated_amount;
+      receipt[COLS.PAYMENT_RECEIPT.ID_ORDER] = cleanOrderCode;
     }
 
     // 3. Nếu chọn tài khoản tài chính (Shop Bank / USDT) -> Cập nhật số dư và ghi ledger
@@ -479,12 +473,8 @@ async function createInvoice(payload) {
 
     return {
       receipt,
-      orderUpdated: orderResult ? {
-        id_order: orderResult.updatedOrder.id_order,
-        newStatus: orderResult.updatedOrder.status,
-        isRenewal: orderResult.isRenewal,
-        newExpiredAt: orderResult.newExpiredAt,
-      } : null,
+      orderUpdated: allocationResult?.orderUpdated || null,
+      ...allocationResult,
     };
   });
 }
@@ -515,6 +505,7 @@ async function completeBatchPayment({ orderCodes = [], financialAccountId, gatew
       throw new Error(`Không tìm thấy các đơn hàng: ${missing.join(", ")}`);
     }
 
+    orders.forEach(assertNoPartialPayment);
     const invalidOrders = orders.filter(
       (o) => ![ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED, ORDER_STATUS.PROCESSING].includes(o.status)
     );

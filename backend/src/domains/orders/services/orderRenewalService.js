@@ -4,6 +4,7 @@ const { getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/s
 const { ORDER_STATUS, getOrderStatusLabel } = require("@/constants/orderStatus");
 const { SUPPLIER_PAYMENT_STATUS } = require("@/constants/supplierStatus");
 const { calculateNewExpiry } = require("./orderPaymentService");
+const { assertNoPartialPayment } = require("./orderReceiptCycle");
 const { isMavrykSupplier } = require("@/domains/suppliers/utils/supplierCheck");
 const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
 const { emitOrderEvent } = require("./orderMutationEvents");
@@ -19,6 +20,7 @@ async function renewOrder(id, payload = {}, purchase = false) {
       throw new Error("Không tìm thấy đơn hàng cần gia hạn.");
     }
 
+    assertNoPartialPayment(existingOrder);
     const isMavn = purchase;
 
     const formatMoney = (v) => new Intl.NumberFormat("vi-VN").format(v) + " ₫";
@@ -161,6 +163,8 @@ async function renewOrder(id, payload = {}, purchase = false) {
 
     const updateFields = {
       status: ORDER_STATUS.RENEW_REQUIRED,
+      [COLS.ORDER_LIST.PAYMENT_CYCLE]: null,
+      [COLS.ORDER_LIST.CREDIT_PAID_AMOUNT]: 0,
       price: finalPrice,
       gross_selling_price: basePrice,
       days,

@@ -4,10 +4,18 @@ import { ORDER_STATUS, getOrderStatusLabel } from "../constants/orderStatus";
 
 interface StatusBadgeProps {
   status: string;
+  partial?: boolean;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, partial }) => {
   const label = getOrderStatusLabel(status);
+  if (partial) {
+    return (
+      <span title={label} className="inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-bold text-amber-300">
+        Đã trả một phần
+      </span>
+    );
+  }
 
   switch (status) {
     case ORDER_STATUS.PAID:
@@ -71,6 +79,6 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
   }
 };
 
-export function renderStatusBadge(status: string) {
-  return <StatusBadge status={status} />;
+export function renderStatusBadge(status: string, partial?: boolean) {
+  return <StatusBadge status={status} partial={partial} />;
 }

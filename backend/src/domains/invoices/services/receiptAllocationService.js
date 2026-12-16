@@ -1,16 +1,14 @@
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
-const { db, TABLES, COLS, withTransaction } = require("@/db");
+const { TABLES, COLS, withTransaction } = require("@/db");
 const { syncReceiptProfit, coverReceiptObligation } = require("@/domains/finance/services/receiptProfitService");
 const { resolveObligationIdInTrx } = require("@/domains/finance/services/profitObligationService");
 const { EVENTS, publishEventInTrx } = require("@/events");
-const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR, TRANSFER_TYPE } = require("@/constants/receiptStatus");
 const { SUPPLIER_PAYMENT_STATUS } = require("@/constants/supplierStatus");
 const { lockAllocatableSupplierOrder } = require("@/domains/suppliers/services/supplierOrderDebt");
 const { processOrderPayment } = require("@/domains/orders/services/orderPaymentService");
-const { resolveOrdersWithCatalogPrices } = require("./batchPaymentService");
-const { resolveOrderCatalogPricing } = require("@/domains/products/services/catalogPricingService");
-const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
+const { excludeOrderFromPendingBatches } = require("./batchPaymentService");
+const { applyOrderReceipt, paymentAmounts, replayPaymentAmounts } = require("@/domains/orders/services/orderReceiptCycle");
 const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
 const { getVietnamMonthString } = require("@/utils/time");
 
@@ -81,6 +79,10 @@ async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targ
 }
 
 async function allocateReceipt(receiptId, payload) {
+  return withTransaction((trx) => allocateReceiptCommand(trx, receiptId, payload));
+}
+
+async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = false) {
   const { allocation_type, target_code, amount, note, created_by, idempotencyKey, referenceCode } = payload || {};
   const id = Number(receiptId);
 
@@ -93,7 +95,6 @@ async function allocateReceipt(receiptId, payload) {
     throw new Error("Số tiền phân bổ phải lớn hơn 0 ₫.");
   }
 
-  return withTransaction(async (trx) => {
     const receipt = await trx(TABLES.PAYMENT_RECEIPT)
       .where({ id })
       .forUpdate()
@@ -103,7 +104,8 @@ async function allocateReceipt(receiptId, payload) {
     }
 
     const resolvedAllocType = allocation_type || ALLOCATION_TYPE.ORDER;
-    const code = target_code ? String(target_code).trim() : null;
+    const target = target_code ? String(target_code).trim() : null;
+    const code = resolvedAllocType === ALLOCATION_TYPE.ORDER ? target?.toUpperCase() : target;
     if (resolvedAllocType === ALLOCATION_TYPE.PERSONAL_DEBT || code?.startsWith("PERSONAL_DEBT_")) {
       const debtId = Number(String(code).replace("PERSONAL_DEBT_", ""));
       if (!Number.isSafeInteger(debtId) || debtId <= 0) throw new Error("Mã khoản nợ cá nhân không hợp lệ.");
@@ -126,6 +128,30 @@ async function allocateReceipt(receiptId, payload) {
     const allocation = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
     const log = COLS.SUPPLIER_ORDER_COST_LOG;
     let supplierOrder = null;
+    let cycle = null;
+    const key = resolvedAllocType === ALLOCATION_TYPE.ORDER ? String(idempotencyKey || "").trim() : "";
+    const requestKey = key && !isNewReceipt ? "allocate:" + key : key;
+    if (resolvedAllocType === ALLOCATION_TYPE.ORDER) {
+      if (!code) throw new Error("Mã đơn hàng là bắt buộc khi phân bổ loại ORDER.");
+      if (!isNewReceipt && key.length > 255) throw new Error("Mã yêu cầu phân bổ quá dài.");
+      const existing = await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
+        .where({ [allocation.RECEIPT_ID]: id, [allocation.ALLOCATION_TYPE]: resolvedAllocType, [allocation.TARGET_CODE]: code })
+        .modify((query) => {
+          if (requestKey) query.orWhereRaw("?? ->> 'requestKey' = ?", [allocation.ORDER_PAYMENT_CYCLE, requestKey]);
+        }).first();
+      if (existing) {
+        const saved = existing[allocation.ORDER_PAYMENT_CYCLE];
+        if (!saved || Number(existing[allocation.RECEIPT_ID]) !== id ||
+            existing[allocation.TARGET_CODE] !== code || Number(existing[allocation.AMOUNT]) !== allocAmount) {
+          throw new Error("Biên lai hoặc mã yêu cầu đã được phân bổ, không thể ghi nhận lại với dữ liệu khác.");
+        }
+        return {
+          alreadyProcessed: true, allocation_id: existing[allocation.ID], receipt_id: id,
+          allocated_amount: allocAmount, unallocated_amount: Number(receipt.unallocated_amount),
+          status: receipt.status, ...await replayPaymentAmounts(trx, saved),
+        };
+      }
+    }
     if (isSupplierOrder) {
       if (receipt.transfer_type !== TRANSFER_TYPE.OUT || !/^[1-9]\d*$/.test(code || "") || !Number.isSafeInteger(allocAmount)) {
         throw new Error("Cần biên lai tiền ra, khoản công nợ NCC hợp lệ và số tiền nguyên đồng.");
@@ -170,40 +196,17 @@ async function allocateReceipt(receiptId, payload) {
 
     let order = null;
     if (resolvedAllocType === ALLOCATION_TYPE.ORDER) {
-      if (!code) throw new Error("Mã đơn hàng là bắt buộc khi phân bổ loại ORDER.");
 
       order = await trx(TABLES.ORDER_LIST)
-        .where({ id_order: code })
+        .where(COLS.ORDER_LIST.ID_ORDER, code)
         .modify(excludeLegacyPurchases)
         .forUpdate()
         .first();
       if (!order) throw new Error(`Không tìm thấy đơn hàng ${code}.`);
-      if (![ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED, ORDER_STATUS.PROCESSING].includes(order.status)) {
-        throw new Error(`Đơn hàng ${code} đang ở trạng thái ${order.status}, không thể phân bổ thanh toán.`);
-      }
-
       if (receipt.transfer_type !== TRANSFER_TYPE.IN) {
-        throw new Error("Order payment requires an incoming receipt.");
+        throw new Error("Chỉ có thể thanh toán đơn hàng bằng biên lai tiền vào.");
       }
-      const appliedCredit = Number(order[COLS.ORDER_LIST.CREDIT_PAID_AMOUNT] || 0);
-      let orderPrice = Number(order.price || order.gross_selling_price || 0);
-      let basePrice = Number(order.gross_selling_price || orderPrice);
-      const isRenewal = order.status === ORDER_STATUS.RENEW_REQUIRED;
-      if (isRenewal && appliedCredit === 0) {
-        const { catalogBasePrice } = await resolveOrderCatalogPricing(trx, order);
-        if (catalogBasePrice > 0) {
-          basePrice = catalogBasePrice;
-          orderPrice = applySuffixToPrice(basePrice, extractSlotSuffix(order) || 0);
-        }
-      }
-      const expectedAmount = orderPrice - appliedCredit;
-      const baseAmount = basePrice - appliedCredit;
-      const suffix = orderPrice - basePrice;
-      const waivesSuffix = suffix > 0 && suffix <= 100 && Number.isInteger(suffix) && allocAmount === baseAmount;
-      if (allocAmount !== expectedAmount && !waivesSuffix) {
-        throw new Error("Order allocation must equal the outstanding payment or that amount excluding the slot suffix.");
-      }
-
+      cycle = await applyOrderReceipt(trx, order, allocAmount);
     }
 
     // 1. Thêm bản ghi phân bổ
@@ -215,6 +218,7 @@ async function allocateReceipt(receiptId, payload) {
       remaining_balance: newUnallocated,
       note: note ? note.trim() : null,
       created_by: created_by || ALLOCATION_CREATOR.ADMIN,
+      ...(cycle && { [allocation.ORDER_PAYMENT_CYCLE]: { ...cycle, requestKey: requestKey || null } }),
     }).returning("id");
 
     const allocationId = typeof allocId === "object" ? allocId.id : allocId;
@@ -238,13 +242,25 @@ async function allocateReceipt(receiptId, payload) {
 
     // 3. Nếu gán cho Đơn hàng (ORDER): Cập nhật trạng thái đơn + gia hạn + phát EventBus
     let orderResult = null;
-    if (order) {
-      orderResult = await processOrderPayment(trx, order, allocAmount, {
+    if (cycle?.settled) {
+      orderResult = await processOrderPayment(trx, order, cycle.received, {
         receiptId: id,
-        action: "ADMIN_MANUAL_ALLOCATE",
-        unlistedAmountDelta: -allocAmount,
-        unlistedCountDelta: newUnallocated <= 0 ? -1 : 0,
+        action: isNewReceipt ? "MANUAL_RECEIPT_CREATE" : "ADMIN_MANUAL_ALLOCATE",
+        cycle,
+        transactionDate: receipt[COLS.PAYMENT_RECEIPT.PAYMENT_DATE],
+        unlistedAmountDelta: isNewReceipt ? 0 : -allocAmount,
+        unlistedCountDelta: !isNewReceipt && newUnallocated <= 0 ? -1 : 0,
       });
+    } else if (cycle) {
+      const O = COLS.ORDER_LIST;
+      await trx(TABLES.ORDER_LIST).where(O.ID, order[O.ID]).update({
+        [O.PAYMENT_CYCLE]: cycle, [O.PRICE]: cycle.price, [O.GROSS_SELLING_PRICE]: cycle.basePrice,
+        [O.CREDIT_PAID_AMOUNT]: cycle.credit,
+        [O.UPDATED_AT]: trx.fn.now(),
+      });
+      if (order[O.PAYMENT_CYCLE]?.id !== cycle.id) {
+        await excludeOrderFromPendingBatches(trx, code, "Đã thanh toán một phần");
+      }
     }
 
     // 4. Nếu gán cho Chi Phí Cố Định: Ghi nhận thanh toán vào DEBT_PAYMENT_LOGS (KHÔNG ghi vào STORE_PROFIT_EXPENSES để chống double-counting)
@@ -366,7 +382,7 @@ async function allocateReceipt(receiptId, payload) {
     }
 
     await syncReceiptProfit(trx, id);
-    if (!order) {
+    if (!orderResult && !isNewReceipt) {
       scheduleMonthlyFinanceDeltaInTrx(trx, {
         unlistedAmountDelta: -allocAmount,
         unlistedCountDelta: newUnallocated <= 0 ? -1 : 0,
@@ -397,6 +413,7 @@ async function allocateReceipt(receiptId, payload) {
         amount: allocAmount,
         remainingBalance: newUnallocated,
         orderId: order?.id || null,
+        ...(cycle && { paymentCycleId: cycle.id, ...paymentAmounts(cycle) }),
         ...(supplierOrder && {
           supplierId: supplierOrder[log.SUPPLY_ID],
           orderCode: supplierOrder[log.ID_ORDER],
@@ -410,6 +427,7 @@ async function allocateReceipt(receiptId, payload) {
       allocated_amount: allocAmount,
       unallocated_amount: newUnallocated,
       status: newStatus,
+      ...(cycle && paymentAmounts(cycle)),
       orderUpdated: orderResult ? {
         id_order: orderResult.updatedOrder.id_order,
         newStatus: orderResult.updatedOrder.status,
@@ -417,13 +435,6 @@ async function allocateReceipt(receiptId, payload) {
         newExpiredAt: orderResult.newExpiredAt,
       } : null,
     };
-  });
 }
 
-// ────────────── getMatchableOrders ──────────────
-
-/**
- * Lấy danh sách các đơn hàng ở trạng thái UNPAID hoặc RENEW_REQUIRED để phục vụ gợi ý gán biên lai
- */
-
-module.exports = { allocateReceipt, allocateReceiptInTrx };
+module.exports = { allocateReceipt, allocateReceiptInTrx, allocateReceiptCommand };

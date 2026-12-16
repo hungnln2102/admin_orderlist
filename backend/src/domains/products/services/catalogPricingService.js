@@ -204,6 +204,7 @@ async function resolveOrdersWithCatalogPrices(queryDb, orders = []) {
 async function syncRenewRequiredOrdersPricing(queryDb = null, variantId = null) {
   const dbClient = queryDb || db;
   let ordersQuery = orderTable(dbClient)
+    .andWhere({ [O_COLS.PAYMENT_CYCLE]: null })
     .whereIn(O_COLS.STATUS, [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"]);
 
   if (variantId) {
@@ -250,7 +251,7 @@ async function syncRenewRequiredOrdersPricing(queryDb = null, variantId = null) 
 
     updatedCount += await orderTable(dbClient)
       .whereIn(O_COLS.STATUS, [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"])
-      .where({ [O_COLS.ID]: order[O_COLS.ID] })
+      .where({ [O_COLS.ID]: order[O_COLS.ID], [O_COLS.PAYMENT_CYCLE]: null })
       .update(updateData);
   }
 

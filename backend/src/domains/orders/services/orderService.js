@@ -13,6 +13,7 @@ const { assertSupplierCostLogsUnallocated } = require("@/domains/suppliers/servi
 const { normalizeDateOnly, calculateRemainingDaysVietnam } = require("@/utils/time");
 
 const O_COLS = COLS.ORDER_LIST;
+const { hasPartialPayment, assertNoPartialPayment, MATCHABLE_ORDER_STATUSES } = require("./orderReceiptCycle");
 const {
   isPurchaseCode, orderTable: getOrderTable, orderRecord, orderWriteFields,
   purchaseColumn, supplierLogOrderColumn,
@@ -564,6 +565,10 @@ async function updateOrder(id, payload, purchase = false) {
     const logOrderColumn = supplierLogOrderColumn(purchase);
 
     const nextStatus = payload.status !== undefined ? payload.status : existingOrder.status;
+    if (!purchase && MATCHABLE_ORDER_STATUSES.includes(nextStatus) && !MATCHABLE_ORDER_STATUSES.includes(existingOrder.status)) {
+      updateFields[O_COLS.PAYMENT_CYCLE] = null;
+      updateFields[O_COLS.CREDIT_PAID_AMOUNT] = 0;
+    }
     const isPendingPayment = nextStatus === ORDER_STATUS.UNPAID || nextStatus === ORDER_STATUS.RENEW_REQUIRED;
 
     if (isMavn) {
@@ -574,6 +579,12 @@ async function updateOrder(id, payload, purchase = false) {
       }
       updateFields.price = 0;
       updateFields.gross_selling_price = 0;
+    } else if (hasPartialPayment(existingOrder)) {
+      if ((payload.price != null && Number(payload.price) !== Number(existingOrder.price)) ||
+          (payload.gross_selling_price != null && Number(payload.gross_selling_price) !== Number(existingOrder.gross_selling_price))) {
+        assertNoPartialPayment(existingOrder);
+      }
+      if (payload.cost !== undefined) updateFields.cost = Number(payload.cost);
     } else if (isPendingPayment) {
       // Đơn bán hàng ở trạng thái chờ thanh toán / cần gia hạn:
       // BẮT BUỘC CỐ ĐỊNH SLOT SUFFIX của đơn này (1..100)
@@ -638,6 +649,14 @@ async function updateOrder(id, payload, purchase = false) {
       }
     }
 
+    if (hasPartialPayment(existingOrder)) {
+      const locked = [O_COLS.STATUS, O_COLS.ID_PRODUCT, O_COLS.DAYS, O_COLS.PAYMENT_METHOD, O_COLS.SUPPLY_ID];
+      const dates = [O_COLS.ORDER_DATE, O_COLS.EXPIRED_AT];
+      if (locked.some((key) => key in updateFields && String(updateFields[key]) !== String(existingOrder[key])) ||
+          dates.some((key) => key in updateFields && updateFields[key] !== normalizeDateOnly(existingOrder[key]))) {
+        assertNoPartialPayment(existingOrder);
+      }
+    }
     const isSupplierChanged = resolvedNewSupplyId !== oldSupplyId;
     const isOrderPaid = existingOrder.status === ORDER_STATUS.PAID || Boolean(existingOrder.was_paid);
 
@@ -832,6 +851,7 @@ async function deleteOrder(id, purchase = false) {
       throw new Error("Không tìm thấy đơn hàng cần xóa.");
     }
 
+    assertNoPartialPayment(existingOrder);
     const status = existingOrder.status;
     if (status === ORDER_STATUS.CANCELED || status === "Đã Hủy") {
       throw new Error("Đơn hàng đã hủy không thể bị xóa vĩnh viễn.");
@@ -970,11 +990,12 @@ async function deleteOrder(id, purchase = false) {
 
 async function processOrderToProcessing(id) {
   return await withTransaction(async (trx) => {
-    const existingOrder = await getOrderTable(trx).where({ id: Number(id) }).first();
+    const existingOrder = await getOrderTable(trx).where({ id: Number(id) }).forUpdate().first();
     if (!existingOrder) {
       throw new Error("Không tìm thấy đơn hàng.");
     }
 
+    assertNoPartialPayment(existingOrder);
     const isRenewal = isRenewalOrder(existingOrder.status);
     const daysToAdd = Number(existingOrder.days || 365);
 
@@ -1061,6 +1082,14 @@ async function processOrderToProcessing(id) {
 
 async function processCompleteOrder(trxContext, order, amount, options = {}) {
   const runWithTrx = async (trx) => {
+    if (!trxContext) {
+      const current = await getOrderTable(trx).where(O_COLS.ID, order.id).forUpdate().first();
+      if (!current || !MATCHABLE_ORDER_STATUSES.includes(current.status) || current.status !== order.status) {
+        throw new Error("Trạng thái đơn đã thay đổi. Vui lòng tải lại đơn hàng.");
+      }
+      order = current;
+    }
+    assertNoPartialPayment(order);
     const isRenewal = isRenewalOrder(order.status);
     const daysToAdd = Number(order.days || 365);
 

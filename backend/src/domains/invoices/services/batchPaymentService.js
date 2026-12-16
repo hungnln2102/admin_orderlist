@@ -22,6 +22,7 @@ const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { getAvailableSuffix } = require("@/domains/payments/services/slotSuffixService");
 const { getOrderPrefix, resolveOrdersWithCatalogPrices } = require("@/domains/products/services/catalogPricingService");
 const { calculateNewExpiry } = require("@/domains/orders/services/orderPaymentService");
+const { assertNoPartialPayment } = require("@/domains/orders/services/orderReceiptCycle");
 const { ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
 const { buildVietQrImageUrl } = require("@/utils/qrUrl");
 
@@ -80,6 +81,7 @@ async function createBatchPaymentRequest({
       throw new Error(`Không tìm thấy các đơn hàng: ${missing.join(", ")}`);
     }
 
+    orders.forEach(assertNoPartialPayment);
     const invalidOrders = orders.filter((o) => !PAYABLE_STATUSES.includes(o.status));
     if (invalidOrders.length > 0) {
       const invalidDetails = invalidOrders.map((o) => `${o.id_order} (${o.status})`).join(", ");
@@ -517,6 +519,7 @@ async function fulfillRemainingBatchOrders(batchIdOrCode) {
       .forUpdate();
 
     // Lọc ra các đơn CHƯA hoàn tất (status !== PAID)
+    subOrders.forEach(assertNoPartialPayment);
     const pendingOrders = subOrders.filter(
       (o) => o.status !== ORDER_STATUS.PAID && o.status !== "Đã Thanh Toán"
     );

@@ -30,6 +30,28 @@ function transferWindow(occurredAt) {
   return [-1, 1].map((sign) => new Date(time + sign * TRANSFER_MATCH_WINDOW_MS).toISOString());
 }
 
+async function matchManualTransferCategoryInTrx(trx, log, transfer) {
+  if (log[T.CATEGORY_SOURCE] === "MANUAL") return null;
+  const counterpartyKey = log[T.DIRECTION] === "OUTFLOW" ? "destinationAccountNumber" : "sourceAccountNumber";
+  const counterparty = transfer[counterpartyKey];
+  if (typeof counterparty !== "string" || !/^\d{4,20}$/.test(counterparty)) return null;
+
+  const history = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+    .where(T.FINANCIAL_ACCOUNT_ID, log[T.FINANCIAL_ACCOUNT_ID])
+    .where(T.DIRECTION, log[T.DIRECTION])
+    .where(T.CATEGORY_SOURCE, "MANUAL")
+    .whereIn(T.SOURCE, [VPBANK_SOURCE, "VPBANK_EMAIL_SYNC"])
+    .whereIn(T.CATEGORY_ID, trx(TABLES.PERSONAL_SPENDING_CATEGORIES).where(C.IS_ACTIVE, true).select(C.ID))
+    .whereRaw("?? #>> ? = ?", [T.METADATA, ["vpbankTransfer", counterpartyKey], counterparty])
+    .whereRaw("(?? #>> ?) ~ '^[1-9][0-9]*$'", [T.METADATA, ["vpbankTransfer", "emailReceiptId"]])
+    .distinct(T.CATEGORY_ID, trx.raw("?? #>> ? as ??", [T.METADATA, ["vpbankTransfer", "beneficiaryName"], "beneficiaryName"]));
+
+  // Transfer emails lack a bank identifier. Never choose between conflicting matches.
+  const categoryIds = new Set(history.map((row) => row[T.CATEGORY_ID]));
+  const names = new Set([transfer, ...history].map((row) => normalizeText(row.beneficiaryName)).filter(Boolean));
+  return categoryIds.size === 1 && names.size <= 1 ? history[0][T.CATEGORY_ID] : null;
+}
+
 async function linkPersonalVpbankTransferInTrx(trx, account, log) {
   if (!log || log[T.METADATA]?.vpbankTransfer || account[A.ACCOUNT_SCOPE] !== "PERSONAL") return;
   const accountNumber = normalizeDigits(account[A.ACCOUNT_NUMBER]);
@@ -68,10 +90,17 @@ async function linkPersonalVpbankTransferInTrx(trx, account, log) {
   const candidates = exactLogs.length ? exactLogs : matchingLogs.filter((row) => !row[T.BUSINESS_KEY]?.includes(":REF:") || !references.length);
   if (candidates.length !== 1 || candidates[0][T.ID] !== log[T.ID]) return;
 
+  const matchedCategoryId = await matchManualTransferCategoryInTrx(trx, log, transfer);
   await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, log[T.ID]).update({
     [T.METADATA]: { ...log[T.METADATA], vpbankTransfer: { ...transfer, emailReceiptId: receipt[E.ID] } },
     [T.UPDATED_AT]: trx.fn.now(),
   });
+  if (matchedCategoryId) {
+    // Recheck at write time because a manual edit may have committed during reconciliation.
+    await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, log[T.ID])
+      .whereNot(T.CATEGORY_SOURCE, "MANUAL")
+      .update({ [T.CATEGORY_ID]: matchedCategoryId, [T.CATEGORY_SOURCE]: "RULE" });
+  }
   if (outgoing && transfer.sourceAccountNumber === accountNumber
       && /^\d{4,20}$/.test(String(transfer.destinationAccountNumber || ""))
       && transfer.debitAmount === transfer.creditAmount && (!transfer.currency || transfer.currency === "VND")) {

@@ -6,7 +6,8 @@
  *
  * Đảm bảo: Cập nhật trạng thái đơn, cộng ngày gia hạn, phát EventBus đều đi qua 1 điểm duy nhất.
  */
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
+const { assertNoPartialPayment } = require("./orderReceiptCycle");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { publishEventInTrx, EVENTS } = require("@/events");
 const { getVietnamDateString } = require("@/utils/time");
@@ -213,12 +214,21 @@ async function processOrderPayment(trx, order, amount, options = {}) {
     );
   }
 
+  const { cycle } = options;
+  if (!cycle) assertNoPartialPayment(order);
+  const revenueAmount = cycle ? cycle.received + cycle.credit : amount;
   const isRenewal = isRenewalOrder(order.status);
 
   // Xây dựng object update
   const updateFields = {
     status: ORDER_STATUS.PAID,
     was_paid: true,
+    ...(cycle && {
+      [COLS.ORDER_LIST.PAYMENT_CYCLE]: cycle,
+      [COLS.ORDER_LIST.CREDIT_PAID_AMOUNT]: cycle.credit,
+      [COLS.ORDER_LIST.PRICE]: cycle.price,
+      [COLS.ORDER_LIST.GROSS_SELLING_PRICE]: cycle.basePrice,
+    }),
   };
 
   let newExpiredAt = null;
@@ -237,7 +247,7 @@ async function processOrderPayment(trx, order, amount, options = {}) {
     updateFields.expired_at = newExpiredAt;
     updateFields.days = newDays;
 
-    if (amount > 0) {
+    if (!cycle && amount > 0) {
       updateFields.price = amount;
       updateFields.gross_selling_price = amount;
     }
@@ -276,6 +286,9 @@ async function processOrderPayment(trx, order, amount, options = {}) {
       id_order: updatedOrder.id_order,
       customer: updatedOrder.customer,
       amount,
+      revenueAmount,
+      transactionDate,
+      ...(cycle && { paymentCycleId: cycle.id, suffixWaivedAmount: cycle.waived, creditPaidAmount: cycle.credit }),
       cost: effectiveCost,
       isSupplierMavryk,
       supply_id: supplyId,
@@ -314,7 +327,7 @@ async function processOrderPayment(trx, order, amount, options = {}) {
         productName: updatedOrder.product_name || updatedOrder.package_name || updatedOrder.id_product,
         slot: updatedOrder.slot,
         information_order: updatedOrder.information_order,
-        price: amount,
+        price: revenueAmount,
         cost: effectiveCost,
         isSupplierMavryk,
       },

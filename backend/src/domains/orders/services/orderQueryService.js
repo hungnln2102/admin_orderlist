@@ -6,6 +6,7 @@ const { resolveOrderCatalogPricing, getOrderPrefix, selectCatalogPrice } = requi
 const { getVietnamDateString } = require("@/utils/time");
 const { orderTable, orderRecord, projectOrders, supplierLogOrderColumn } = require("./orderStorage");
 
+const { MATCHABLE_ORDER_STATUSES, paymentSnapshot, paymentAmounts } = require("./orderReceiptCycle");
 const O_COLS = COLS.ORDER_LIST;
 const LOG = COLS.SUPPLIER_ORDER_COST_LOG;
 
@@ -160,7 +161,8 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
   if (orderCodes.length > 0) {
     try {
       const allocations = await queryDb(TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
-        .whereIn("target_code", orderCodes)
+        .whereIn(COLS.PAYMENT_RECEIPT_ALLOCATIONS.TARGET_CODE, orderCodes)
+        .where(COLS.PAYMENT_RECEIPT_ALLOCATIONS.ALLOCATION_TYPE, "ORDER")
         .groupBy("target_code")
         .select("target_code", queryDb.raw("COALESCE(SUM(amount), 0)::numeric as total_allocated"));
       for (const a of allocations) {
@@ -236,8 +238,16 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
     }
 
     const isPaid = statusUpper === ORDER_STATUS.PAID || statusUpper === "ĐÃ THANH TOÁN" || Boolean(order.was_paid);
-    const allocatedAmount = webhookAmountMap.get(order.id_order);
-    const webhookAmount = allocatedAmount != null ? allocatedAmount : (isPaid ? Number(effectivePrice || order.price || 0) : 0);
+    const payable = MATCHABLE_ORDER_STATUSES.includes(order.status);
+    const cycle = order.order_kind !== "purchase" && (payable || order[O_COLS.PAYMENT_CYCLE])
+      ? paymentSnapshot(order, isRenewRequired && matchedVariant ? effectiveGrossPrice : 0) : null;
+    const amounts = cycle ? paymentAmounts(cycle) : null;
+    if (cycle && !cycle.settled) {
+      effectivePrice = cycle.price;
+      effectiveGrossPrice = cycle.basePrice;
+    }
+    const webhookAmount = cycle ? cycle.received :
+      (webhookAmountMap.get(order.id_order) ?? (isPaid ? Number(effectivePrice || order.price || 0) : 0));
 
     const enriched = {
       ...order,
@@ -249,12 +259,13 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
       gross_selling_price: effectiveGrossPrice,
       is_variant_inactive: isRenewRequired && !isVariantActive,
       webhook_amount: webhookAmount,
-      batch_payment: isPaid ? batchPaymentMap.get(order.id_order) : undefined,
+      ...amounts,
+      batch_payment: isPaid && !cycle ? batchPaymentMap.get(order.id_order) : undefined,
     };
 
     const isImport = order.order_kind === "purchase";
 
-    if (isRenewRequired && !isVariantActive) {
+    if (amounts?.has_partial_payment || (isRenewRequired && !isVariantActive)) {
       enriched.vietqr_url = null;
     } else if (isImport && supplier && (supplier.number_bank || supplier.numberBank)) {
       const bin = supplier.bin_bank || supplier.binBank || "970422";
@@ -270,7 +281,7 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
         type: "supplier",
       };
     } else if (defaultShopBankInfo) {
-      const amount = Math.round(effectivePrice);
+      const amount = Math.round(payable && amounts ? amounts.remaining_amount : effectivePrice);
       enriched.vietqr_url = buildVietQrImageUrl({ bankCode: defaultShopBankInfo.bin, accountNumber: defaultShopBankInfo.accNum, amount, accountName: defaultShopBankInfo.accName });
       enriched.bank_info = {
         bank_name: defaultShopBankInfo.bankName,
@@ -342,6 +353,9 @@ async function attachSupplierInfo(order, trx) {
  */
 async function attachVietQrToOrder(order, trx) {
   if (!order) return order;
+  if (order[O_COLS.PAYMENT_CYCLE]?.settled === false) {
+    return { ...order, ...paymentAmounts(order[O_COLS.PAYMENT_CYCLE]), vietqr_url: null };
+  }
   try {
     const isImport = order.order_kind === "purchase";
 

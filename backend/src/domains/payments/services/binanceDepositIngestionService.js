@@ -1,5 +1,6 @@
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
+const { hasPartialPayment } = require("@/domains/orders/services/orderReceiptCycle");
 const { RECEIPT_STATUS, TRANSFER_TYPE, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
 const { publishEventInTrx, EVENTS } = require("@/events");
 const { getVietnamDateString } = require("@/utils/time");
@@ -114,7 +115,7 @@ async function recordBinanceDepositInTrx(trx, deposit, { effectiveRate }) {
     .orderBy(O.ID, "asc")
     .forUpdate();
 
-  const matchedOrder = candidates.length === 1 ? candidates[0] : null;
+  const matchedOrder = candidates.length === 1 && !hasPartialPayment(candidates[0]) ? candidates[0] : null;
   const appliedRate = matchedOrder && Number(matchedOrder[O.USDT_EXCHANGE_RATE]) > 0
     ? Number(matchedOrder[O.USDT_EXCHANGE_RATE])
     : effectiveRate;

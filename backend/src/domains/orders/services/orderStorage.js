@@ -48,6 +48,7 @@ function projectOrders(purchase) {
   ]));
   // Keep the same searchable representation for both product identifiers.
   delete projection[O.ID_PRODUCT];
+  if (purchase) projection[O.PAYMENT_CYCLE] = db.raw("null::jsonb");
   return query.select(projection,
     db.raw("CAST(?? AS text) AS ??", [purchase ? P.PRODUCT_ID : O.ID_PRODUCT, O.ID_PRODUCT]),
     db.raw("CAST(? AS text) AS ??", [purchase ? "purchase" : "sales", "order_kind"])

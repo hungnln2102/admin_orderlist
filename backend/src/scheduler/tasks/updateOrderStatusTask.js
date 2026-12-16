@@ -25,6 +25,9 @@ async function updateOrderStatusTask(trigger = "cron") {
       for (const purchase of [false, true]) {
         const column = purchase ? COLS.PURCHASE_ORDERS : COLS.ORDER_LIST;
         expiredCount += await orderTable(trx, purchase)
+          .modify((query) => {
+            if (!purchase) query.whereRaw("?? ->> 'settled' IS DISTINCT FROM 'false'", [column.PAYMENT_CYCLE]);
+          })
           .whereRaw(`(??::date - ${todaySql}) < 0`, [column.EXPIRED_AT])
           .whereIn(column.STATUS, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED, "Đã Thanh Toán", "Cần Gia Hạn"])
           .update({ [column.STATUS]: ORDER_STATUS.EXPIRED });
@@ -32,7 +35,10 @@ async function updateOrderStatusTask(trigger = "cron") {
         renewalCount += await orderTable(trx, purchase)
           .whereRaw(`(??::date - ${todaySql}) BETWEEN 0 AND ?`, [column.EXPIRED_AT, warnDays])
           .whereIn(column.STATUS, [ORDER_STATUS.PAID, "Đã Thanh Toán"])
-          .update({ [column.STATUS]: ORDER_STATUS.RENEW_REQUIRED });
+          .update({
+            [column.STATUS]: ORDER_STATUS.RENEW_REQUIRED,
+            ...(!purchase && { [column.PAYMENT_CYCLE]: null, [column.CREDIT_PAID_AMOUNT]: 0 }),
+          });
       }
       console.log(`[CRON 0H] Expiration transition completed for ${expiredCount} orders.`);
       console.log(`[CRON 0H] Renewal transition completed for ${renewalCount} orders.`);

@@ -110,6 +110,9 @@ export const OrderTable: React.FC<OrderTableProps> = ({
           : "border-rose-500/40 bg-rose-500/15 text-rose-300 font-semibold";
 
   const renderMobileWorkflowButtons = (order: Order, isMavn: boolean) => {
+    if (order.has_partial_payment) {
+      return <span className="mr-auto text-xs text-amber-300">Còn thiếu {formatMoney(Number(order.remaining_amount))}</span>;
+    }
     const isMavnRenewable =
       isMavn &&
       (order.status === ORDER_STATUS.RENEW_REQUIRED ||
@@ -255,7 +258,9 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                 const webhookAmount = rawWebhookAmount != null
                   ? Number(rawWebhookAmount)
                   : (isPaid ? Number(order.price || 0) : 0);
-                const webhookDelta = order.batch_payment
+                const webhookDelta = order.remaining_amount != null
+                  ? -Number(order.remaining_amount)
+                  : order.batch_payment
                   ? order.batch_payment.received - order.batch_payment.expected
                   : Number(webhookAmount) - Number(order.price || 0);
 
@@ -389,7 +394,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
                       {/* Status Badge */}
                       <td className="py-3.5 px-2 text-center whitespace-nowrap overflow-hidden">
-                        {renderStatusBadge(order.status)}
+                        {renderStatusBadge(order.status, order.has_partial_payment)}
                       </td>
 
                       {/* Action Buttons */}
@@ -459,6 +464,14 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                           Gia Hạn
                                         </button>
                                       )
+                                    );
+                                  }
+
+                                  if (order.has_partial_payment) {
+                                    return (
+                                      <span className="text-xs text-slate-300">
+                                        Đã thanh toán <b className="font-mono text-emerald-300">{formatMoney(Number(order.paid_amount))}</b>. Phân bổ biên lai tiếp theo tại mục Biên lai.
+                                      </span>
                                     );
                                   }
 
@@ -532,7 +545,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                 <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
                                   <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ BÁN</div>
                                   <div className="font-bold text-emerald-400 text-xs font-mono">
-                                    {formatMoney(Number(order.price || 0))}
+                                    {formatMoney(Number(order.has_partial_payment ? order.payment_price : order.price) || 0)}
                                   </div>
                                 </div>
                               )}
@@ -547,7 +560,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                               {!isMavn && (
                                 <>
                                   <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CÒN THIẾU</div>
+                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{webhookDelta > 0 ? "DƯ" : "CÒN THIẾU"}</div>
                                     <div
                                       className={`font-bold text-xs font-mono ${webhookDelta < 0
                                           ? "text-rose-400"
@@ -556,7 +569,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                             : "text-emerald-400"
                                         }`}
                                     >
-                                      {formatMoney(webhookDelta)}
+                                      {formatMoney(Math.abs(webhookDelta))}
                                     </div>
                                   </div>
 
@@ -685,7 +698,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                         )}
                       </td>
                       <td className="px-2.5 py-2 text-center whitespace-nowrap">
-                        {renderStatusBadge(order.status)}
+                        {renderStatusBadge(order.status, order.has_partial_payment)}
                       </td>
                     </tr>
                   );
@@ -728,7 +741,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                           {isMavn ? getSupplierDisplayName(order) : order.customer || "Khách Vãng Lai"}
                         </span>
                       </div>
-                      <div className="shrink-0">{renderStatusBadge(order.status)}</div>
+                      <div className="shrink-0">{renderStatusBadge(order.status, order.has_partial_payment)}</div>
                     </div>
 
                     {/* Line 2: Tên sản phẩm | Giá Tag */}
@@ -853,7 +866,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                     >
                       #{order.id_order}
                     </span>
-                    <div>{renderStatusBadge(order.status)}</div>
+                    <div>{renderStatusBadge(order.status, order.has_partial_payment)}</div>
                   </div>
 
                   {/* Main Product & Customer Info */}

@@ -1,6 +1,7 @@
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
+const { hasPartialPayment, paymentAmounts } = require("@/domains/orders/services/orderReceiptCycle");
 const { RECEIPT_STATUS, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
 const { processCompleteOrder } = require("@/domains/orders/services/orderService");
 const { creditFinancialAccount } = require("@/domains/wallets/services/walletService");
@@ -107,7 +108,7 @@ if (matchedBatch) {
     allocMap.get(code) + (index === orderCodes.length - 1 ? slotSuffix : 0));
   if (!subOrders.length || ordersByCode.size !== orderCodes.length ||
       allocMap.size !== orderCodes.length ||
-      subOrders.some((order) => !order || !PAYABLE_STATUSES.includes(order.status) ||
+      subOrders.some((order) => !order || hasPartialPayment(order) || !PAYABLE_STATUSES.includes(order.status) ||
         Number(order[COLS.ORDER_LIST.CREDIT_PAID_AMOUNT] || 0) > 0) ||
       amounts.some((amount) => !Number.isFinite(amount) || amount < 0) ||
       amounts.reduce((sum, amount) => sum + amount, 0) !== transferAmount) {
@@ -234,13 +235,30 @@ const candidates = await getOrderTable(trx)
   .modify(excludeLegacyPurchases)
   .where((query) => {
     query.whereRaw("?? - COALESCE(??, 0) = ?", [price, creditPaid, transferAmount])
+      .orWhereRaw(`(?? ->> 'settled' = 'false' AND ? IN (
+        ??, ?? - COALESCE(??, 0) - (?? ->> 'received')::numeric,
+        ?? - COALESCE(??, 0) - (?? ->> 'received')::numeric
+      ))`, [
+        orderColumns.PAYMENT_CYCLE, transferAmount, price,
+        price, creditPaid, orderColumns.PAYMENT_CYCLE,
+        grossPrice, creditPaid, orderColumns.PAYMENT_CYCLE,
+      ])
       .orWhereIn(orderColumns.STATUS, renewalStatuses);
   })
   .orderBy(orderColumns.ID)
   .forUpdate();
 
 const matches = [];
+let partialMatch = false;
 for (const order of candidates) {
+  if (hasPartialPayment(order)) {
+    const cycle = order[orderColumns.PAYMENT_CYCLE];
+    const amounts = paymentAmounts(cycle);
+    if ([cycle.price, cycle.price - cycle.credit, amounts.remaining_amount, amounts.base_remaining_amount].includes(transferAmount)) {
+      partialMatch = true;
+    }
+    continue;
+  }
   const appliedCredit = Number(order[creditPaid] || 0);
   let expectedPrice = Number(order[price]);
   let renewalPricing;
@@ -257,8 +275,11 @@ for (const order of candidates) {
   if (expectedPrice - appliedCredit === transferAmount) matches.push({ order, renewalPricing });
 }
 
-if (matches.length > 1) {
+if (matches.length > 1 || (partialMatch && matches.length)) {
   return { success: true, matched: false, receiptId, amount: transferAmount, reason: "AMBIGUOUS_ORDER_AMOUNT", financeDelta: unmatchedFinanceDelta };
+}
+if (partialMatch) {
+  return { success: true, matched: false, receiptId, amount: transferAmount, reason: "PARTIAL_ORDER_PAYMENT", financeDelta: unmatchedFinanceDelta };
 }
 const matchedOrder = matches[0]?.order;
 const renewalPricing = matches[0]?.renewalPricing;

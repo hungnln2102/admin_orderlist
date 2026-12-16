@@ -18,7 +18,9 @@ import {
   getFinanceSummary,
   getFixedCosts,
   getMatchableOrders,
+  type MatchableOrder,
 } from "../api/invoicesApiClient";
+import { StatusBadge } from "@/features/orders/components/StatusBadge";
 import { CurrencyInputVN, CustomSelect } from "@/shared/components";
 import { apiClient } from "@/shared/api/apiClient";
 import type { FinanceSummaryData } from "@/features/finance/types";
@@ -183,8 +185,8 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const paymentKeys = useRef(new Map<string, string>());
   const [error, setError] = useState<string | null>(null);
-  const [matchedOrder, setMatchedOrder] = useState<any | null>(null);
-  const [searchingOrder, setSearchingOrder] = useState<boolean>(false);
+  const [matchedOrder, setMatchedOrder] = useState<MatchableOrder | null>(null);
+  const [orderLookup, setOrderLookup] = useState<"idle" | "loading" | "loaded" | "error">("idle");
   const [supplierCosts, setSupplierCosts] = useState<SupplierCostLogItem[]>([]);
   const [supplierCostId, setSupplierCostId] = useState("");
   const [supplierLookup, setSupplierLookup] = useState<"idle" | "loading" | "loaded" | "error">("idle");
@@ -195,9 +197,13 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
 
   const generateRandomImportId = () => `IMP-${Math.floor(100 + Math.random() * 900)}`;
   const supplierCost = supplierCosts.find((cost) => String(cost.id) === supplierCostId);
-  const allocationLimit = allocationType === "SUPPLIER_ORDER"
-    ? Math.min(availableAmount, supplierCost?.remaining_debt ?? 0)
-    : availableAmount;
+  const orderCode = targetCode.trim().replace(/^#/, "").toUpperCase();
+  const exactOrder = allocationType === "ORDER" && matchedOrder?.orderCode.toUpperCase() === orderCode
+    ? matchedOrder : null;
+  const allocationLimit = Math.min(availableAmount,
+    allocationType === "ORDER" ? exactOrder?.remaining_amount ?? 0
+      : allocationType === "SUPPLIER_ORDER" ? supplierCost?.remaining_debt ?? 0
+      : availableAmount);
 
   useEffect(() => {
     setSupplierCosts([]);
@@ -238,39 +244,39 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   }, [allocationType, availableAmount, isOpen, targetCode]);
 
   useEffect(() => {
-    if (allocationType !== "ORDER" || !targetCode.trim()) {
-      setMatchedOrder(null);
+    setMatchedOrder(null);
+    if (!isOpen || allocationType !== "ORDER" || !orderCode) {
+      setOrderLookup("idle");
       return;
     }
 
+    setOrderLookup("loading");
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = setTimeout(async () => {
       try {
-        setSearchingOrder(true);
-        const res = await getMatchableOrders({ query: targetCode.trim(), limit: 5 });
+        const res = await getMatchableOrders({ query: orderCode, limit: 5, signal });
         const json = await res.json();
-        if (json.success && Array.isArray(json.data)) {
-          const exact = json.data.find(
-            (o: any) => String(o.id_order || o.orderCode || "").toUpperCase() === targetCode.trim().toUpperCase()
-          );
-          if (exact) {
-            setMatchedOrder(exact);
-            const orderPrice = Number(exact.price || exact.gross_selling_price || 0);
-            if (orderPrice > 0) {
-              setAmount(String(Math.min(availableAmount, orderPrice)));
-            }
-          } else {
-            setMatchedOrder(null);
-          }
+        if (signal.aborted) return;
+        if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error();
+        const orders: MatchableOrder[] = json.data;
+        const exact = orders.find((order) => order.orderCode.toUpperCase() === orderCode);
+        if (exact && !Number.isFinite(exact.remaining_amount)) throw new Error();
+        if (exact && exact.remaining_amount > 0) {
+          setMatchedOrder(exact);
+          setAmount(String(Math.min(availableAmount, exact.remaining_amount)));
         }
+        setOrderLookup("loaded");
       } catch {
-        setMatchedOrder(null);
-      } finally {
-        setSearchingOrder(false);
+        if (!signal.aborted) setOrderLookup("error");
       }
     }, 400);
 
-    return () => clearTimeout(timer);
-  }, [targetCode, allocationType, availableAmount]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [orderCode, allocationType, availableAmount, isOpen, receipt?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -416,8 +422,8 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
       return;
     }
 
-    if (allocationType === "ORDER" && !targetCode.trim()) {
-      setError("Vui lòng nhập Mã đơn hàng.");
+    if (allocationType === "ORDER" && !exactOrder) {
+      setError("Vui lòng nhập đúng mã đơn còn thiếu tiền.");
       return;
     }
     if (allocationType === "SUPPLIER_ORDER" &&
@@ -427,12 +433,9 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
       return;
     }
 
-    if (allocationType === "ORDER" && matchedOrder) {
-      const orderPrice = Number(matchedOrder.price || matchedOrder.gross_selling_price || 0);
-      if (orderPrice > 0 && allocAmount > orderPrice) {
-        setError(`Số tiền phân bổ (${formatCurrency(allocAmount)}) vượt quá giá trị đơn hàng (${formatCurrency(orderPrice)}).`);
-        return;
-      }
+    if (allocationType === "ORDER" && allocAmount > allocationLimit) {
+      setError(`Số tiền phân bổ vượt số còn thiếu (${formatCurrency(allocationLimit)}).`);
+      return;
     }
 
     if (allocationType === "EXTERNAL_IMPORT" && !supplierName.trim()) {
@@ -464,7 +467,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         ? (importId.trim() || generateRandomImportId())
         : allocationType === "SUPPLIER_ORDER"
         ? supplierCostId
-        : (allocationType === "ORDER" ? targetCode.trim() : null);
+        : (exactOrder?.orderCode ?? null);
 
       const allocation = {
         allocation_type: allocationType,
@@ -473,7 +476,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         note: finalNote,
       };
       let idempotencyKey: string | undefined;
-      if (allocationType === "PERSONAL_DEBT") {
+      if (allocationType === "PERSONAL_DEBT" || allocationType === "ORDER") {
         const request = JSON.stringify([receipt.id, allocation]);
         idempotencyKey = paymentKeys.current.get(request) ?? crypto.randomUUID();
         paymentKeys.current.set(request, idempotencyKey);
@@ -779,9 +782,9 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="allocate-receipt-order-code" className="text-xs font-semibold text-slate-300">
-                  {allocationType === "SUPPLIER_ORDER" ? "MÃ ĐƠN HÀNG *" : "MÃ ĐƠN HÀNG KÍCH HOẠT *"}
+                  MÃ ĐƠN HÀNG *
                 </label>
-                {(searchingOrder || supplierLookup === "loading") && (
+                {(orderLookup === "loading" || supplierLookup === "loading") && (
                   <span className="text-[10px] text-cyan-400 animate-pulse">
                     Đang tra cứu đơn hàng...
                   </span>
@@ -791,7 +794,10 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
                 id="allocate-receipt-order-code"
                 type="text"
                 value={targetCode}
-                onChange={(e) => setTargetCode(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setTargetCode(e.target.value.toUpperCase());
+                  setError(null);
+                }}
                 placeholder="Nhập mã đơn (VD: MAVK4HX3Z)"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-cyan-300 font-mono font-bold placeholder-slate-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 text-sm uppercase transition-all"
               />
@@ -820,23 +826,29 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
               {allocationType === "SUPPLIER_ORDER" && supplierLookup === "error" && (
                 <p role="alert" className="mt-2 text-xs text-rose-400">Không thể tải công nợ NCC.</p>
               )}
-              {allocationType === "ORDER" && matchedOrder && (
-                <div className="mt-2.5 p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-xs space-y-1 animate-fadeIn">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-cyan-300">
-                      {matchedOrder.product_name || matchedOrder.variant_display_name || matchedOrder.id_product || "Sản phẩm"}
+              {orderLookup === "error" && (
+                <p role="alert" className="mt-2 text-xs text-rose-400">Không thể tra cứu số tiền còn thiếu. Vui lòng nhập lại mã đơn.</p>
+              )}
+              {orderLookup === "loaded" && !exactOrder && (
+                <p role="status" className="mt-2 text-xs text-slate-400">Không tìm thấy đơn còn thiếu tiền với mã này.</p>
+              )}
+              {exactOrder && (
+                <div role="status" className="mt-2.5 p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-bold text-cyan-300 break-words">
+                      {exactOrder.displayName || exactOrder.variantName || exactOrder.productId || "Sản phẩm"}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-200">
-                      {matchedOrder.status}
-                    </span>
+                    <StatusBadge status={exactOrder.status} partial={exactOrder.has_partial_payment} />
                   </div>
-                  <div className="flex items-center justify-between text-slate-400 text-[11px]">
-                    <span>Khách: <b className="text-slate-200">{matchedOrder.customer}</b></span>
-                    <span>Giá đơn: <b className="text-emerald-400 font-mono">{formatCurrency(Number(matchedOrder.price || matchedOrder.gross_selling_price || 0))}</b></span>
-                  </div>
-                  {Number(matchedOrder.price || 0) < availableAmount && (
-                    <p className="text-[10px] text-amber-300 pt-1">
-                      ⚡ Tự động giới hạn số tiền theo giá đơn để không chiếm hết số dư biên lai.
+                  <p className="text-slate-400">Khách: <b className="text-slate-200">{exactOrder.customer || "Khách lẻ"}</b></p>
+                  <dl className="grid gap-1 text-slate-300">
+                    <div className="flex justify-between gap-2"><dt>Giá đơn</dt><dd className="font-mono">{formatCurrency(exactOrder.payment_price)}</dd></div>
+                    <div className="flex justify-between gap-2"><dt>Đã thanh toán</dt><dd className="font-mono text-emerald-300">{formatCurrency(exactOrder.paid_amount)}</dd></div>
+                    <div className="flex justify-between gap-2"><dt>Còn thiếu</dt><dd className="font-mono font-bold text-amber-300">{formatCurrency(exactOrder.remaining_amount)}</dd></div>
+                  </dl>
+                  {exactOrder.base_remaining_amount != null && exactOrder.base_remaining_amount > 0 && (
+                    <p className="text-[11px] text-cyan-200">
+                      Có thể tất toán với {formatCurrency(exactOrder.base_remaining_amount)} nếu miễn hậu tố slot.
                     </p>
                   )}
                 </div>
@@ -871,22 +883,14 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
 
           {/* Amount Field */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="receipt-allocation-amount" className="text-xs font-semibold text-slate-300">
                 {allocationType === "EXTERNAL_IMPORT" ? "GIÁ TIỀN (VND) *" : "SỐ TIỀN PHÂN BỔ (VND) *"}
               </label>
               <div className="flex items-center gap-1.5">
-                {matchedOrder && (
-                  <button
-                    type="button"
-                    onClick={() => setAmount(String(Math.min(availableAmount, Number(matchedOrder.price || matchedOrder.gross_selling_price || 0))))}
-                    className="px-2 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-semibold border border-emerald-500/30 transition-all"
-                  >
-                    Giá Đơn ({formatCurrency(Number(matchedOrder.price || matchedOrder.gross_selling_price || 0))})
-                  </button>
-                )}
                 <button
                   type="button"
+                  disabled={allocationLimit < 2}
                   onClick={handleSetHalfAmount}
                   className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold border border-slate-700 transition-all"
                 >
@@ -894,21 +898,30 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={allocationLimit <= 0}
                   onClick={handleSetFullAmount}
                   className="px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[10px] font-semibold border border-cyan-500/30 transition-all"
                 >
-                  {allocationType === "SUPPLIER_ORDER" ? "Tối đa" : "100% Số Dư"}
+                  {allocationType === "SUPPLIER_ORDER" || allocationType === "ORDER" ? "Tối đa" : "100% Số Dư"}
                 </button>
               </div>
             </div>
             <CurrencyInputVN
-              value={Number(amount) || 0}
-              onChange={(val) => setAmount(val > 0 ? String(val) : "")}
+              id="receipt-allocation-amount"
+              disabled={allocationType === "ORDER" && !exactOrder}
+              value={allocationType === "ORDER" && !exactOrder ? 0 : Number(amount) || 0}
+              onChange={(val) => {
+                setAmount(val > 0 ? String(val) : "");
+                setError(null);
+              }}
               accentColor="emerald"
               suffix="₫"
               placeholder="Nhập số tiền..."
               className="px-4 py-3 rounded-2xl text-sm"
             />
+            {exactOrder && Number(amount) > allocationLimit && (
+              <p role="alert" className="mt-2 text-xs text-rose-400">Chỉ có thể phân bổ tối đa {formatCurrency(allocationLimit)}.</p>
+            )}
           </div>
 
           {/* Note Field (Ẩn khi Nhập Ngoài Luồng) */}
@@ -937,7 +950,8 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={loading || ((allocationType === "PERSONAL_DEBT" || allocationType === "INSTALLMENT") && (loadingSummary || !!summaryError))}
+              disabled={loading || (allocationType === "ORDER" && (!exactOrder || Number(amount) <= 0 || Number(amount) > allocationLimit))
+                || ((allocationType === "PERSONAL_DEBT" || allocationType === "INSTALLMENT") && (loadingSummary || !!summaryError))}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50 transition-all active:scale-95 disabled:opacity-50"
             >
               {loading ? (

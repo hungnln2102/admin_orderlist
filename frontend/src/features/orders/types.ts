@@ -2,7 +2,16 @@ import { ORDER_STATUS } from "./constants/orderStatus";
 import { ORDER_PREFIX } from "./constants/orderPrefix";
 import { parsePackageDuration, parseDateToMidnight } from "./utils/durationUtils";
 
-export interface Order {
+export interface OrderPaymentSummary {
+  payment_price: number;
+  paid_amount: number;
+  remaining_amount: number;
+  base_remaining_amount?: number | null;
+  suffix_waived_amount?: number;
+  has_partial_payment: boolean;
+}
+
+export interface Order extends Partial<OrderPaymentSummary> {
   id: number;
   id_order: string;
   order_kind?: "sales" | "purchase";
