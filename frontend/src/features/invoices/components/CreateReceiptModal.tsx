@@ -27,7 +27,7 @@ import { BatchDetailModal } from "./BatchDetailModal";
 import { BatchSubOrdersModal } from "./BatchSubOrdersModal";
 import { StatusBadge } from "@/features/orders/components/StatusBadge";
 import { CurrencyInputVN, CustomSelect } from "@/shared/components";
-import { ORDER_STATUS } from "@/features/orders/constants/orderStatus";
+import { ORDER_STATUS, ORDER_STATUS_LABELS } from "@/features/orders/constants/orderStatus";
 import {
   createInvoiceBatch,
   getInvoiceBatchSuffix,
@@ -95,14 +95,17 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
   const [selectedBankId, setSelectedBankId] = useState<string>("");
   const [loadingBanks, setLoadingBanks] = useState(false);
 
-  // Orders list (Unpaid / Renew required)
+  // Orders list (Unpaid / Renew required / Processing)
   const [matchableOrders, setMatchableOrders] = useState<MatchableOrder[]>([]);
+  const [knownOrdersByCode, setKnownOrdersByCode] = useState<Record<string, MatchableOrder>>({});
   const [loadingOrders, setLoadingOrders] = useState(false);
 
   // Batch Mode State
   const [rawOrderCodesInput, setRawOrderCodesInput] = useState<string>("");
   const [selectedOrderCodes, setSelectedOrderCodes] = useState<string[]>([]);
   const [orderSearchTerm, setOrderSearchTerm] = useState<string>("");
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
   // Slot suffix and saved batch state
   const [slotSuffix, setSlotSuffix] = useState<number>(0);
@@ -176,14 +179,27 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
     fetchBanks();
   }, [isOpen]);
 
-  // 2. Fetch Matchable Orders
+  // Debounce search term for server-side filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchTerm(orderSearchTerm.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [orderSearchTerm]);
+
+  // 2. Fetch Matchable Orders (with status & keyword filters)
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     const fetchOrders = async () => {
       setLoadingOrders(true);
       try {
-        const res = await getMatchableOrders({ limit: 150 });
-        if (res.ok) {
+        const res = await getMatchableOrders({
+          query: debouncedSearchTerm || undefined,
+          status: statusFilter,
+          limit: 150,
+        });
+        if (res.ok && !cancelled) {
           const json = await res.json();
           const ordersList: MatchableOrder[] = Array.isArray(json?.data)
             ? json.data
@@ -193,15 +209,25 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
             ? json
             : [];
           setMatchableOrders(ordersList);
+          setKnownOrdersByCode((prev) => {
+            const next = { ...prev };
+            for (const item of ordersList) {
+              if (item?.orderCode) next[item.orderCode] = item;
+            }
+            return next;
+          });
         }
       } catch (err) {
         console.error("Lỗi tải danh sách đơn chờ thanh toán:", err);
       } finally {
-        setLoadingOrders(false);
+        if (!cancelled) setLoadingOrders(false);
       }
     };
     fetchOrders();
-  }, [isOpen]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, statusFilter, debouncedSearchTerm]);
 
   // 3. Fetch Slot Suffix preview when orders change
   useEffect(() => {
@@ -270,25 +296,27 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
     setSelectedOrderCodes((prev) => Array.from(new Set([...prev, ...customerOrders])));
   };
 
-  // Filtered orders list for quick picker
+  // Filtered orders list for quick picker (client-side instant filter + server-side synced)
   const filteredOrders = useMemo(() => {
     const list = Array.isArray(matchableOrders) ? matchableOrders : [];
-    if (!orderSearchTerm.trim()) return list;
-    const q = orderSearchTerm.toLowerCase();
-    return list.filter(
-      (o) =>
+    return list.filter((o) => {
+      if (statusFilter !== "ALL" && o.status !== statusFilter) return false;
+      if (!orderSearchTerm.trim()) return true;
+      const q = orderSearchTerm.toLowerCase();
+      return (
         o.orderCode.toLowerCase().includes(q) ||
         o.customer.toLowerCase().includes(q) ||
         (o.informationOrder && o.informationOrder.toLowerCase().includes(q))
-    );
-  }, [matchableOrders, orderSearchTerm]);
+      );
+    });
+  }, [matchableOrders, orderSearchTerm, statusFilter]);
 
-  // Details of selected orders with accurate catalog price
+  // Details of selected orders with accurate catalog price (preserve details across filter changes)
   const selectedOrderObjects = useMemo(() => {
     const list = Array.isArray(matchableOrders) ? matchableOrders : [];
     const map = new Map(list.map((o) => [o.orderCode, o]));
     return (selectedOrderCodes || []).map((code) => {
-      const found = map.get(code);
+      const found = map.get(code) || knownOrdersByCode[code];
       const prefix = code.startsWith("MAVC")
         ? "MAVC"
         : code.startsWith("MAVL")
@@ -311,7 +339,7 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
         }
       );
     });
-  }, [selectedOrderCodes, matchableOrders]);
+  }, [selectedOrderCodes, matchableOrders, knownOrdersByCode]);
 
   // Base total of selected orders: Lấy đúng giá gốc từ bảng giá, TUYỆT ĐỐI KHÔNG LÀM TRÒN
   const batchBaseAmount = useMemo(() => {
@@ -609,11 +637,11 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                 {mode === "batch" ? (
                   <>
                     {/* Ô dán mã đơn hàng nhanh */}
-                    <div className="p-4 rounded-2xl bg-slate-950/40 border border-slate-800 space-y-3">
-                      <div className="flex items-center justify-between">
+                    <div className="p-3.5 rounded-2xl bg-slate-950/40 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
                         <label className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
                           <span>1. Dán Mã Đơn Hàng Cần Gộp</span>
-                          <span className="text-[10px] text-slate-400 font-normal lowercase">
+                          <span className="text-[10px] text-slate-400 font-normal lowercase hidden sm:inline">
                             (cách nhau bằng phẩy hoặc xuống dòng)
                           </span>
                         </label>
@@ -625,7 +653,7 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                               setRawOrderCodesInput("");
                               setSavedBatch(null);
                             }}
-                            className="text-[11px] text-rose-400 hover:underline cursor-pointer"
+                            className="text-[11px] text-rose-400 hover:underline cursor-pointer shrink-0"
                           >
                             Xóa hết ({selectedOrderCodes.length})
                           </button>
@@ -633,11 +661,11 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                       </div>
 
                       <textarea
-                        rows={3}
+                        rows={2}
                         placeholder="Dán mã đơn hàng tại đây: MAVCG89Q, MAVCK78X, MAVCL99P..."
                         value={rawOrderCodesInput}
                         onChange={handleTextareaChange}
-                        className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-3 text-xs font-mono text-cyan-300 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 resize-none"
+                        className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 resize-none"
                       />
                     </div>
 
@@ -702,79 +730,164 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                       )}
                     </div>
 
-                    {/* Danh sách gợi ý đơn hàng chưa thanh toán */}
+                    {/* Danh sách chọn đơn hàng theo trạng thái & khách hàng */}
                     <div className="p-4 rounded-2xl bg-slate-950/40 border border-slate-800 space-y-3">
+                      {/* Hàng 1: Tiêu đề + số lượng + chọn nhanh tất cả đang lọc */}
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                          3. Hoặc Chọn Nhanh Từ Đơn Chưa Thanh Toán
-                        </span>
-                        <div className="relative w-48">
-                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-slate-300 uppercase tracking-wider truncate">
+                            3. Chọn Từ Đơn Hàng
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80 shrink-0">
+                            {filteredOrders.length} đơn
+                          </span>
+                        </div>
+                        {filteredOrders.length > 0 && (() => {
+                          const allFilteredSelected = filteredOrders.every((o) =>
+                            selectedOrderCodes.includes(o.orderCode)
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const filteredCodes = filteredOrders.map((o) => o.orderCode);
+                                if (allFilteredSelected) {
+                                  const filteredSet = new Set(filteredCodes);
+                                  setSelectedOrderCodes((prev) => prev.filter((c) => !filteredSet.has(c)));
+                                } else {
+                                  setSelectedOrderCodes((prev) => Array.from(new Set([...prev, ...filteredCodes])));
+                                }
+                              }}
+                              className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 transition-all cursor-pointer shrink-0"
+                            >
+                              {allFilteredSelected
+                                ? `Bỏ chọn (${filteredOrders.length})`
+                                : `+ Chọn tất cả (${filteredOrders.length})`}
+                            </button>
+                          );
+                        })()}
+                      </div>
+
+                      {/* Hàng 2: Bộ lọc 12 cột cân đối, không tràn viền */}
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div className="sm:col-span-5">
+                          <CustomSelect
+                            value={statusFilter}
+                            onChange={(val) => setStatusFilter(val || "ALL")}
+                            size="sm"
+                            accent="cyan"
+                            searchable={false}
+                            className="w-full bg-slate-900 border-slate-700/80 text-xs !py-1.5"
+                            placeholder="Trạng thái..."
+                            options={[
+                              { value: "ALL", label: "Tất cả chờ thanh toán" },
+                              {
+                                value: ORDER_STATUS.RENEW_REQUIRED,
+                                label: ORDER_STATUS_LABELS[ORDER_STATUS.RENEW_REQUIRED],
+                              },
+                              {
+                                value: ORDER_STATUS.UNPAID,
+                                label: ORDER_STATUS_LABELS[ORDER_STATUS.UNPAID],
+                              },
+                              {
+                                value: ORDER_STATUS.PROCESSING,
+                                label: ORDER_STATUS_LABELS[ORDER_STATUS.PROCESSING],
+                              },
+                            ]}
+                          />
+                        </div>
+                        <div className="sm:col-span-7 relative">
+                          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                           <input
                             type="text"
-                            placeholder="Lọc mã đơn, khách..."
+                            placeholder="Tìm tên khách hàng, mã đơn..."
                             value={orderSearchTerm}
                             onChange={(e) => setOrderSearchTerm(e.target.value)}
-                            className="w-full h-7 bg-slate-900 border border-slate-700/80 rounded-lg pl-8 pr-2 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                            className="w-full h-8 bg-slate-900 border border-slate-700/80 rounded-lg pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
                           />
+                          {orderSearchTerm && (
+                            <button
+                              type="button"
+                              onClick={() => setOrderSearchTerm("")}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                              title="Xóa từ khóa"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1 divide-y divide-slate-800/50">
+                      {/* Danh sách đơn hàng */}
+                      <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
                         {loadingOrders ? (
-                          <p className="text-xs text-slate-500 text-center py-4">Đang tải danh sách đơn...</p>
+                          <p className="text-xs text-slate-500 text-center py-6">Đang tải danh sách đơn...</p>
                         ) : filteredOrders.length === 0 ? (
-                          <p className="text-xs text-slate-500 text-center py-4">Không có đơn chưa thanh toán nào</p>
+                          <p className="text-xs text-slate-500 text-center py-6">
+                            Không tìm thấy đơn phù hợp với bộ lọc hiện tại
+                          </p>
                         ) : (
                           filteredOrders.map((o) => {
                             const isChecked = selectedOrderCodes.includes(o.orderCode);
                             const displayPrice = Number(o.catalogBasePrice ?? o.price ?? 0);
+                            const orderSummary = o.displayName || o.informationOrder || "Chưa có thông tin";
                             return (
                               <div
                                 key={o.id}
-                                className={`flex items-center justify-between p-2 rounded-xl transition-all ${
+                                className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-all ${
                                   isChecked
-                                    ? "bg-cyan-500/10 border border-cyan-500/30"
-                                    : "hover:bg-slate-800/60 border border-transparent"
+                                    ? "bg-cyan-500/10 border-cyan-500/35 shadow-sm shadow-cyan-500/5"
+                                    : "bg-slate-900/40 hover:bg-slate-800/60 border-slate-800/70"
                                 }`}
                               >
-                                <label className="flex items-center gap-2.5 cursor-pointer flex-1">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => handleToggleOrder(o.orderCode)}
-                                    className="w-3.5 h-3.5 rounded text-cyan-600 focus:ring-cyan-500 bg-slate-800 border-slate-600 cursor-pointer"
-                                  />
-                                  <div>
-                                    <div className="flex items-center gap-2">
-                                      <span className="font-mono text-xs font-bold text-slate-200">
+                                <input
+                                  id={`order-pick-${o.id}`}
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => handleToggleOrder(o.orderCode)}
+                                  className="mt-1 w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 bg-slate-800 border-slate-600 cursor-pointer shrink-0"
+                                />
+                                <div className="flex-1 min-w-0 space-y-1">
+                                  {/* Tầng 1: Mã đơn + Badges (trái) | Giá tiền (phải) */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label
+                                      htmlFor={`order-pick-${o.id}`}
+                                      className="flex items-center gap-1.5 flex-wrap cursor-pointer min-w-0"
+                                    >
+                                      <span className="font-mono text-xs font-bold text-slate-100">
                                         {o.orderCode}
                                       </span>
                                       {getPrefixBadge(o.orderPrefix)}
-                                      <span className="text-xs text-slate-400">
+                                      <StatusBadge status={o.status} />
+                                    </label>
+                                    <span className="text-xs font-bold text-emerald-400 font-mono shrink-0">
+                                      {formatCurrency(displayPrice)}
+                                    </span>
+                                  </div>
+
+                                  {/* Tầng 2: Tên khách + sản phẩm (trái) | +Tất cả của khách (phải) */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label
+                                      htmlFor={`order-pick-${o.id}`}
+                                      className="text-[11px] text-slate-400 truncate cursor-pointer min-w-0"
+                                    >
+                                      <span className="text-slate-200 font-medium">
                                         {o.customer || "Khách lẻ"}
                                       </span>
-                                    </div>
-                                    <p className="text-[11px] text-slate-500 truncate max-w-sm">
-                                      {o.displayName || o.informationOrder || "Chưa có thông tin"}
-                                    </p>
+                                      <span className="mx-1.5 text-slate-600">•</span>
+                                      <span className="text-slate-400">{orderSummary}</span>
+                                    </label>
+                                    {o.customer && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSelectAllByCustomer(o.customer)}
+                                        className="text-[10px] text-cyan-400/90 hover:text-cyan-300 px-2 py-0.5 rounded-md bg-slate-800/90 hover:bg-slate-700 border border-slate-700/60 transition-all cursor-pointer shrink-0"
+                                        title={`Chọn toàn bộ đơn của khách ${o.customer}`}
+                                      >
+                                        +Tất cả của khách
+                                      </button>
+                                    )}
                                   </div>
-                                </label>
-
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-emerald-400 font-mono">
-                                    {formatCurrency(displayPrice)}
-                                  </span>
-                                  {o.customer && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSelectAllByCustomer(o.customer)}
-                                      className="text-[10px] text-cyan-400/80 hover:text-cyan-300 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition-all cursor-pointer"
-                                      title={`Chọn toàn bộ đơn của khách ${o.customer}`}
-                                    >
-                                      +Tất cả của khách
-                                    </button>
-                                  )}
                                 </div>
                               </div>
                             );

@@ -19,8 +19,8 @@ router.get("/", async (req, res) => {
 // GET /api/invoices/matchable-orders - Lấy danh sách đơn hàng chưa thanh toán để gợi ý gán biên lai
 router.get("/matchable-orders", async (req, res) => {
   try {
-    const { q, limit } = req.query;
-    const orders = await invoiceService.getMatchableOrders({ q, limit });
+    const { q, status, limit } = req.query;
+    const orders = await invoiceService.getMatchableOrders({ q, status, limit });
     res.json({ success: true, data: orders });
   } catch (err) {
     console.error("[Invoices API] Lỗi lấy danh sách đơn chờ thanh toán:", err);

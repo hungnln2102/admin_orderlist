@@ -4,9 +4,18 @@ export function getShopBankAccounts(): Promise<Response> {
   return apiClient("/api/wallets/shop-bank-accounts");
 }
 
-export function getMatchableOrders({ query, limit }: { query?: string; limit: number }): Promise<Response> {
+export function getMatchableOrders({
+  query,
+  status,
+  limit,
+}: {
+  query?: string;
+  status?: string;
+  limit: number;
+}): Promise<Response> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (query) params.set("q", query);
+  if (status && status !== "ALL") params.set("status", status);
   return apiClient(`/api/invoices/matchable-orders?${params.toString()}`);
 }
 

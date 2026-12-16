@@ -262,8 +262,19 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
  */
 const allocateReceipt = (...args) => receiptAllocationService.allocateReceipt(...args);
 
-async function getMatchableOrders({ q = "", limit = 50 } = {}) {
+const MATCHABLE_ORDER_STATUSES = [
+  ORDER_STATUS.UNPAID,
+  ORDER_STATUS.RENEW_REQUIRED,
+  ORDER_STATUS.PROCESSING,
+];
+
+async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
   const limitNum = Math.max(1, Math.min(200, Number(limit) || 50));
+  const normalizedStatus = String(status || "").trim().toUpperCase();
+  const statusFilter = MATCHABLE_ORDER_STATUSES.includes(normalizedStatus)
+    ? [normalizedStatus]
+    : MATCHABLE_ORDER_STATUSES;
+
   let query = db(TABLES.ORDER_LIST)
     .select(
       "id",
@@ -275,7 +286,7 @@ async function getMatchableOrders({ q = "", limit = 50 } = {}) {
       "information_order",
       "id_product"
     )
-    .whereIn("status", [ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED, ORDER_STATUS.PROCESSING])
+    .whereIn("status", statusFilter)
     .whereNotNull("id_order")
     .modify(excludeLegacyPurchases)
     .whereRaw("TRIM(id_order) != ''");
