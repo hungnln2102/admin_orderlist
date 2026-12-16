@@ -28,3 +28,17 @@
 - `npm.cmd run build` frontend đạt. Chromium thực với API giả lập ở 1440×900 và 390×900 đạt: nhập mã, đổi mã nhanh, tự điền/nút 50%/tối đa, chặn vượt, lỗi mạng và thử lại giữ khóa, hiển thị dư nợ đúng kỳ, không tràn ngang form. Chưa nghiệm thu trình duyệt với backend production.
 - Rà soát bảo mật đã phát hiện và sửa lỗi gửi lặp khi tạo biên lai trực tiếp. Kiểm tra UTF-8/BOM/ký tự thay thế/Mojibake trên đúng các file của phạm vi đạt; script chuẩn không tồn tại trong repo. Giữ nguyên hai file VPBank đã sửa từ trước và nội dung báo cáo trước mục này.
 - Điều kiện đưa vào sử dụng: áp dụng migration mới trên môi trường đích trước khi chạy backend mới và phát hành frontend đồng bộ. Không hạ schema sau khi đã có phân bổ theo kỳ; giữ nguyên lịch sử để đối soát.
+
+## Đơn hàng · QR thanh toán số tiền còn thiếu
+
+- Đã được duyệt Spec-Kit + Pre-Flight bổ sung bằng “ok”. Sửa thiếu sót của bản trước: backend trả QR rỗng và modal thay khung QR bằng thông tin công nợ khi đơn đã thu một phần.
+- `orderQueryService` tạo QR từ `remaining_amount`, kèm mã đơn. Dùng ngân hàng SHOP đang hoạt động, chưa xóa, có STK và mã ngân hàng hợp lệ; ưu tiên tài khoản mặc định. Với khoản trả dở, đọc lại cấu hình ngân hàng thay vì dùng cache hoặc tài khoản viết sẵn. Dùng chung luồng này cho danh sách, chi tiết và kết quả cập nhật đơn.
+- `OrderDetailModal` hiển thị cả giá đơn/đã thanh toán/còn thiếu và QR. Ví dụ đã thu 450.000đ cho đơn 900.002đ thì QR thu tiếp 450.002đ. VietQR chính và SePay dự phòng dùng cùng số còn thiếu, ngân hàng và mã đơn; chức năng sao chép lấy ảnh đang hiển thị. Có nút thử lại nếu hai nguồn ảnh đều lỗi; QR đổi khi số còn thiếu đổi. Giữ ẩn quy đổi USDT cho đơn trả dở.
+- Đơn tất toán, bị hủy, gia hạn có sản phẩm ngừng hoạt động hoặc thiếu cấu hình hợp lệ không hiện QR thu tiếp. Không thay đổi schema, không có migration mới cho phần QR này.
+- Webhook giữ khoản trả tiếp ở trạng thái chưa phân bổ khi trùng dư nợ hoặc nội dung chứa mã đơn trả dở, kể cả xung đột với đợt gộp. Mã MBP rõ ràng vẫn khớp đúng đợt gộp khi không có mã đơn trả dở xung đột. Không tự cộng thêm tiền ngân hàng khi phân bổ biên lai đã nhận.
+- PostgreSQL riêng `admin_orderlist_qr_test_20261216_c726d2`, dựng từ 81 migration: `node tests/run-integration.js tests/integration/order_receipt_cycles.test.js` đạt 17/17. Bao gồm QR 450.002đ/mã đơn/ngân hàng trên list/detail/updateOrder, tắt ngân hàng sau cache, ngừng sản phẩm, tất toán, chuyển tiếp đổi dư nợ, trùng số tiền với batch và mã MBP tường minh.
+- Kiểm thử đơn vị QR, batch, hậu tố và giá gia hạn đạt 26/26: `node --test tests/unit/qrUrl.test.js tests/unit/batchPaymentReconciliation.test.js tests/unit/slotSuffixImmutability.test.js tests/unit/catalogRenewalPricing.test.js`.
+- Chromium với API giả lập ở 1440px và 390px đạt: QR 450.002đ, dự phòng SePay, sao chép PNG đang hiển thị, cập nhật còn thiếu 200.002đ, lỗi cả hai nguồn và thử lại, thiếu ngân hàng/đã đủ/đã hủy/ngừng hoạt động ẩn QR. Kiểm tra dùng 11 yêu cầu ảnh cho mỗi kích thước; không chuyển tiền thật.
+- Rà soát bảo mật không phát hiện lỗi chặn trong bốn file thay đổi. Cú pháp backend và `git diff --check` đạt. Repo vẫn thiếu `scripts/scan_text_errors.py`; kiểm tra tương đương UTF-8/BOM/ký tự thay thế/Mojibake trên đúng các file thay đổi.
+- Phạm vi thực hiện là mã nguồn cục bộ và database thử riêng. Chưa triển khai hoặc xác minh production.
+- Kết quả cuối: `npm.cmd run build` frontend đạt; kiểm tra văn bản cả 5 file thay đổi không phát hiện lỗi. Đã xác minh 11 bảng không còn fixture rồi xóa database thử do đợt này tạo.

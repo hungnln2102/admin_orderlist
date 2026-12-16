@@ -6,7 +6,7 @@ const { resolveOrderCatalogPricing, getOrderPrefix, selectCatalogPrice } = requi
 const { getVietnamDateString } = require("@/utils/time");
 const { orderTable, orderRecord, projectOrders, supplierLogOrderColumn } = require("./orderStorage");
 
-const { MATCHABLE_ORDER_STATUSES, paymentSnapshot, paymentAmounts } = require("./orderReceiptCycle");
+const { MATCHABLE_ORDER_STATUSES, paymentSnapshot, paymentAmounts, hasPartialPayment } = require("./orderReceiptCycle");
 const O_COLS = COLS.ORDER_LIST;
 const LOG = COLS.SUPPLIER_ORDER_COST_LOG;
 
@@ -39,6 +39,18 @@ async function getDefaultShopBank(trx) {
     cachedBankTimestamp = now;
   }
   return defaultBank;
+}
+
+// A balance payment must never use a cached, disabled or personal account.
+async function getBalancePaymentBank(queryDb) {
+  const A = COLS.FINANCIAL_ACCOUNTS;
+  return queryDb(TABLES.SHOP_BANK_ACCOUNTS)
+    .where({ [A.ACCOUNT_TYPE]: "bank", [A.ACCOUNT_SCOPE]: "SHOP", [A.IS_ACTIVE]: true, [A.IS_DELETED]: false })
+    .whereRaw("NULLIF(BTRIM(??), '') IS NOT NULL", [A.ACCOUNT_NUMBER])
+    .whereRaw("COALESCE(NULLIF(BTRIM(??), ''), NULLIF(BTRIM(??), '')) IS NOT NULL", [A.BANK_BIN, A.BANK_SHORT_CODE])
+    .orderBy(A.IS_DEFAULT, "desc", "last")
+    .orderBy(A.ID)
+    .first();
 }
 
 function applyCanceledFilter(builder) {
@@ -137,22 +149,8 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
   }
 
   // 4. Lấy tài khoản ngân hàng mặc định của shop (đã có in-memory cache)
-  const defaultBank = await getDefaultShopBank(trx);
-  let defaultShopBankInfo = null;
-  if (defaultBank) {
-    const accNum = defaultBank.account_number || defaultBank.accountNumber;
-    const bin = defaultBank.bank_bin || defaultBank.bankBin || defaultBank.bank_short_code || defaultBank.bankShortCode || "MB";
-    const accName = defaultBank.account_holder || defaultBank.accountHolder || "";
-    if (accNum) {
-      defaultShopBankInfo = {
-        bin,
-        bankBin: defaultBank.bank_bin || defaultBank.bankBin || bin,
-        accNum,
-        accName,
-        bankName: defaultBank.bank_display_name || defaultBank.bankShortCode || bin,
-      };
-    }
-  }
+  const defaultBank = orders.some((order) => !hasPartialPayment(order)) ? await getDefaultShopBank(trx) : null;
+  const balanceBank = orders.some(hasPartialPayment) ? await getBalancePaymentBank(queryDb) : null;
 
   // 4b. Nạp số tiền đã khớp thanh toán qua webhook/biên lai từ payment_receipt_allocations trong 1 batch query
   const orderCodes = orders.map((o) => o.id_order).filter(Boolean);
@@ -264,9 +262,16 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
     };
 
     const isImport = order.order_kind === "purchase";
+    const partial = amounts?.has_partial_payment;
+    const bank = partial ? balanceBank : defaultBank;
+    const accNum = String(bank?.account_number || bank?.accountNumber || "").trim();
+    const bankCode = String(bank?.bank_bin || bank?.bankBin || "").trim() ||
+      String(bank?.bank_short_code || bank?.bankShortCode || "").trim() || (partial ? "" : "MB");
 
-    if (amounts?.has_partial_payment || (isRenewRequired && !isVariantActive)) {
+    if ((isRenewRequired && !isVariantActive) || cycle?.settled ||
+        (partial && (!payable || !accNum || !bankCode || !(amounts.remaining_amount > 0)))) {
       enriched.vietqr_url = null;
+      enriched.bank_info = null;
     } else if (isImport && supplier && (supplier.number_bank || supplier.numberBank)) {
       const bin = supplier.bin_bank || supplier.binBank || "970422";
       const accNum = supplier.number_bank || supplier.numberBank;
@@ -280,14 +285,18 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
         account_holder: accName,
         type: "supplier",
       };
-    } else if (defaultShopBankInfo) {
+    } else if (accNum && bankCode) {
       const amount = Math.round(payable && amounts ? amounts.remaining_amount : effectivePrice);
-      enriched.vietqr_url = buildVietQrImageUrl({ bankCode: defaultShopBankInfo.bin, accountNumber: defaultShopBankInfo.accNum, amount, accountName: defaultShopBankInfo.accName });
+      const accountName = bank.account_holder || bank.accountHolder || "";
+      enriched.vietqr_url = buildVietQrImageUrl({
+        bankCode, accountNumber: accNum, amount, accountName,
+        addInfo: partial ? order[O_COLS.ID_ORDER] : undefined,
+      });
       enriched.bank_info = {
-        bank_name: defaultShopBankInfo.bankName,
-        bank_bin: defaultShopBankInfo.bankBin,
-        account_number: defaultShopBankInfo.accNum,
-        account_holder: defaultShopBankInfo.accName,
+        bank_name: bank.bank_display_name || bank.bankShortCode || bankCode,
+        bank_bin: bankCode,
+        account_number: accNum,
+        account_holder: accountName,
         type: "shop",
       };
     }
@@ -353,8 +362,9 @@ async function attachSupplierInfo(order, trx) {
  */
 async function attachVietQrToOrder(order, trx) {
   if (!order) return order;
-  if (order[O_COLS.PAYMENT_CYCLE]?.settled === false) {
-    return { ...order, ...paymentAmounts(order[O_COLS.PAYMENT_CYCLE]), vietqr_url: null };
+  if (order[O_COLS.PAYMENT_CYCLE]) {
+    const [enriched] = await attachBatchSupplierAndQrInfo([order], trx);
+    return enriched;
   }
   try {
     const isImport = order.order_kind === "purchase";

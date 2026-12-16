@@ -24,6 +24,35 @@ const PAYABLE_STATUSES = [
 const getOrderTable = (trx) => trx(TABLES.ORDER_LIST);
 const getReceiptTable = (trx) => trx(TABLES.PAYMENT_RECEIPT);
 const getAllocationsTable = (trx) => trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS);
+const orderColumns = COLS.ORDER_LIST;
+const { CREDIT_PAID_AMOUNT: creditPaid, PRICE: price, GROSS_SELLING_PRICE: grossPrice } = orderColumns;
+
+function partialCandidates(query, note, amount) {
+  const cycle = orderColumns.PAYMENT_CYCLE;
+  query.whereRaw("?? ->> 'settled' = 'false'", [cycle]).where((match) => {
+    match.whereRaw("STRPOS(?, NULLIF(UPPER(BTRIM(??)), '')) > 0", [note, orderColumns.ID_ORDER]);
+    if (amount != null) {
+      match.orWhereRaw(`? IN (
+        ??, ?? - COALESCE(??, 0),
+        ?? - COALESCE(??, 0) - (?? ->> 'received')::numeric,
+        ?? - COALESCE(??, 0) - (?? ->> 'received')::numeric
+      )`, [
+        amount, price, price, creditPaid,
+        price, creditPaid, cycle,
+        grossPrice, creditPaid, cycle,
+      ]);
+    }
+  });
+}
+
+function matchesPartialPayment(order, note, amount) {
+  const code = String(order[orderColumns.ID_ORDER] || "").trim().toUpperCase();
+  if (code && note.includes(code)) return true;
+  if (amount == null) return false;
+  const cycle = order[orderColumns.PAYMENT_CYCLE];
+  const amounts = paymentAmounts(cycle);
+  return [cycle.price, cycle.price - cycle.credit, amounts.remaining_amount, amounts.base_remaining_amount].includes(amount);
+}
 
 async function processInboundReceiptInTrx({
   trx,
@@ -63,6 +92,7 @@ async function processInboundReceiptInTrx({
   }
 
   const batchColumns = COLS.BATCH_PAYMENT_REQUESTS;
+  const transferNote = String(noteContent || "").toUpperCase();
   const batchCode = String(noteContent).match(/MBP-[A-Z0-9-]+/i)?.[0].toUpperCase();
   const batchQuery = trx(TABLES.BATCH_PAYMENT_REQUESTS)
     .where(batchColumns.STATUS, "PENDING")
@@ -89,6 +119,17 @@ async function processInboundReceiptInTrx({
   const matchedBatch = eligibleBatches[0];
 
 if (matchedBatch) {
+  // A balance QR names the order. Without an explicit batch code the amount
+  // alone cannot distinguish its payment from an unrelated pending batch.
+  const ambiguousAmount = batchCode ? null : transferAmount;
+  const partialOrders = await getOrderTable(trx)
+    .select(orderColumns.ID_ORDER, orderColumns.PAYMENT_CYCLE)
+    .whereIn(orderColumns.STATUS, PAYABLE_STATUSES)
+    .modify(excludeLegacyPurchases)
+    .modify(partialCandidates, transferNote, ambiguousAmount);
+  if (partialOrders.some((order) => matchesPartialPayment(order, transferNote, ambiguousAmount))) {
+    return { success: true, matched: false, receiptId, amount: transferAmount, reason: "PARTIAL_ORDER_PAYMENT", financeDelta: unmatchedFinanceDelta };
+  }
   const orderCodes = Array.isArray(matchedBatch.order_codes)
     ? matchedBatch.order_codes
     : JSON.parse(matchedBatch.order_codes || "[]");
@@ -227,22 +268,13 @@ if (matchedBatch) {
 }
 
 // 6. Nếu không khớp đợt gộp nào: Tìm đơn hàng lẻ
-const orderColumns = COLS.ORDER_LIST;
-const { CREDIT_PAID_AMOUNT: creditPaid, PRICE: price, GROSS_SELLING_PRICE: grossPrice } = orderColumns;
 const renewalStatuses = [ORDER_STATUS.RENEW_REQUIRED, "Cần Gia Hạn"];
 const candidates = await getOrderTable(trx)
   .whereIn(orderColumns.STATUS, PAYABLE_STATUSES)
   .modify(excludeLegacyPurchases)
   .where((query) => {
     query.whereRaw("?? - COALESCE(??, 0) = ?", [price, creditPaid, transferAmount])
-      .orWhereRaw(`(?? ->> 'settled' = 'false' AND ? IN (
-        ??, ?? - COALESCE(??, 0) - (?? ->> 'received')::numeric,
-        ?? - COALESCE(??, 0) - (?? ->> 'received')::numeric
-      ))`, [
-        orderColumns.PAYMENT_CYCLE, transferAmount, price,
-        price, creditPaid, orderColumns.PAYMENT_CYCLE,
-        grossPrice, creditPaid, orderColumns.PAYMENT_CYCLE,
-      ])
+      .orWhere((partial) => partialCandidates(partial, transferNote, transferAmount))
       .orWhereIn(orderColumns.STATUS, renewalStatuses);
   })
   .orderBy(orderColumns.ID)
@@ -252,9 +284,7 @@ const matches = [];
 let partialMatch = false;
 for (const order of candidates) {
   if (hasPartialPayment(order)) {
-    const cycle = order[orderColumns.PAYMENT_CYCLE];
-    const amounts = paymentAmounts(cycle);
-    if ([cycle.price, cycle.price - cycle.credit, amounts.remaining_amount, amounts.base_remaining_amount].includes(transferAmount)) {
+    if (matchesPartialPayment(order, transferNote, transferAmount)) {
       partialMatch = true;
     }
     continue;

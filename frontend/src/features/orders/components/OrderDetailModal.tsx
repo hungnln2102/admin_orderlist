@@ -31,6 +31,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 }) => {
   const notify = useNotification();
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [failedQr, setFailedQr] = useState<{ primary: string; fallbackFailed: boolean } | null>(null);
   const [quotingUsdt, setQuotingUsdt] = useState(false);
   const [usdtQuote, setUsdtQuote] = useState<{
     usdtAmount: number;
@@ -58,7 +59,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   if (!isOpen || !order) return null;
 
   const handleGenerateUsdtQuote = async () => {
-    if (!order?.id || quotingUsdt) return;
+    if (!order?.id || order.has_partial_payment || quotingUsdt) return;
     setQuotingUsdt(true);
     try {
       const res = await fetch(`/api/orders/${order.id}/usdt-quote`, {
@@ -103,16 +104,17 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const handleCopyQrImage = async (url: string) => {
     try {
       const response = await fetch(url);
+      if (!response.ok) throw new Error("Không tải được ảnh QR.");
       const blob = await response.blob();
       await navigator.clipboard.write([
         new ClipboardItem({ [blob.type]: blob })
       ]);
-      setCopiedField("qr_image");
+      setCopiedField(url);
       setTimeout(() => setCopiedField(null), 2000);
     } catch (err) {
       try {
         await navigator.clipboard.writeText(url);
-        setCopiedField("qr_image");
+        setCopiedField(url);
         setTimeout(() => setCopiedField(null), 2000);
       } catch (e) {
         console.error("Copy QR failed:", e);
@@ -120,12 +122,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     }
   };
 
-  const amountToPay = order.bank_info?.type === "supplier" ? Number(order.cost || order.price || 0) : Number(order.price || 0);
+  const isPartial = !isPurchase && !isPaid && !isCanceled && order.has_partial_payment;
+  const amountToPay = isPartial ? Number(order.remaining_amount)
+    : order.bank_info?.type === "supplier" ? Number(order.cost || order.price || 0)
+    : Number(order.remaining_amount ?? order.price ?? 0);
   const fallbackAccName = order.bank_info?.account_holder ? `&accountName=${encodeURIComponent(order.bank_info.account_holder)}` : "";
-  const bankBin = order.bank_info?.bank_bin || "970422";
-  const bankAcc = order.bank_info?.account_number || "0378304963";
-  const vietQrUrl = order.is_variant_inactive ? null : (order.vietqr_url || (order.id_order ? `https://img.vietqr.io/image/${bankBin}-${bankAcc}-compact2.png?amount=${amountToPay}${fallbackAccName}` : null));
-  const sepayFallbackUrl = `https://qr.sepay.vn/img?acc=${bankAcc}&bank=${bankBin}&amount=${amountToPay}&template=compact`;
+  const bankBin = order.bank_info?.bank_bin?.trim() || (isPartial ? "" : "970422");
+  const bankAcc = order.bank_info?.account_number?.trim() || (isPartial ? "" : "0378304963");
+  const canShowQr = !order.is_variant_inactive && order.remaining_amount !== 0 && (!isPartial || (
+    order.bank_info?.type === "shop" && bankBin && bankAcc && order.id_order &&
+    Number.isSafeInteger(amountToPay) && amountToPay > 0
+  ));
+  const transferNote = isPartial ? encodeURIComponent(order.id_order) : "";
+  const generatedQr = `https://img.vietqr.io/image/${bankBin}-${bankAcc}-compact2.png?amount=${amountToPay}${fallbackAccName}${transferNote ? `&addInfo=${transferNote}` : ""}`;
+  const vietQrUrl = !canShowQr ? null : (isPartial ? generatedQr : order.vietqr_url || (order.id_order ? generatedQr : null));
+  const sepayFallbackUrl = `https://qr.sepay.vn/img?acc=${bankAcc}&bank=${bankBin}&amount=${amountToPay}&template=compact${transferNote ? `&des=${transferNote}` : ""}`;
+  const qrUrl = failedQr?.primary === vietQrUrl ? (failedQr.fallbackFailed ? null : sepayFallbackUrl) : vietQrUrl;
   const fmt = (v: number) => new Intl.NumberFormat("vi-VN").format(v);
 
   return (
@@ -262,7 +274,18 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             </div>
 
             {/* ─ Right Column: VietQR Payment Code & Status Panel ─ */}
-            <div className="md:col-span-5 h-full flex flex-col">
+            <div className="md:col-span-5 h-full flex flex-col gap-3">
+              {isPartial && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 text-xs text-slate-300 space-y-3">
+                  <h4 className="font-bold text-amber-300">Đã thanh toán một phần</h4>
+                  <dl className="space-y-2">
+                    <div className="flex justify-between gap-2"><dt>Giá đơn</dt><dd className="font-mono">{fmt(Number(order.payment_price))} ₫</dd></div>
+                    <div className="flex justify-between gap-2"><dt>Đã thanh toán</dt><dd className="font-mono text-emerald-300">{fmt(Number(order.paid_amount))} ₫</dd></div>
+                    <div className="flex justify-between gap-2"><dt>Còn thiếu</dt><dd className="font-mono font-bold text-amber-300">{Number.isSafeInteger(amountToPay) ? `${fmt(amountToPay)} ₫` : "Chưa xác định"}</dd></div>
+                  </dl>
+                  <p className="leading-relaxed">Khi khách chuyển thêm tiền, vào mục Biên lai và phân bổ giao dịch mới cho đơn #{order.id_order}.</p>
+                </div>
+              )}
               {isPurchase ? (
                 <div className="rounded-xl border border-slate-800/60 bg-slate-900/40 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
@@ -293,16 +316,6 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   <div className="text-rose-400 font-bold text-sm">Đơn hàng đã hoàn</div>
                   <p className="text-xs text-slate-400">Đơn hàng này đã được chuyển sang luồng hoàn tiền.</p>
                 </div>
-              ) : order.has_partial_payment ? (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 text-xs text-slate-300 space-y-3">
-                  <h4 className="font-bold text-amber-300">Đã thanh toán một phần</h4>
-                  <dl className="space-y-2">
-                    <div className="flex justify-between gap-2"><dt>Giá đơn</dt><dd className="font-mono">{fmt(Number(order.payment_price))} ₫</dd></div>
-                    <div className="flex justify-between gap-2"><dt>Đã thanh toán</dt><dd className="font-mono text-emerald-300">{fmt(Number(order.paid_amount))} ₫</dd></div>
-                    <div className="flex justify-between gap-2"><dt>Còn thiếu</dt><dd className="font-mono font-bold text-amber-300">{fmt(Number(order.remaining_amount))} ₫</dd></div>
-                  </dl>
-                  <p className="leading-relaxed">Khi khách chuyển thêm tiền, vào mục Biên lai và phân bổ giao dịch mới cho đơn #{order.id_order}.</p>
-                </div>
               ) : order.is_variant_inactive ? (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 text-center space-y-2 h-full flex flex-col items-center justify-center">
                   <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
@@ -322,26 +335,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     </span>
                   </div>
                   <div className="p-4 flex-1 flex flex-col items-center justify-center gap-3">
+                    {qrUrl ? <>
                     <div className="p-2 bg-white rounded-xl shadow-lg shadow-black/40 border border-slate-700/50">
                       <img
-                        src={vietQrUrl}
+                        key={qrUrl}
+                        src={qrUrl}
                         alt={`QR #${order.id_order}`}
                         className="w-[190px] h-[190px] object-contain rounded-lg"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (!target.dataset.fallback && sepayFallbackUrl) {
-                            target.dataset.fallback = "true";
-                            target.src = sepayFallbackUrl;
-                          }
-                        }}
+                        onError={() => setFailedQr({ primary: vietQrUrl, fallbackFailed: qrUrl === sepayFallbackUrl })}
                       />
                     </div>
                     <button
                       type="button"
-                      onClick={() => handleCopyQrImage(vietQrUrl)}
+                      onClick={() => handleCopyQrImage(qrUrl)}
                       className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-cyan-500/30 hover:border-cyan-400/50 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-95"
                     >
-                      {copiedField === "qr_image" ? (
+                      {copiedField === qrUrl ? (
                         <>
                           <Check className="w-4 h-4 text-emerald-400" />
                           <span className="text-emerald-400">Đã sao chép QR!</span>
@@ -353,9 +362,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         </>
                       )}
                     </button>
+                    </> : (
+                      <div className="text-xs text-slate-300">
+                        <span role="status">Không tải được ảnh QR.</span>
+                        <button type="button" onClick={() => setFailedQr(null)} className="ml-2 p-1 font-bold text-cyan-300 underline">Thử lại</button>
+                      </div>
+                    )}
 
                     {/* binance_Provider USDT Payment Box */}
-                    <div className="w-full pt-2 border-t border-cyan-500/15 space-y-2">
+                    {!isPartial && <div className="w-full pt-2 border-t border-cyan-500/15 space-y-2">
                       <button
                         type="button"
                         onClick={handleGenerateUsdtQuote}
@@ -406,9 +421,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                           )}
                         </div>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 </div>
+              ) : isPartial ? (
+                <p role="status" className="rounded-xl border border-slate-700 p-3 text-xs text-slate-300">
+                  Chưa đủ thông tin để tạo mã QR cho khoản còn thiếu.
+                </p>
               ) : null}
             </div>
 

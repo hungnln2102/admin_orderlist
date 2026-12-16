@@ -19,7 +19,7 @@ test.mock.method(require("@/domains/finance/services/binanceProviderConfigServic
 test.mock.method(require("@/domains/finance/services/binanceProviderRateService"), "getOnlineUsdtRate", async () => ({ effectiveRate: 25000 }));
 const { generateOrderUsdtQuote } = require("@/domains/orders/services/orderUsdtQuoteService");
 const invoices = require("@/domains/invoices/services/invoiceService");
-const { getOrderById, getOrders } = require("@/domains/orders/services/orderQueryService");
+const { getOrderById, getOrders, attachVietQrToOrder, attachBatchSupplierAndQrInfo } = require("@/domains/orders/services/orderQueryService");
 const { payOrderWithCredit } = require("@/domains/orders/services/orderCreditService");
 const { updateOrder, deleteOrder } = require("@/domains/orders/services/orderService");
 const { processInboundReceiptInTrx } = require("@/domains/payments/services/webhookInboundOrderService");
@@ -42,10 +42,13 @@ async function fixture(t, fields = {}) {
   const receiptIds = [];
   const creditIds = [];
   const accountIds = [];
+  const batchIds = [];
   const stored = () => db(TABLES.ORDER_LIST).where({ id: order.id });
   t.after(() => db.transaction(async (trx) => {
     await events("ORDER", [order.id], trx).del();
     await events("PAYMENT_RECEIPT", receiptIds, trx).del();
+    await events("BATCH_PAYMENT_REQUEST", batchIds, trx).del();
+    await trx(TABLES.BATCH_PAYMENT_REQUESTS).whereIn("id", batchIds).del();
     await trx(TABLES.REFUND_CREDIT_APPLICATIONS).whereIn("credit_note_id", creditIds).del();
     await trx(TABLES.REFUND_CREDIT_NOTES).whereIn("id", creditIds).del();
     await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).whereIn("receipt_id", receiptIds).del();
@@ -55,7 +58,7 @@ async function fixture(t, fields = {}) {
     await trx(TABLES.ORDER_LIST).where({ id: order.id }).del();
   }));
   return {
-    code, order, receiptIds, stored,
+    code, order, receiptIds, stored, batchIds,
     async account() {
       const label = code + "-" + accountIds.length;
       const [account] = await db(TABLES.FINANCIAL_ACCOUNTS).insert({
@@ -204,17 +207,22 @@ test("credit is applied once, and a batch cannot overwrite a partial settlement"
   assert.equal(Number((await f.stored().first()).credit_paid_amount), 0);
 });
 
+async function incoming(f, account, amount, noteContent) {
+  const receiptId = await f.receipt(amount);
+  const [receipt] = await db(TABLES.PAYMENT_RECEIPT).where({ id: receiptId })
+    .update({ financial_account_id: account.id }).returning("*");
+  return withTransaction((trx) => processInboundReceiptInTrx({
+    trx, receipt, receiptId, transferAmount: amount, gateway: "MBBANK", noteContent,
+    payload: { accountNumber: account.account_number }, bankTransactionId: "QA-" + f.code + "-" + receiptId,
+  }));
+}
+
 test("an incoming bank payment for a partial order stays unallocated until matched, without a second deposit", async (t) => {
   const f = await fixture(t);
   await f.allocate(await f.receipt(450000), 450000);
   const account = await f.account();
-  const receiptId = await f.receipt(450002);
-  const [receipt] = await db(TABLES.PAYMENT_RECEIPT).where({ id: receiptId })
-    .update({ financial_account_id: account.id }).returning("*");
-  const result = await withTransaction((trx) => processInboundReceiptInTrx({
-    trx, receipt, receiptId, transferAmount: 450002, gateway: "MBBANK", noteContent: f.code,
-    payload: { accountNumber: account.account_number }, bankTransactionId: "QA-" + f.code,
-  }));
+  const result = await incoming(f, account, 450002, f.code);
+  const { receiptId } = result;
   assert.equal(result.matched, false);
   assert.equal(result.reason, "PARTIAL_ORDER_PAYMENT");
   assert.equal((await db(TABLES.PAYMENT_RECEIPT).where({ id: receiptId }).first()).status, "UNALLOCATED");
@@ -227,6 +235,97 @@ test("an incoming bank payment for a partial order stays unallocated until match
   assert.equal((await f.stored().first()).status, ORDER_STATUS.PAID);
   assert.equal(Number((await bank()).balance), 451002);
   assert.deepEqual(await ledger(), before);
+});
+
+test("partial QR uses the outstanding amount, order code and shop bank on list, detail and edit", async (t) => {
+  const f = await fixture(t);
+  await f.account();
+  await f.allocate(await f.receipt(450000), 450000);
+  const listed = await getOrders({ tab: "active", search: f.code, includeStats: false });
+  const detail = await f.detail();
+  const edited = await updateOrder(f.order.id, { note: "QA partial receipt" });
+  const bank = await db(TABLES.FINANCIAL_ACCOUNTS).where({
+    account_number: detail.bank_info.account_number, account_type: "bank",
+    account_scope: "SHOP", is_active: true, is_deleted: false,
+  }).first();
+  assert.ok(bank);
+  for (const row of [listed.data[0], detail, edited]) {
+    const qr = new URL(row.vietqr_url);
+    assert.equal(qr.searchParams.get("amount"), "450002");
+    assert.equal(qr.searchParams.get("addInfo"), f.code);
+    assert.equal(row.bank_info.type, "shop");
+    assert.equal(row.bank_info.account_number, bank.account_number);
+    assert.ok(qr.pathname.includes("/" + (bank.bank_bin || bank.bank_short_code) + "-" + bank.account_number + "-"));
+  }
+
+  // The default account has been cached. A disabled shop bank must not be reused.
+  const trx = await db.transaction();
+  try {
+    await trx(TABLES.FINANCIAL_ACCOUNTS).where({ account_scope: "SHOP", account_type: "bank" })
+      .update({ is_active: false });
+    const order = await f.stored().transacting(trx).first();
+    const [batch] = await attachBatchSupplierAndQrInfo([order], trx);
+    for (const row of [batch, await attachVietQrToOrder(order, trx)]) {
+      assert.equal(row.vietqr_url, null);
+      assert.equal(row.bank_info, null);
+    }
+  } finally {
+    await trx.rollback();
+  }
+  await f.allocate(await f.receipt(450002), 450002);
+  assert.equal((await f.detail()).vietqr_url, null);
+  assert.equal((await attachVietQrToOrder(await f.stored().first())).vietqr_url, null);
+});
+
+test("a partial order code protects transfers even when another order has that exact price", async (t) => {
+  const f = await fixture(t);
+  const other = await fixture(t, { price: 200000, gross_selling_price: 200000 });
+  await f.allocate(await f.receipt(450000), 450000);
+  const payment = await incoming(f, await f.account(), 200000, "Thanh toan " + f.code.toLowerCase());
+  assert.equal(payment.matched, false);
+  assert.equal(payment.reason, "AMBIGUOUS_ORDER_AMOUNT");
+  assert.equal((await other.stored().first()).status, ORDER_STATUS.UNPAID);
+  assert.equal((await f.detail()).remaining_amount, 450002);
+});
+
+test("a batch matching the balance needs an explicit MBP reference without a conflicting partial code", async (t) => {
+  const f = await fixture(t);
+  const other = await fixture(t, { price: 450002, gross_selling_price: 450000 });
+  await f.allocate(await f.receipt(449998), 449998);
+  const account = await f.account();
+  const batchCode = "MBP-" + randomBytes(6).toString("hex").toUpperCase();
+  const [batch] = await db(TABLES.BATCH_PAYMENT_REQUESTS).insert({
+    batch_code: batchCode, order_codes: JSON.stringify([other.code]), order_ids: JSON.stringify([other.order.id]),
+    order_allocations: JSON.stringify([{ orderCode: other.code, basePrice: 450000 }]),
+    base_amount: 450000, slot_suffix: 2, total_amount: 450002, financial_account_id: account.id,
+    expires_at: db.raw("CURRENT_TIMESTAMP + interval '1 hour'"),
+  }).returning("id");
+  f.batchIds.push(batch.id);
+  // First the amount matches the balance excluding the suffix, then the exact remaining amount.
+  const baseCollision = await incoming(f, account, 450002, "Chuyen tien");
+  assert.equal(baseCollision.matched, false);
+  assert.equal(baseCollision.reason, "PARTIAL_ORDER_PAYMENT");
+  await f.allocate(await f.receipt(2), 2);
+  const collision = await incoming(f, account, 450002, "Chuyen tien");
+  assert.equal(collision.matched, false);
+  assert.equal(collision.reason, "PARTIAL_ORDER_PAYMENT");
+  // The batch amount no longer matches the balance, but the note still identifies the partial order.
+  await f.allocate(await f.receipt(150000), 150000);
+  for (const note of [f.code, batchCode + " " + f.code]) {
+    const payment = await incoming(f, account, 450002, note);
+    assert.equal(payment.matched, false);
+    assert.equal(payment.reason, "PARTIAL_ORDER_PAYMENT");
+    assert.equal((await db(TABLES.BATCH_PAYMENT_REQUESTS).where({ id: batch.id }).first()).status, "PENDING");
+    assert.equal((await db(TABLES.PAYMENT_RECEIPT).where({ id: payment.receiptId }).first()).status, "UNALLOCATED");
+  }
+  const sameBalance = await fixture(t);
+  await sameBalance.allocate(await sameBalance.receipt(450000), 450000);
+  const explicit = await incoming(f, account, 450002, batchCode);
+  assert.equal(explicit.matched, true);
+  assert.equal(explicit.batchCode, batchCode);
+  assert.equal((await other.stored().first()).status, ORDER_STATUS.PAID);
+  assert.equal((await f.detail()).remaining_amount, 300002);
+  assert.equal((await sameBalance.detail()).remaining_amount, 450002);
 });
 
 test("editing the price, deleting, credit and USDT cannot discard a partial receipt", async (t) => {
@@ -256,6 +355,10 @@ test("the first receipt freezes the renewal price even if catalog pricing change
   await db(TABLES.VARIANT).where({ id: variant.id }).update({ base_price: 980000 });
   assert.equal((await f.match())[0].remaining_amount, 500002);
   assert.equal((await f.detail()).payment_price, 950002);
+  await db(TABLES.VARIANT).where({ id: variant.id }).update({ is_active: false });
+  assert.equal((await f.detail()).vietqr_url, null);
+  assert.equal((await attachVietQrToOrder(await f.stored().first())).vietqr_url, null);
+  await db(TABLES.VARIANT).where({ id: variant.id }).update({ is_active: true });
   await f.allocate(await f.receipt(500002), 500002);
   assert.equal(Number((await f.stored().first()).price), 950002);
 });
