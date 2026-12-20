@@ -34,3 +34,4 @@
 - Bản sao lưu và cấu hình cũ: `/var/backups/admin_orderlist/deploy-20261221/`; gồm dump trước chuyển Renew2 và bản lưu thay đổi riêng trên VPS. Không đưa database local lên production.
 - Deploy bổ sung sao lưu sau khi dừng backend ghi dữ liệu, kiểm tra danh sách dump và hash dữ liệu trước/sau migration. Giữ PostgreSQL/Redis và volume profile trình duyệt; không chạy down migration không thể đảo an toàn.
 - Kết quả kiểm chứng hiện tại: 279 unit đạt, 15 kiểm thử nhóm Kho đạt, 1 rehearsal catalog có rollback/idempotence/CRUD đạt; frontend build đạt. CI bổ sung sáu kiểm thử nguồn thủ công và tài nguyên.
+- CI #71 vượt qua lỗi ban đầu và nhóm ngân hàng; phát hiện fixture package_storage_links phụ thuộc catalog local. Sửa dùng catalogTermFixture để tự tạo term trong transaction. Chạy toàn bộ 17 file tích hợp đúng thứ tự CI trên database trống sau 95 migration: tất cả đạt. Bộ kiểm thử trình duyệt Kho đạt 5/5 sau cài dependency và Chromium headless cho kiểm thử.

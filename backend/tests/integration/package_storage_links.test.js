@@ -45,8 +45,9 @@ test("storage package mutations resolve the linked account and preserve ordinary
       assert.equal((await trx(TABLES.PACKAGE_PRODUCT).where("id", normal.id).first()).account_slot_id, ordinarySlot.id);
       const [sibling] = await trx(TABLES.PACKAGE_PRODUCT).insert({ account_id: accounts[0].id,
         storage_account_id: accounts[1].id, product_name_id: product.id, account_slot_id: slot.id, slot: 5, storage_total: 5000 }).returning("*");
-      const termId = await trx(TABLES.PACKAGE_TERM).first("id");
-      assert(termId, "Local catalog fixture must contain a term");
+      const termId = await require('../helpers/catalogTermFixture').createTermFixture(trx, {
+        variant_name: `Storage term ${token}`, duration_value: 1, duration_unit: 'month',
+      });
       await trx(TABLES.PACKAGE_VARIANT_CONFIGS).insert({ product_name_id: product.id,
         package_term_id: termId.id, capacity_gb: 100 });
       const code = `STORAGE-${token}`;
