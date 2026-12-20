@@ -20,3 +20,17 @@
 - Số cấu hình/key hiện hữu giữ nguyên ở lần kiểm tra dữ liệu: 20 cấu hình, 32 key.
 - Subagent không khởi tạo được do `Unknown model Codex`; agent chính thực hiện kiểm chứng.
 - Script `scripts/scan_text_errors.py` không tồn tại trong checkout; dùng kiểm tra UTF-8 nghiêm ngặt, BOM, dấu hiệu mojibake và `git diff --check` cho các file thuộc tác vụ.
+
+## Chuẩn bị triển khai production và sửa CI #70
+
+- Người dùng đã duyệt sửa CI, sao lưu, hợp nhất cấu hình VPS và migration production. Môi trường xác minh: `/var/www/admin_orderlist`, host `admin.mavrykpremium.com`, PostgreSQL 16.
+- CI thất bại vì phép tính mới bỏ qua key legacy chưa có ledger. Giữ các key ACTIVATED đang hiệu lực trong số slot, loại key đã có ledger (kể cả released) để không đếm trùng hoặc tái xuất hiện phân bổ đã giải phóng.
+- Cập nhật kiểm thử cũ còn kỳ vọng tự chọn/thay nguồn để kiểm tra nguồn chỉ định. Fixture khai báo rõ không cần tài khoản dung lượng. Bổ sung kiểm tra key không có activated_at, ledger đếm một lần và released không hồi sinh key.
+- Sửa khảo sát FK catalog để luôn lấy tên schema đầy đủ, không phụ thuộc search_path của kết nối migration.
+- Chuẩn hóa DATE thành text trong hash đối chiếu catalog: CLI migration và runtime có pg DATE parser khác nhau, trước đây báo sai dữ liệu thay đổi sau migration dù ngày trong database không đổi. Kiểm thử chuyển parser xác nhận hash ổn định. Giữ chặn migration khi đơn còn tham chiếu mặt hàng không tồn tại; 23 tham chiếu đã được sửa đúng trước triển khai.
+- Migration snapshot Google One nhận diện bảng đã triển khai thủ công, kiểm tra kiểu cột trước khi ghi nhận. Thêm migration một lần cho Adobe/Paid #267 thành Adobe_Paid--6m theo quyết định 6 tháng đã duyệt.
+- Chạy thử trên bản sao VPS: 14 migration thành công; 955 đơn bán, 83 đơn nhập, 32 key, 40 gói kho được bảo toàn; 125 thời hạn/74 gói bán sau chuyển đổi. Hash dữ liệu nghiệp vụ giữ nguyên; alias #267 là thay đổi đã duyệt.
+- Có 23 đơn nhập lịch sử trỏ tới ID Renew2 đã bị xóa trước đó. Đã được người dùng duyệt chuyển cùng thời hạn: #257→#239 (3 đơn), #258→#240 (14 đơn), #259→#13 (6 đơn). Không xóa đơn. Production transaction cập nhật đúng 23 dòng, giữ nguyên mọi trường khác, 25 nhật ký NCC và số dư. Chạy lại changed=0.
+- Bản sao lưu và cấu hình cũ: `/var/backups/admin_orderlist/deploy-20261221/`; gồm dump trước chuyển Renew2 và bản lưu thay đổi riêng trên VPS. Không đưa database local lên production.
+- Deploy bổ sung sao lưu sau khi dừng backend ghi dữ liệu, kiểm tra danh sách dump và hash dữ liệu trước/sau migration. Giữ PostgreSQL/Redis và volume profile trình duyệt; không chạy down migration không thể đảo an toàn.
+- Kết quả kiểm chứng hiện tại: 279 unit đạt, 15 kiểm thử nhóm Kho đạt, 1 rehearsal catalog có rollback/idempotence/CRUD đạt; frontend build đạt. CI bổ sung sáu kiểm thử nguồn thủ công và tài nguyên.

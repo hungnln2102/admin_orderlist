@@ -17,6 +17,12 @@ const exists = async (trx, table) => Boolean((await trx.raw("SELECT to_regclass(
 const hashRows = (rows) => createHash("sha256").update(JSON.stringify(rows.map((row) => Object.fromEntries(
   Object.entries(row).sort(([a], [b]) => a.localeCompare(b))
 )).map(JSON.stringify).sort())).digest("hex");
+async function snapshotRows(trx, table) {
+  // Migration CLI and application use different pg DATE parsers. Hash the same
+  // calendar date as text in both processes instead of JS Date vs string.
+  const dates = (await trx.raw("SELECT attname FROM pg_attribute WHERE attrelid=to_regclass(?) AND atttypid=1082 AND attnum>0 AND NOT attisdropped", [table])).rows;
+  return trx(table).select('*', ...dates.map(({ attname }) => trx.raw('??::text AS ??', [attname, attname])));
+}
 
 async function snapshots(trx, converted) {
   const result = {};
@@ -27,7 +33,7 @@ async function snapshots(trx, converted) {
     [TABLES.ACCOUNT_SLOTS, TABLES.ACCOUNT_SLOTS], [TABLES.PACKAGE_PRODUCT, TABLES.PACKAGE_PRODUCT]]) {
     const table = converted ? newTable : oldTable;
     if (!await exists(trx, table)) continue;
-    const rows = await trx(table).select("*");
+    const rows = await snapshotRows(trx, table);
     const normalized = rows.map((row) => {
       if (!Object.hasOwn(row, "package_term_id")) return row;
       const { package_term_id, ...rest } = row;
@@ -60,7 +66,7 @@ async function inspectConversion(trx, grouping) {
   const orphans = await trx({ v: legacy.term }).leftJoin({ p: TABLES.PRODUCT }, "p.id", "v.product_id")
     .whereNull("p.id").select("v.id");
   plan.errors.push(...orphans.map(({ id }) => ({ id, reason: "Product nguồn không tồn tại." })));
-  const refs = (await trx.raw("SELECT conrelid::regclass::text AS source FROM pg_constraint WHERE contype = 'f' AND confrelid = to_regclass(?)", [legacy.term])).rows;
+  const refs = (await trx.raw("SELECT n.nspname || '.' || c.relname AS source FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE k.contype = 'f' AND k.confrelid = to_regclass(?)", [legacy.term])).rows;
   const known = new Set(renames().map(([oldTable]) => oldTable));
   for (const { source } of refs) if (!known.has(source)) plan.errors.push({ reason: `Tham chiếu chưa được hỗ trợ: ${source}` });
   for (const [table, column] of [[TABLES.ORDER_LIST, COLS.ORDER_LIST.ID_PRODUCT], [TABLES.PURCHASE_ORDERS, COLS.PURCHASE_ORDERS.PRODUCT_ID]]) {

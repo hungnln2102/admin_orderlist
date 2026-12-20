@@ -52,7 +52,67 @@ fi
 
 echo ""
 echo "[3/5] Running database migrations before application rollout..."
+backup_dir="/var/backups/admin_orderlist/deploy-$(date -u +%Y%m%dT%H%M%SZ)"
+umask 077
+mkdir -p "$backup_dir"
+git rev-parse HEAD > "$backup_dir/revision.txt"
+docker inspect admin_orderlist-backend admin_orderlist-frontend > "$backup_dir/containers.json"
+cp -p .env backend/.env.docker "$backup_dir/"
+printf 'services:\n' > "$backup_dir/rollback.yml"
+for service in backend frontend warehouse-browser; do
+  container=$("${DC[@]}" -f docker-compose.yml ps -q "$service")
+  test -n "$container"
+  image=$(docker inspect --format '{{.Image}}' "$container")
+  printf '  %s:\n    image: %s\n' "$service" "$image" >> "$backup_dir/rollback.yml"
+done
+maintenance_started=false
+backup_ready=false
+migration_started=false
+application_rollout_started=false
+rollback_deploy() {
+  failure=$?
+  trap - ERR
+  set +e
+  echo "Deployment failed. Backup: $backup_dir"
+  if [ "$maintenance_started" = true ]; then
+    "${DC[@]}" -f docker-compose.yml stop backend
+    if [ "$application_rollout_started" = true ]; then
+      echo "Application rollout began; refusing automatic database restore that could discard new writes. Backend remains stopped for recovery."
+      exit "$failure"
+    fi
+    if [ "$migration_started" = true ] && [ "$backup_ready" = true ]; then
+      # Restore while all application writers are stopped. Never use irreversible down migrations.
+      docker exec -i admin_orderlist-postgres sh -ec \
+        'case "$POSTGRES_DB" in ""|postgres|template0|template1) exit 1;; esac
+         dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB"
+         createdb -U "$POSTGRES_USER" -O "$POSTGRES_USER" -T template0 "$POSTGRES_DB"
+         exec pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges --single-transaction --exit-on-error' \
+        < "$backup_dir/database.dump"
+      if [ "$?" != 0 ]; then
+        echo "Database restore failed; backend remains stopped. Manual recovery required."
+        exit "$failure"
+      fi
+    fi
+    "${DC[@]}" -f docker-compose.yml -f "$backup_dir/rollback.yml" up -d --no-build --wait --wait-timeout 120 backend frontend warehouse-browser
+  fi
+  exit "$failure"
+}
+trap rollback_deploy ERR
+# Build completes while the old app serves traffic; pause writers only for backup/migration.
+maintenance_started=true
+"${DC[@]}" -f docker-compose.yml stop backend warehouse-browser
+docker exec admin_orderlist-postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges' > "$backup_dir/database.dump"
+docker exec -i admin_orderlist-postgres pg_restore --list < "$backup_dir/database.dump" > "$backup_dir/database-list.txt"
+backup_ready=true
+profiles=$(docker volume inspect --format '{{.Mountpoint}}' admin_orderlist_warehouse_browser_profiles)
+tar -czf "$backup_dir/browser-profiles.tar.gz" -C "$profiles" .
+"${DC[@]}" -f docker-compose.yml run --rm --no-deps -e BACKGROUND_SERVICES_ENABLED=false \
+  -v "$backup_dir:/deploy-backup" backend node scripts/deployDataCheck.js before /deploy-backup/data-before.json
+echo "Verified database backup: $backup_dir"
+migration_started=true
 "${DC[@]}" -f docker-compose.yml run --rm --no-deps backend npx knex migrate:latest
+"${DC[@]}" -f docker-compose.yml run --rm --no-deps -e BACKGROUND_SERVICES_ENABLED=false \
+  -v "$backup_dir:/deploy-backup" backend node scripts/deployDataCheck.js after /deploy-backup/data-before.json
 
 if command -v nginx >/dev/null 2>&1 || [ -x /usr/sbin/nginx ]; then
   echo ""
@@ -62,6 +122,7 @@ fi
 
 echo ""
 echo "[4/5] Starting updated application containers without tearing down healthy services..."
+application_rollout_started=true
 "${DC[@]}" -f docker-compose.yml up -d --wait --wait-timeout 120 --remove-orphans
 
 echo ""
@@ -69,6 +130,7 @@ echo "[5/5] Checking container status..."
 "${DC[@]}" ps
 curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 10 \
   https://admin.mavrykpremium.com/api/health
+trap - ERR
 echo ""
 
 echo ""

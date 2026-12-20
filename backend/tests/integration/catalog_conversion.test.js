@@ -98,6 +98,13 @@ test("catalog conversion rehearsal in an isolated schema on the test database", 
   const { inspectConversion, applyConversion, verifyConversion } = require("../../src/db/catalogConversion");
   const before = await target.transaction(async (trx) => { await trx.raw("SET TRANSACTION READ ONLY"); return inspectConversion(trx, "prefix"); });
   assert.deepEqual(before.errors, []);
+  const { types } = require('pg');
+  const dateParser = types.getTypeParser(1082);
+  try {
+    types.setTypeParser(1082, (value) => value);
+    const alternate = await target.transaction((trx) => inspectConversion(trx, 'prefix'));
+    assert.deepEqual(alternate.snapshots, before.snapshots, 'Snapshot hashes must not depend on the pg DATE parser');
+  } finally { types.setTypeParser(1082, dateParser); }
   assert.equal(before.sourceCount, data.find((item) => item.key === "VARIANT").rows.length);
   await assert.rejects(target.transaction(async (trx) => { await applyConversion(trx, "prefix"); throw new Error("intentional rollback"); }), /intentional rollback/);
   assert.equal((await target.raw("SELECT to_regclass(?) AS t", [TABLES.PACKAGE_TERM])).rows[0].t, null);

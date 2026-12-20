@@ -13,6 +13,7 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
   let pn; const accounts = []; const slots = []; const packages = []; const codes = [];
   t.after(async () => {
     if (pn) {
+      await db(TABLES.WAREHOUSE_ALLOCATIONS).whereIn('source_id', slots.map((slot) => slot.id)).del();
       await db(TABLES.ACTIVATION_KEYS).where("product_name_id", pn.id).del();
       await db(TABLES.ORDER_LIST).whereIn("id_order", codes).del();
       await db(TABLES.PACKAGE_PRODUCT).where("product_name_id", pn.id).del();
@@ -22,7 +23,7 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
     }
     await db.destroy();
   });
-  [pn] = await db(TABLES.PRODUCT_NAMES).insert({ name: `Adobe Identity ${token}`, is_package: true }).returning("*");
+  [pn] = await db(TABLES.PRODUCT_NAMES).insert({ name: `Adobe Identity ${token}`, is_package: true, requires_storage: false }).returning("*");
   for (let i = 0; i < 3; i++) {
     const [account] = await db(TABLES.ACCOUNTS).insert({ product_name_id: pn.id, account_username: `identity-${i}-${token}@example.test` }).returning("*");
     accounts.push(account);
@@ -51,6 +52,15 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
   const listed = await service.getPackageProducts({ productNameId: pn.id });
   assert.equal(listed.find((p) => p.id === packages[0].id).usedSlots, 1, "Legacy ACTIVATED key with null activated_at must consume capacity");
   assert.equal(listed.find((p) => p.id === packages[0].id).slotAssignments[0].orderCode, current.id_order);
+  const [ledger] = await db(TABLES.WAREHOUSE_ALLOCATIONS).insert({ order_code: current.id_order.toUpperCase(),
+    key_id: current.id, package_product_id: packages[0].id, source_id: slots[0].id,
+    slots: 1, expires_at: '2099-01-01' }).returning('*');
+  const usage = async () => (await service.getPackageProducts({ productNameId: pn.id, usageOnly: true }))
+    .find((row) => Number(row.packageProductId) === Number(packages[0].id)).usedSlots;
+  assert.equal(await usage(), 1, 'A legacy key represented by the ledger must not be counted twice');
+  await db(TABLES.WAREHOUSE_ALLOCATIONS).where('id', ledger.id).update({ released_at: db.fn.now() });
+  assert.equal(await usage(), 0, 'A released ledger allocation must not reappear as a legacy key');
+  await db(TABLES.WAREHOUSE_ALLOCATIONS).where('id', ledger.id).del();
   await assert.rejects(service.updatePackageProduct(packages[0].id, { totalSlots: 0 }), /Sức chứa/);
   await assert.rejects(service.updatePackageProduct(packages[0].id, { accountUsername: accounts[1].account_username, accountSlotId: slots[1].id }), /gói khác/);
   await assert.rejects(service.updatePackageProduct(packages[0].id, {
@@ -123,25 +133,24 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
   await db(TABLES.ACTIVATION_KEYS).where("id", pending.id).update({
     package_product_id: null, account_slot_id: null, assigned_account: null, activated_at: null,
   });
-  const manualAllocation = await activation.activateKeyWithTransaction({ keyCode: pending.key_code });
+  await db(TABLES.ORDER_LIST).where('id_order', pending.id_order).update({ slot: '' });
+  await assert.rejects(activation.activateKeyWithTransaction({ keyCode: pending.key_code }), /chờ chỉ định/);
+  const manualAllocation = await activation.activateKeyWithTransaction({ keyCode: sibling.key_code });
   assert.equal(manualAllocation.account, accounts[1].account_username,
-    "Real candidate SQL must allow an unavailable Adobe slot with explicitly disabled checks and a manual profile");
+    "An explicitly assigned manual Adobe profile remains available without automatic selection");
   assert.equal(manualAllocation.profile_name, "Manual Candidate");
   assert.equal(manualAllocation.status_check_enabled, false);
   const needsReplacement = await addKey(0);
   await db(TABLES.ACTIVATION_KEYS).where("id", needsReplacement.id).update({ package_product_id: null });
-  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[1].id).update({ expired_at: "2020-01-01" });
-  let validations = 0;
+  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[0].id).update({ expired_at: "2020-01-01" });
   const replacementOptions = {
     keyCode: needsReplacement.key_code, recovery: "check",
-    validateReplacement: async () => { validations += 1; return { status_type: "active" }; },
   };
   const expiredCandidate = await activation.activateKeyWithTransaction(replacementOptions);
-  assert.equal(expiredCandidate.outOfStock, true, "Manual profile must not bypass replacement slot expiry");
-  assert.equal(validations, 0);
-  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[1].id).update({ expired_at: "2099-01-01" });
+  assert.equal(expiredCandidate.waitingForSource, true, "An expired assigned source must wait even when another source is available");
+  assert.equal((await db(TABLES.ACTIVATION_KEYS).where('id', needsReplacement.id).first()).account_slot_id, slots[0].id);
+  await db(TABLES.ACCOUNT_SLOTS).where("id", slots[0].id).update({ expired_at: "2099-01-01" });
   const recoveredCandidate = await activation.activateKeyWithTransaction(replacementOptions);
-  assert.equal(recoveredCandidate.account, accounts[1].account_username);
-  assert.equal(recoveredCandidate.profile_name, "Manual Candidate");
-  assert.equal(validations, 0, "Manual profile replacement must not call status validation");
+  assert.equal(recoveredCandidate.account, accounts[0].account_username);
+  assert.equal(recoveredCandidate.slotId, slots[0].id, 'Recovery preserves the assigned source');
 });

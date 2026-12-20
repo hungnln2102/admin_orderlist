@@ -54,7 +54,7 @@ jobs:
         working-directory: backend
         env:
           TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/admin_ci_test
-        run: npm run test:integration -- tests/integration/warehouse_assignment_sync.test.js tests/integration/package_assignment_identity.test.js tests/integration/warehouse_assignment_repair.test.js tests/integration/warehouse_manual_profile_status.test.js
+        run: npm run test:integration -- tests/integration/warehouse_assignment_sync.test.js tests/integration/package_assignment_identity.test.js tests/integration/warehouse_assignment_repair.test.js tests/integration/warehouse_manual_profile_status.test.js tests/integration/manual_source.test.js tests/integration/package_auto_key.test.js tests/integration/package_rule_http.test.js tests/integration/package_storage_links.test.js tests/integration/warehouse_resource_concurrency.test.js tests/integration/warehouse_resources.test.js
       - run: npm run build
         working-directory: frontend
       - run: |

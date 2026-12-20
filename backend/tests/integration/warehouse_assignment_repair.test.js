@@ -87,5 +87,10 @@ test("assignment repair previews, restores missing packages and is idempotent", 
   await db(TABLES.ORDER_LIST).insert(extraCodes.map((id_order) => ({
     id_order, status: "PAID", expired_at: "2099-01-01", customer: "Unkeyed customer", slot: accounts[0].account_username,
   })));
-  await assert.rejects(repairWarehousePackageAssignments(plans, { apply: true }), /capacity verification failed/);
+  await db(TABLES.ACTIVATION_KEYS).insert(extraCodes.map((id_order) => ({
+    key_code: `KEY-${id_order}`, id_order, product_name_id: product.id,
+    package_product_id: existingPackage.id, account_slot_id: slots[0].id,
+    assigned_account: accounts[0].account_username, status: 'ACTIVATED',
+  })));
+  await assert.rejects(repairWarehousePackageAssignments(plans, { apply: true }), /capacity/);
 });

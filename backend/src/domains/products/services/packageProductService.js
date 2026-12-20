@@ -133,6 +133,11 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
           ])
       );
     })
+    .modify((query) => {
+      if (resourceState) query.whereNotExists(connection(TABLES.WAREHOUSE_ALLOCATIONS)
+        .where((ledger) => ledger.whereRaw('?? = ??', [`${TABLES.WAREHOUSE_ALLOCATIONS}.${COLS.WAREHOUSE_ALLOCATIONS.KEY_ID}`, `${TABLES.ACTIVATION_KEYS}.${key.ID}`])
+          .orWhereRaw('UPPER(BTRIM(??)) = UPPER(BTRIM(??))', [`${TABLES.WAREHOUSE_ALLOCATIONS}.${COLS.WAREHOUSE_ALLOCATIONS.ORDER_CODE}`, `${TABLES.ACTIVATION_KEYS}.${key.ID_ORDER}`])));
+    })
     .select(key.PACKAGE_PRODUCT_ID, key.ID_ORDER, key.ACCOUNT_SLOT_ID, key.PRODUCT_NAME_ID);
 
   const allocationsByPackage = new Map();
@@ -287,7 +292,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
     }
 
       const ledger = resourceAllocations.filter((a) => String(a.package_product_id) === String(r.id));
-      const packageOrderCodes = new Set((resourceState ? ledger.map((a) => a.order_code) : allocationsByPackage.get(String(r.id)) || []).filter(Boolean).map((code) => String(code).trim().toUpperCase()));
+      const packageOrderCodes = new Set([...ledger.map((a) => a.order_code), ...(allocationsByPackage.get(String(r.id)) || [])].filter(Boolean).map((code) => String(code).trim().toUpperCase()));
     const matchingOrders = ordersList.filter((o) => {
       const orderCode = String(o.id_order || "").trim().toUpperCase();
       if (packageOrderCodes.has(orderCode)) return true;
@@ -338,7 +343,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       if (orderCode) assignedCodes.add(String(orderCode).trim().toUpperCase());
       else standaloneKeys += 1;
     }
-    const usedSlots = resourceState ? ledger.reduce((sum, a) => sum + Number(a.slots), 0)
+    const usedSlots = resourceState ? ledger.reduce((sum, a) => sum + Number(a.slots), 0) + assignedCodes.size + standaloneKeys
       : new Set([...matchedCodes, ...assignedCodes]).size + standaloneKeys;
     if (usageOnly) return { packageProductId: Number(r.id), warehouseSlotId: Number(r.warehouse_slot_id), usedSlots, totalSlots };
 

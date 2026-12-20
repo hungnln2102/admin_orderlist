@@ -18,6 +18,7 @@ async function activateAssignedSourceInTrx(trx, { key, order, rule, recovery, re
     if (!pack) pack = { [P.ID]: null, [P.ACCOUNT_SLOT_ID]: key[K.ACCOUNT_SLOT_ID], [P.PRODUCT_NAME_ID]: key[K.PRODUCT_NAME_ID] };
   }
   else {
+    if (!allocations.normalizeAccount(order[O.SLOT])) return pending();
     if (!rule?.[C.WAREHOUSE_PACKAGE_RULES.ENABLED]) throw new Error('Gói sản phẩm chưa bật theo dõi kho.');
     pack = await allocations.resolveOrderSourceInTrx(trx, order, rule);
   }
