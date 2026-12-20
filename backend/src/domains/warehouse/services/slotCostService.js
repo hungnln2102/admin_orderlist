@@ -14,6 +14,7 @@ const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStora
  */
 const { db, TABLES, COLS } = require("@/db");
 const { getVietnamDateString } = require("@/utils/time");
+const { loadConfigMap } = require("@/domains/products/services/packageVariantConfigService");
 const { matchesPackageOrderRule } = require("@/domains/products/utils/packageMatchRule");
 const { syncSlotCostFinanceDelta } = require("./slotCostFinanceSyncService");
 const { persistDailySlotCostLogs } = require("./slotCostPersistenceService");
@@ -56,12 +57,12 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
     })
     .select(
       "pp.id as package_id",
+      `pp.${COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID} as warehouse_slot_id`,
       "pp.package_name",
       "pp.slot as total_slots",
       "pp.match_rule",
       "pn.id as product_name_id",
       "pn.name as catalog_name",
-      "pn.product_id as category_product_id",
       "acc.id as account_id",
       "acc.account_username",
       {
@@ -94,13 +95,22 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
   }
 
   // 2. Thu thập danh sách email tài khoản cần kiểm tra đơn khách thuê
+  const variantConfigs = await loadConfigMap(db, [...new Set(activePackages.map((pkg) => pkg.product_name_id))]);
+  const K = COLS.ACTIVATION_KEYS;
+  const keys = await db(TABLES.ACTIVATION_KEYS)
+    .whereIn(K.PRODUCT_NAME_ID, [...new Set(activePackages.map((pkg) => pkg.product_name_id))])
+    .select(K.PRODUCT_NAME_ID, K.PACKAGE_PRODUCT_ID, K.ACCOUNT_SLOT_ID, K.ID_ORDER, K.STATUS, K.EXPIRED_AT);
+  const normalizeCode = (value) => String(value || "").trim().toUpperCase();
+  const keyedCodes = new Set(keys.map((key) => normalizeCode(key[K.ID_ORDER])).filter(Boolean));
+  const activeKeys = keys.filter((key) => key[K.STATUS] === "ACTIVATED" && (
+    key[K.ID_ORDER] || !key[K.EXPIRED_AT] || getVietnamDateString(key[K.EXPIRED_AT]) >= dateStr));
+  const linkedCodes = [...new Set(activeKeys.map((key) => normalizeCode(key[K.ID_ORDER])).filter(Boolean))];
   const targetAccounts = Array.from(
     new Set(activePackages.map((p) => p.account_username.trim().toLowerCase()))
   );
 
   // Lấy các đơn khách hàng (non-MAVN) đang active tại ngày dateStr khớp với các tài khoản trên
   const customerOrders = await db(TABLES.ORDER_LIST + " as cust")
-    .leftJoin(TABLES.VARIANT + " as v", "v.id", db.raw("CAST(cust.id_product AS BIGINT)"))
     .modify(excludeLegacyPurchases, `cust.${order.ID_ORDER}`)
     .whereRaw("LOWER(COALESCE(cust.customer, '')) != 'mavryk'")
     .whereIn("cust.status", [
@@ -112,6 +122,7 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
     .whereRaw("(cust.order_date IS NULL OR cust.order_date::date <= ?::date)", [dateStr])
     .whereRaw("(cust.expired_at IS NULL OR cust.expired_at::date >= ?::date)", [dateStr])
     .where((builder) => {
+      if (linkedCodes.length) builder.orWhereIn(db.raw("UPPER(BTRIM(??))", [`cust.${order.ID_ORDER}`]), linkedCodes);
       targetAccounts.forEach((acc) => {
         builder.orWhereILike("cust.information_order", `%${acc}%`);
         builder.orWhereRaw("CAST(cust.slot AS TEXT) ILIKE ?", [`%${acc}%`]);
@@ -126,8 +137,7 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
       "cust.status",
       "cust.order_date",
       "cust.expired_at",
-      "cust.id_product",
-      "v.product_id as variant_product_id"
+      "cust.id_product"
     );
 
   // 3. Tính toán cho từng gói
@@ -140,18 +150,20 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
     const totalSlots = Math.max(1, parseInt(pkg.total_slots || 1, 10));
     const importDays = Math.max(1, parseInt(pkg.import_days || 30, 10));
     const importCost = toNumber(pkg.import_cost);
+    const packageKeys = activeKeys.filter((key) => String(key[K.PRODUCT_NAME_ID]) === String(pkg.product_name_id) && (
+      key[K.PACKAGE_PRODUCT_ID] != null ? String(key[K.PACKAGE_PRODUCT_ID]) === String(pkg.package_id) &&
+        (key[K.ACCOUNT_SLOT_ID] == null || String(key[K.ACCOUNT_SLOT_ID]) === String(pkg.warehouse_slot_id)) :
+        pkg.warehouse_slot_id != null && String(key[K.ACCOUNT_SLOT_ID]) === String(pkg.warehouse_slot_id)));
+    const assignedCodes = new Set(packageKeys.map((key) => normalizeCode(key[K.ID_ORDER])).filter(Boolean));
 
     // Tính chi phí vốn 1 slot / ngày
     const costPerSlotDay = Math.round((importCost / (totalSlots * importDays)) * 100) / 100;
 
     // Lọc các đơn khách hàng match với gói này
     const matchedCustomerOrders = customerOrders.filter((ord) => {
-      // Kiểm tra sản phẩm hệ thống (nếu gói có liên kết product_id)
-      if (pkg.category_product_id && ord.variant_product_id) {
-        if (Number(pkg.category_product_id) !== Number(ord.variant_product_id)) {
-          return false;
-        }
-      }
+      if (assignedCodes.has(normalizeCode(ord.id_order))) return true;
+      if (keyedCodes.has(normalizeCode(ord.id_order))) return false;
+      if (!variantConfigs.has(`${pkg.product_name_id}:${ord.id_product}`)) return false;
 
       const infoLower = String(ord.information_order || "").toLowerCase();
       const slotLower = String(ord.slot || "").toLowerCase();
@@ -162,7 +174,8 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
       });
     });
 
-    const occupiedSlots = Math.min(totalSlots, matchedCustomerOrders.length);
+    const occupiedSlots = Math.min(totalSlots, new Set(matchedCustomerOrders.map((ord) => normalizeCode(ord.id_order))).size +
+      packageKeys.filter((key) => !key[K.ID_ORDER]).length);
     const vacantSlots = Math.max(0, totalSlots - occupiedSlots);
     const vacantCost = Math.round(vacantSlots * costPerSlotDay * 100) / 100;
 

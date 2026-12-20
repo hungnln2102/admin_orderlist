@@ -61,7 +61,7 @@ router.post("/batch-complete", async (req, res) => {
 // POST /api/invoices/:id/allocate - Phân bổ số dư biên lai
 router.post("/:id/allocate", async (req, res) => {
   try {
-    const result = await invoiceService.allocateReceipt(req.params.id, req.body);
+    const result = await invoiceService.allocateReceipt(req.params.id, {...req.body,created_by:req.session?.user?.userid||req.session?.user?.username||'ADMIN'});
     res.json({ success: true, message: "Phân bổ biên lai thành công!", data: result });
   } catch (err) {
     console.error("[Invoices API] Lỗi phân bổ biên lai:", err);

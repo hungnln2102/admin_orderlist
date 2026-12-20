@@ -1,4 +1,9 @@
 require("module-alias/register");
+const projectionPath = require.resolve("@/domains/products/services/catalogTermQuery");
+const { TABLES: catalogTables } = require("@/db/tables");
+require.cache[projectionPath] = { id: projectionPath, filename: projectionPath, loaded: true,
+  exports: { catalogTerms: (connection) => connection(catalogTables.PACKAGE_TERM) } };
+
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -31,7 +36,7 @@ describe("Catalog Renewal Pricing & Inactive Notification Suite", () => {
           whereILike: () => builder,
           orWhereILike: () => builder,
           first: async () => {
-            if (String(table).includes("variant")) {
+            if (String(table).includes("package_term")) {
               return {
                 id: 10,
                 display_name: "Youtube Premium 1 Năm",
@@ -42,13 +47,13 @@ describe("Catalog Renewal Pricing & Inactive Notification Suite", () => {
             return null;
           },
           then: (resolve) => {
-            if (String(table).includes("variant_price")) {
+            if (String(table).includes("term_price")) {
               // ctv = 180k, retail = 200k, promo = 190k, student = 170k
               resolve([
-                { variant_id: 10, tier_id: 1, price: 180000 },
-                { variant_id: 10, tier_id: 2, price: 200000 },
-                { variant_id: 10, tier_id: 3, price: 190000 },
-                { variant_id: 10, tier_id: 4, price: 170000 },
+                { package_term_id: 10, tier_id: 1, price: 180000 },
+                { package_term_id: 10, tier_id: 2, price: 200000 },
+                { package_term_id: 10, tier_id: 3, price: 190000 },
+                { package_term_id: 10, tier_id: 4, price: 170000 },
               ]);
               return;
             }

@@ -36,10 +36,93 @@ const SOURCE_ID = "traffic-points";
 const HEATMAP_LAYER_ID = "traffic-heatmap";
 const HALO_LAYER_ID = "traffic-halo";
 const BUBBLE_LAYER_ID = "traffic-bubbles";
+const GA4_PIN_LAYER_ID = "traffic-ga4-pins";
 
 const IP_PIN_LAYER_ID = "traffic-ip-pins";
 const CONNECTOR_ID = "traffic-ip-connectors";
-const INTERACTIVE_LAYERS = [BUBBLE_LAYER_ID, IP_PIN_LAYER_ID];
+const INTERACTIVE_LAYERS = [GA4_PIN_LAYER_ID, BUBBLE_LAYER_ID, IP_PIN_LAYER_ID];
+
+function addLollipopPinImage(
+  map: MapLibreMap,
+  name: string,
+  headTopColor: string,
+  headBottomColor: string,
+  stemColor: string
+) {
+  if (map.hasImage(name)) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = 56;
+  canvas.height = 92;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D unavailable");
+  ctx.scale(2, 2);
+
+  const cx = 14;
+  const baseY = 44;
+  const headY = 12;
+  const headR = 9;
+
+  // Đế neo mảnh tại đúng tọa độ
+  ctx.beginPath();
+  ctx.ellipse(cx, baseY, 4.2, 1.8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  ctx.fill();
+
+  // Viền tối thân cột để nổi rõ trên nền bản đồ sáng
+  ctx.beginPath();
+  ctx.moveTo(cx, baseY);
+  ctx.lineTo(cx, headY + headR - 1);
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  // Lõi màu thân cột
+  ctx.beginPath();
+  ctx.moveTo(cx, baseY - 0.5);
+  ctx.lineTo(cx, headY + headR - 1);
+  ctx.strokeStyle = stemColor;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  // Đầu cột ghim kèm bóng nhẹ
+  ctx.save();
+  ctx.shadowColor = "rgba(15, 23, 42, 0.35)";
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1.5;
+
+  const grad = ctx.createLinearGradient(cx - headR, headY - headR, cx + headR, headY + headR);
+  grad.addColorStop(0, headTopColor);
+  grad.addColorStop(1, headBottomColor);
+
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+
+  // Viền ngoài đầu ghim
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Viền sáng bên trong + tâm trắng
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR - 1.5, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, headY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+
+  map.addImage(name, ctx.getImageData(0, 0, 56, 92), { pixelRatio: 2 });
+}
 
 function addPinImage(map: MapLibreMap, name: string, color: string) {
   if (map.hasImage(name)) return;
@@ -293,15 +376,15 @@ export function TrafficMapCanvas({
           id: HALO_LAYER_ID,
           type: "circle",
           source: SOURCE_ID,
-          filter: ["!", ["get", "hasPin"]],
+          filter: ["!=", ["get", "precision"], "ip"],
           paint: {
             "circle-radius": [
               "interpolate",
               ["linear"],
               ["zoom"],
-              1, ["+", 10, ["*", ["get", "weight"], 16]],
-              6, ["+", 16, ["*", ["get", "weight"], 26]],
-              10, ["+", 22, ["*", ["get", "weight"], 34]],
+              1, 5,
+              6, 8,
+              10, 11,
             ],
             "circle-color": [
               "case",
@@ -312,10 +395,10 @@ export function TrafficMapCanvas({
             "circle-opacity": [
               "case",
               ["==", ["get", "selected"], 1],
-              0.42,
-              0.24,
+              0.36,
+              0.2,
             ],
-            "circle-blur": 0.75,
+            "circle-blur": 0.65,
           },
         });
       }
@@ -325,32 +408,45 @@ export function TrafficMapCanvas({
           id: BUBBLE_LAYER_ID,
           type: "circle",
           source: SOURCE_ID,
-          filter: ["!", ["get", "hasPin"]],
+          filter: ["!=", ["get", "precision"], "ip"],
           paint: {
-            "circle-radius": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              1, ["+", 4.5, ["*", ["get", "weight"], 9]],
-              6, ["+", 6.5, ["*", ["get", "weight"], 13]],
-              10, ["+", 9, ["*", ["get", "weight"], 17]],
-            ],
+            "circle-radius": ["case", ["==", ["get", "selected"], 1], 4, 3],
             "circle-color": [
               "case",
               ["==", ["get", "selected"], 1],
               "#34d399",
-              [
-                "interpolate",
-                ["linear"],
-                ["get", "weight"],
-                0.2, "#0ea5e9",
-                0.6, "#38bdf8",
-                1, "#67e8f9",
-              ],
+              "#38bdf8",
             ],
-            "circle-opacity": 0.92,
-            "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
+            "circle-opacity": 0.95,
+            "circle-stroke-width": 1.5,
             "circle-stroke-color": "#0f172a",
+          },
+        });
+      }
+
+      addLollipopPinImage(map, "traffic-ga4-pin-normal", "#38bdf8", "#0284c7", "#7dd3fc");
+      addLollipopPinImage(map, "traffic-ga4-pin-active", "#6ee7b7", "#059669", "#34d399");
+      if (!map.getLayer(GA4_PIN_LAYER_ID)) {
+        map.addLayer({
+          id: GA4_PIN_LAYER_ID,
+          type: "symbol",
+          source: SOURCE_ID,
+          filter: ["!=", ["get", "precision"], "ip"],
+          layout: {
+            "icon-image": ["case", ["==", ["get", "selected"], 1], "traffic-ga4-pin-active", "traffic-ga4-pin-normal"],
+            "icon-anchor": "bottom",
+            "icon-size": [
+              "case",
+              ["==", ["get", "selected"], 1],
+              1.18,
+              ["interpolate", ["linear"], ["get", "weight"], 0.18, 0.72, 0.6, 0.95, 1, 1.18],
+            ],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "icon-rotation-alignment": "viewport",
+            "icon-pitch-alignment": "viewport",
+            "symbol-sort-key": ["+", ["*", ["get", "selected"], 10], ["get", "weight"]],
+            "symbol-z-order": "source",
           },
         });
       }
@@ -499,14 +595,14 @@ export function TrafficMapCanvas({
     const map = mapRef.current;
     if (!map || !mapReady || mode !== "ga4" || !selectedFeature) return;
 
-    const marker = new Marker({ color: "#34d399", scale: 0.8 });
-    const pin = marker.getElement();
-    pin.classList.add("pointer-events-none");
     const label = document.createElement("span");
-    label.className = "absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-300 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-white shadow-lg";
+    label.className =
+      "pointer-events-none whitespace-nowrap rounded-full border border-emerald-400/70 bg-slate-950/95 px-2.5 py-1 text-xs font-semibold text-white shadow-lg backdrop-blur-md";
     label.textContent = selectedFeature.label;
-    pin.append(label);
-    marker.setLngLat([selectedFeature.lng, selectedFeature.lat]).addTo(map);
+
+    const marker = new Marker({ element: label, anchor: "bottom", offset: [0, -56] })
+      .setLngLat([selectedFeature.lng, selectedFeature.lat])
+      .addTo(map);
 
     return () => {
       marker.remove();

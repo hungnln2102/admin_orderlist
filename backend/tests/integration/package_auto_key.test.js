@@ -1,0 +1,77 @@
+require('module-alias/register');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const database = require('@/db');
+const { db, TABLES: T, COLS: C } = database;
+let parent;
+database.withTransaction = (fn) => parent.transaction(async (trx) => { trx.afterCommit = () => {}; return fn(trx); });
+const resources = require('@/domains/warehouse/services/warehouseResourceService');
+const activation = require('@/domains/products/services/activationKeyService');
+const orders = require('@/domains/orders/services/orderService');
+
+test('separate warehouse fulfillment and automatic keys, preserving existing keys and reservations', { timeout: 20000 }, async () => {
+  const rollback = new Error('ROLLBACK_FIXTURES');
+  try {
+    await assert.rejects(db.transaction(async (trx) => {
+      parent = trx; trx.afterCommit = () => {};
+      const rulesBefore = await trx(T.WAREHOUSE_PACKAGE_RULES).orderBy('package_id');
+      const keysBefore = await trx(T.ACTIVATION_KEYS).orderBy('id');
+      const migrated = await trx(T.WAREHOUSE_PACKAGE_RULES).orderBy('package_id');
+      assert(migrated.every((r) => !r.auto_create_key || r.enabled));
+      assert.deepEqual(await trx(T.ACTIVATION_KEYS).orderBy('id'), keysBefore);
+      assert.equal(migrated.length, rulesBefore.length);
+      const token = randomUUID().toUpperCase();
+      const [product] = await trx(T.PRODUCT).insert({ package_name: `Shared key ${token}` }).returning('*');
+      const [group] = await trx(T.PRODUCT_PACKAGE).insert({ product_id: product.id, name: `Shared key ${token}` }).returning('*');
+      const [term] = await trx(T.PACKAGE_TERM).insert({ package_id: group.id, duration_value: 1, duration_unit: 'month' }).returning('*');
+      const [name] = await trx(T.PRODUCT_NAMES).insert({ name: `Shared ${token}`, product_id: product.id, is_package: true }).returning('*');
+      const [account] = await trx(T.ACCOUNTS).insert({ account_username: `shared-${token}@example.test` }).returning('*');
+      const [source] = await trx(T.ACCOUNT_SLOTS).insert({ account_id: account.id, name_id: name.id, status: 'AVAILABLE', expired_at: '2099-01-01' }).returning('*');
+      const [pack] = await trx(T.PACKAGE_PRODUCT).insert({ product_name_id: name.id, account_id: account.id, account_slot_id: source.id, slot: 5 }).returning('*');
+      const tag = await resources.saveTag({ name: `Tag ${token}`, kind: 'service', productId: product.id });
+      const quota = await resources.saveTag({ name: `Quota ${token}`, kind: 'resource', productId: product.id, resourceKey: 'quota', unit: 'point', value: 100 });
+      await resources.setSourceTagsInTrx(trx, source.id, [tag.id, quota.id]);
+      const config = { tagId: tag.id, enabled: true, slots: 1, manageResource: true, resourceKey: 'quota', unit: 'point', amount: 10 };
+      await resources.savePackageRule(group.id, config);
+      assert.equal((await resources.getRuleForTerm(trx, term.id)).auto_create_key, false, 'New configuration defaults to manual fulfillment');
+      assert.equal((await activation.resolveOrderActivationRule({ variantId: term.id }, trx)).rule, null);
+      const payload = (suffix, extra = {}) => ({ id_order: `AUTO-${suffix}-${token}`, customer: 'Shared key fixture',
+        id_product: term.id, status: 'PAID', price: 100000, days: 30, order_date: '2026-12-20', expired_at: '2099-01-01', ...extra });
+      const manual = await orders.createOrder(payload('MANUAL', { slot: account.account_username }));
+      assert.equal(await trx(T.ACTIVATION_KEYS).where('id_order', manual.id_order).first(), undefined);
+      assert.equal(Number((await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', manual.id_order).first()).amount), 10);
+      await assert.rejects(resources.savePackageRule(group.id, { ...config, enabled: false, autoCreateKey: true }), /Cần bật/);
+      await assert.rejects(resources.savePackageRule(group.id, { ...config, autoCreateKey: 'true' }), /bật hoặc tắt/);
+      await resources.savePackageRule(group.id, { ...config, autoCreateKey: true });
+      const preassigned = await orders.createOrder(payload('PREASSIGNED', { slot: account.account_username }));
+      const preassignedKey = await trx(T.ACTIVATION_KEYS).where('id_order', preassigned.id_order).first();
+      await trx(T.PACKAGE_PRODUCT).where('id', pack.id).update({ slot: 2 });
+      await activation.activateKeyWithTransaction({ keyCode: preassignedKey.key_code });
+      await trx(T.PACKAGE_PRODUCT).where('id', pack.id).update({ slot: 5 });
+      assert.equal(Number((await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', preassigned.id_order).count('* as count').first()).count), 1, 'A key reuses the manual reservation of its own order');
+      const automatic = await orders.createOrder(payload('AUTO', { status: 'UNPAID' }));
+      const key = await trx(T.ACTIVATION_KEYS).where('id_order', automatic.id_order).first();
+      assert.match(key.key_code, /^MAVKEY[A-Z0-9]{6}$/);
+      assert.equal(await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', automatic.id_order).first(), undefined);
+      await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /chưa được thanh toán/);
+      await resources.savePackageRule(group.id, { ...config, autoCreateKey: false });
+      await trx(T.ORDER_LIST).where('id', automatic.id).update({ status: 'PAID' });
+      await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /chờ chỉ định/);
+      await trx(T.ORDER_LIST).where('id', automatic.id).update({ slot: account.account_username });
+      const first = await activation.activateKeyWithTransaction({ keyCode: key.key_code });
+      assert.equal(first.account, account.account_username);
+      const second = await activation.activateKeyWithTransaction({ keyCode: key.key_code });
+      assert.equal(second.already_activated, true);
+      const allocations = await trx(T.WAREHOUSE_ALLOCATIONS).where('source_id', source.id);
+      assert.equal(allocations.length, 3, 'Manual delivery and key activation use one ledger');
+      assert.equal(allocations.reduce((sum, a) => sum + Number(a.amount), 0), 30);
+      assert(allocations.every((a) => String(a.package_product_id) === String(pack.id)));
+      const withoutKey = await orders.createOrder(payload('OFF'));
+      assert.equal(await trx(T.ACTIVATION_KEYS).where('id_order', withoutKey.id_order).first(), undefined);
+      await resources.savePackageRule(group.id, { ...config, enabled: false });
+      assert.equal((await resources.getRuleForTerm(trx, term.id)).auto_create_key, false);
+      throw rollback;
+    }), (error) => { if (error !== rollback) console.error(error); return error === rollback; });
+  } finally { await db.destroy(); }
+});

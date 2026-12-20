@@ -1,17 +1,24 @@
 const path = require("path");
 
-// In-memory cache với TTL 15 phút (giảm thiểu quota GA4 và tăng tốc tải trang)
-const cache = new Map();
-const CACHE_TTL_MS = 15 * 60 * 1000;
+const { randomUUID } = require("node:crypto");
+const { getRedisClient } = require("../../../config/redisClient");
+const TRAFFIC_DAYS = Object.freeze([30, 1, 7, 14, 90]);
+const FRESH_MS = 15 * 60 * 1000;
+const TTL_SECONDS = 24 * 60 * 60;
+const PROPERTY_ID = process.env.GOOGLE_ANALYTICS_PROPERTY_ID || "540562174";
+const snapshotKey = (days) => `traffic:v1:{${PROPERTY_ID}:${days}}`;
+const inFlight = new Map();
 
-function createUnavailableTrafficData(days, reason) {
+function createUnavailableTrafficData(days, reason, cacheStatus = "unavailable") {
   return {
     source: "unavailable",
     available: false,
     reason,
     domain: "mavrykpremium.com",
     days: Number(days),
-    lastUpdated: new Date().toISOString(),
+    lastUpdated: null,
+    cacheStatus,
+    stale: false,
     kpi: null,
     trafficData: [],
     sourceData: [],
@@ -33,7 +40,7 @@ const getGa4Credentials = () => {
       const decoded = Buffer.from(cleaned, "base64").toString("utf8");
       return JSON.parse(decoded);
     } catch (e) {
-      console.warn("[TRAFFIC] Không thể giải mã GOOGLE_ANALYTICS_CREDENTIALS_BASE64:", e.message);
+      console.warn("[TRAFFIC] Không thể giải mã GOOGLE_ANALYTICS_CREDENTIALS_BASE64:", e.name);
     }
   }
 
@@ -48,26 +55,11 @@ const getGa4Credentials = () => {
   }
 };
 
-/**
- * Bộ sinh dữ liệu mô phỏng thực tế (Realistic Analytics Engine)
- * Phục vụ khi chưa có credentials GA4 hoặc khi kết nối Google Analytics bị gián đoạn.
- * Đảm bảo đầy đủ 5 chiều dữ liệu thống kê cho domain mavrykpremium.com.
- */
-/**
- * Lấy dữ liệu Traffic toàn diện
- * Ưu tiên: In-memory Cache -> Google Analytics 4 API (nếu có) -> Realistic Fallback Engine
- */
-const getTrafficStatsService = async (days = 30) => {
-  const cacheKey = `v2_traffic_${days}`;
-  const cached = cache.get(cacheKey);
-
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-    return cached.data;
-  }
-
+async function fetchTrafficReport(days) {
   const credentials = getGa4Credentials();
 
   if (credentials && credentials.client_email) {
+    let client;
     try {
       let BetaAnalyticsDataClient;
       try {
@@ -80,8 +72,9 @@ const getTrafficStatsService = async (days = 30) => {
         }
       }
 
-      const client = new BetaAnalyticsDataClient({ credentials });
-      const propertyId = process.env.GOOGLE_ANALYTICS_PROPERTY_ID || "540562174";
+      client = new BetaAnalyticsDataClient({ credentials });
+      const propertyId = PROPERTY_ID;
+      const runReport = (request) => client.runReport(request, { timeout: 30000, retry: null });
 
       const isHourly = Number(days) === 1;
       const dateRanges = isHourly
@@ -100,8 +93,8 @@ const getTrafficStatsService = async (days = 30) => {
       const timeDimensions = isHourly ? [{ name: "hour" }] : [{ name: "date" }];
       const timeOrderBys = isHourly ? [{ dimension: { dimensionName: "hour" } }] : [{ dimension: { dimensionName: "date" } }];
 
-      const [timeResult, sourceResult, deviceResult, pagesResult, newReturningResult, locationResult, countryResult] = await Promise.all([
-        client.runReport({
+      const reports = await Promise.allSettled([
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: timeDimensions,
@@ -115,7 +108,7 @@ const getTrafficStatsService = async (days = 30) => {
           dimensionFilter,
           orderBys: timeOrderBys,
         }),
-        client.runReport({
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: [{ name: "sessionSource" }],
@@ -124,14 +117,14 @@ const getTrafficStatsService = async (days = 30) => {
           limit: 10,
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
         }),
-        client.runReport({
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: [{ name: "deviceCategory" }],
           metrics: [{ name: "sessions" }, { name: "activeUsers" }],
           dimensionFilter,
         }),
-        client.runReport({
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: [{ name: "pagePath" }],
@@ -140,14 +133,14 @@ const getTrafficStatsService = async (days = 30) => {
           limit: 20,
           orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
         }),
-        client.runReport({
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: [{ name: "newVsReturning" }],
           metrics: [{ name: "activeUsers" }],
           dimensionFilter,
         }),
-        client.runReport({
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: [{ name: "city" }, { name: "country" }, { name: "countryId" }],
@@ -156,7 +149,7 @@ const getTrafficStatsService = async (days = 30) => {
           limit: 1000,
           orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
         }),
-        client.runReport({
+        runReport({
           property: `properties/${propertyId}`,
           dateRanges,
           dimensions: [{ name: "country" }, { name: "countryId" }],
@@ -166,6 +159,10 @@ const getTrafficStatsService = async (days = 30) => {
         }),
       ]);
 
+      const failure = reports.find((report) => report.status === "rejected");
+      if (failure) throw failure.reason;
+      const [timeResult, sourceResult, deviceResult, pagesResult, newReturningResult, locationResult, countryResult] =
+        reports.map((report) => report.value);
       const timeRows = timeResult[0].rows || [];
       const sourceRows = sourceResult[0].rows || [];
       const deviceRows = deviceResult[0].rows || [];
@@ -384,17 +381,97 @@ const getTrafficStatsService = async (days = 30) => {
         ],
       };
 
-      cache.set(cacheKey, { timestamp: Date.now(), data: finalData });
       return finalData;
-    } catch (gaError) {
-      console.warn("[TRAFFIC] GA4 Query gặp lỗi, chuyển sang Fallback Analytics Engine:", gaError.message);
+    } finally {
+      await client?.close();
     }
   }
 
-  // Fallback sang Realistic Engine
-  return createUnavailableTrafficData(days, "Chưa cấu hình Google Analytics 4 credentials.");
-};
+  throw new Error("Missing GA4 credentials");
+}
+
+async function readSnapshot(redis, key, days) {
+  const value = await redis.get(key);
+  if (!value) return null;
+  let snapshot;
+  try {
+    snapshot = JSON.parse(value);
+  } catch (error) {
+    console.warn("[TRAFFIC] Invalid snapshot:", error.name);
+    return null;
+  }
+  const updated = Date.parse(snapshot?.lastUpdated);
+  if (!snapshot?.available || snapshot.days !== days || !Number.isFinite(updated)) return null;
+  const age = Date.now() - updated;
+  if (age >= TTL_SECONDS * 1000) return null;
+  const stale = age >= FRESH_MS;
+  return { ...snapshot, stale, cacheStatus: stale ? "stale" : "ready" };
+}
+
+async function getTrafficStatsService(days = 30) {
+  if (!TRAFFIC_DAYS.includes(days)) return createUnavailableTrafficData(days, "Khoảng thời gian không được hỗ trợ.");
+  try {
+    const redis = await getRedisClient();
+    const snapshot = await readSnapshot(redis, snapshotKey(days), days);
+    return snapshot ?? createUnavailableTrafficData(days, "Đang chuẩn bị dữ liệu truy cập.", "pending");
+  } catch (error) {
+    console.warn("[TRAFFIC] Cache read failed:", error.code || error.name);
+    return createUnavailableTrafficData(days, "Tạm thời không thể đọc dữ liệu truy cập.");
+  }
+}
+
+// Chỉ chủ khóa hiện tại được công bố kết quả hoặc nhả khóa.
+const FINISH_REFRESH = `
+  if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+  if ARGV[2] then
+    redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])
+  end
+  redis.call('DEL', KEYS[1])
+  return 1
+`;
+
+async function updateSnapshot(days, startup) {
+  const redis = await getRedisClient();
+  const key = snapshotKey(days);
+  const lockKey = key + ":lock";
+  const token = randomUUID();
+  if (!await redis.set(lockKey, token, { NX: true, PX: 90000 })) return { status: "skipped" };
+
+  const keys = [lockKey, key];
+  let finished = false;
+  try {
+    const current = await readSnapshot(redis, key, days);
+    const currentSlot = Math.floor(Date.now() / FRESH_MS);
+    if (current && (startup ? !current.stale : Math.floor(Date.parse(current.lastUpdated) / FRESH_MS) >= currentSlot)) {
+      return { status: "skipped" };
+    }
+    // Hạn chế thử lại khi nhiều tiến trình khởi động cùng lúc và GA4 lỗi.
+    if (!await redis.set(key + ":attempt", token, { NX: true, EX: 60 })) return { status: "skipped" };
+    const snapshot = await fetchTrafficReport(days);
+    const saved = await redis.eval(FINISH_REFRESH, {
+      keys, arguments: [token, JSON.stringify(snapshot), String(TTL_SECONDS)],
+    });
+    finished = true;
+    return { status: saved ? "updated" : "skipped" };
+  } finally {
+    if (!finished) await redis.eval(FINISH_REFRESH, { keys, arguments: [token] });
+  }
+}
+
+function refreshTrafficSnapshot(days, { startup = false } = {}) {
+  if (!TRAFFIC_DAYS.includes(days)) return Promise.resolve({ status: "skipped" });
+  if (!inFlight.has(days)) {
+    const job = updateSnapshot(days, startup).catch((error) => {
+      console.warn("[TRAFFIC] Refresh failed:", days, error?.code || error?.name);
+      return { status: "failed" };
+    }).finally(() => inFlight.delete(days));
+    inFlight.set(days, job);
+  }
+  return inFlight.get(days);
+}
 
 module.exports = {
   getTrafficStatsService,
+  refreshTrafficSnapshot,
+  TRAFFIC_DAYS,
 };

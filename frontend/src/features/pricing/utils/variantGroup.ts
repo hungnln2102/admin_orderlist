@@ -1,119 +1,30 @@
-import { PricingGroup, PricingItem } from "../types";
-import { formatAutoDisplayName } from "./displayName";
+import { PricingItem, PricingGroup, PricingProductGroup } from "../types";
 
-const DURATION_SUFFIX_REGEX = /--(\d+)\s*([dmy])$/i;
-
-interface ParsedDuration {
-  durationLabel: string;
-  durationTag: string;
-  durationMonths: number | null;
-  suffix: string;
-  prefix: string;
-  variantGroup: string;
-  groupLabel: string;
-  suffixLocation: "display" | "variant" | null;
-}
-
-function formatUnit(amount: number, unit: string) {
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return { durationLabel: "", durationTag: "", durationMonths: null };
-  }
-  if (unit === "m") {
-    return { durationLabel: `${amount} tháng`, durationTag: `${amount}T`, durationMonths: amount };
-  }
-  if (unit === "y") {
-    const months = amount * 12;
-    return { durationLabel: `${months} tháng`, durationTag: `${months}T`, durationMonths: months };
-  }
-  if (unit === "d") {
-    return {
-      durationLabel: `${amount} ngày`,
-      durationTag: `${amount}N`,
-      durationMonths: Number((amount / 30).toFixed(4)),
-    };
-  }
-  return { durationLabel: "", durationTag: "", durationMonths: null };
-}
-
-function formatLabelFromPrefix(prefix: string): string {
-  const cleaned = prefix.replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
-  if (!cleaned) return "";
-  return cleaned
-    .split(" ")
-    .map((w) => (/[A-Z]/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
-    .join(" ");
-}
-
-/**
- * Phân giải hậu tố --xm/--xd/--xy từ item khi backend chưa đính kèm sẵn hoặc dùng ở client.
- */
-export function resolveVariantDuration(item: PricingItem): ParsedDuration {
-  const rawDisplay = String(item.san_pham || "").trim();
-  const rawVariant = String(item.package_product || "").trim();
-  const rawParent = String(item.parent_package_name || "").trim();
-
-  if (item.group_prefix && item.duration_tag !== undefined) {
-    return {
-      durationLabel: item.duration_label || "",
-      durationTag: item.duration_tag || "",
-      durationMonths: item.duration_months ?? null,
-      suffix: item.duration_suffix || "",
-      prefix: item.group_prefix,
-      variantGroup: item.group_prefix.toLowerCase(),
-      groupLabel: item.group_label || rawParent || rawDisplay,
-      suffixLocation: item.suffix_location ?? null,
-    };
-  }
-
-  const displayMatch = rawDisplay.match(DURATION_SUFFIX_REGEX);
-  const variantMatch = rawVariant.match(DURATION_SUFFIX_REGEX);
-
-  let durationLabel = "";
-  let durationTag = "";
-  let durationMonths: number | null = null;
-  let suffix = "";
-  let prefix = rawDisplay || rawVariant;
-  let suffixLocation: "display" | "variant" | null = null;
-
-  if (displayMatch) {
-    ({ durationLabel, durationTag, durationMonths } = formatUnit(
-      Number(displayMatch[1]),
-      displayMatch[2].toLowerCase()
-    ));
-    suffix = displayMatch[0];
-    prefix = rawDisplay.slice(0, displayMatch.index).trim();
-    suffixLocation = "display";
-  } else if (variantMatch) {
-    ({ durationLabel, durationTag, durationMonths } = formatUnit(
-      Number(variantMatch[1]),
-      variantMatch[2].toLowerCase()
-    ));
-    suffix = variantMatch[0];
-    prefix = rawVariant.slice(0, variantMatch.index).trim();
-    suffixLocation = "variant";
-  }
-
-  const variantGroup = (prefix || rawVariant || rawDisplay).toLowerCase();
-  const groupLabel =
-    rawVariant && !DURATION_SUFFIX_REGEX.test(rawVariant)
-      ? rawVariant
-      : formatLabelFromPrefix(prefix) || rawParent || rawDisplay;
-
+export function resolveVariantDuration(item: PricingItem) {
+  const value = item.duration_value || 0;
+  const month = item.duration_unit === "month";
   return {
-    durationLabel,
-    durationTag,
-    durationMonths,
-    suffix,
-    prefix: prefix || rawVariant || rawDisplay,
-    variantGroup,
-    groupLabel,
-    suffixLocation,
+    durationLabel: `${value} ${month ? "tháng" : "ngày"}`,
+    durationTag: `${value}${month ? "T" : "N"}`,
+    durationMonths: month ? value : null,
+    suffix: "", prefix: item.package_name || "", variantGroup: `pkg:${item.package_id}`,
+    groupLabel: item.package_name || "", suffixLocation: null,
   };
+}
+
+function comparePricingGroupsByActiveCount(a: PricingGroup, b: PricingGroup): number {
+  if (a.activeCount !== b.activeCount) {
+    return b.activeCount - a.activeCount;
+  }
+  const labelDiff = a.groupLabel.localeCompare(b.groupLabel, "vi");
+  if (labelDiff !== 0) return labelDiff;
+  return a.groupKey.localeCompare(b.groupKey, "vi");
 }
 
 /**
  * Gom các PricingItem thành danh sách nhóm theo Product + tiền tố biến thể,
- * giữ nguyên thứ tự nhóm và sắp xếp các mốc thời hạn tăng dần trong từng nhóm.
+ * ưu tiên nhóm có nhiều biến thể đang active lên trước rồi sắp theo tên A-Z,
+ * các mốc thời hạn trong từng nhóm sắp tăng dần.
  */
 export function buildPricingGroups(items: PricingItem[]): PricingGroup[] {
   const map = new Map<string, PricingGroup>();
@@ -133,12 +44,13 @@ export function buildPricingGroups(items: PricingItem[]): PricingGroup[] {
 
     const key =
       rawItem.group_key ||
-      `${rawItem.product_id ? `p:${rawItem.product_id}` : "p:0"}::${parsed.variantGroup}`;
+      `pkg:${rawItem.package_id}`;
 
     let group = map.get(key);
     if (!group) {
       group = {
         groupKey: key,
+        packageId: Number(rawItem.package_id),
         groupLabel: enriched.group_label || enriched.san_pham,
         groupPrefix: enriched.group_prefix || enriched.san_pham,
         productId: enriched.product_id ?? null,
@@ -164,8 +76,10 @@ export function buildPricingGroups(items: PricingItem[]): PricingGroup[] {
   const groups = Array.from(map.values());
   for (const grp of groups) {
     grp.variants.sort((a, b) => {
-      const durA = a.duration_months ?? Number.MAX_SAFE_INTEGER;
-      const durB = b.duration_months ?? Number.MAX_SAFE_INTEGER;
+      const unitDiff = (a.duration_unit || "").localeCompare(b.duration_unit || "");
+      if (unitDiff) return unitDiff;
+      const durA = a.duration_value || 0;
+      const durB = b.duration_value || 0;
       if (durA !== durB) return durA - durB;
       return a.san_pham.localeCompare(b.san_pham, "vi");
     });
@@ -193,49 +107,70 @@ export function buildPricingGroups(items: PricingItem[]): PricingGroup[] {
       .filter((m): m is number => typeof m === "number" && Number.isInteger(m) && m > 0);
   }
 
+  groups.sort(comparePricingGroupsByActiveCount);
   return groups;
+}
+
+/**
+ * Gom danh sách PricingItem thành cây 3 cấp cho Bảng giá:
+ * Product chính -> Nhóm Variant -> Các mốc biến thể tháng.
+ */
+export function buildPricingProductHierarchy(items: PricingItem[]): PricingProductGroup[] {
+  const variantGroups = buildPricingGroups(items);
+  const productMap = new Map<string, PricingProductGroup>();
+
+  for (const grp of variantGroups) {
+    const productKey = grp.productId ? `p:${grp.productId}` : `u:${grp.groupKey}`;
+    let productGroup = productMap.get(productKey);
+    if (!productGroup) {
+      productGroup = {
+        productKey,
+        productId: grp.productId,
+        productName: grp.parentPackageName || grp.groupLabel || "Khác",
+        category: grp.category || "Khác",
+        groups: [],
+        totalVariants: 0,
+        activeCount: 0,
+        totalOrders: 0,
+        minCtvPrice: 0,
+        minRetailPrice: 0,
+        minMarginPct: 0,
+        maxMarginPct: 0,
+        minProfitAmount: 0,
+        maxProfitAmount: 0,
+      };
+      productMap.set(productKey, productGroup);
+    }
+    productGroup.groups.push(grp);
+  }
+
+  const products = Array.from(productMap.values());
+  for (const prod of products) {
+    prod.groups.sort(comparePricingGroupsByActiveCount);
+    const allVariants = prod.groups.flatMap((g) => g.variants);
+    prod.totalVariants = allVariants.length;
+    prod.activeCount = allVariants.filter((v) => v.is_active).length;
+    prod.totalOrders = allVariants.reduce((acc, v) => acc + Number(v.count || 0), 0);
+
+    const ctvList = allVariants.map((v) => Number(v.ctv_price || 0)).filter((p) => p > 0);
+    const retailList = allVariants.map((v) => Number(v.retail_price || 0)).filter((p) => p > 0);
+    prod.minCtvPrice = ctvList.length ? Math.min(...ctvList) : 0;
+    prod.minRetailPrice = retailList.length ? Math.min(...retailList) : 0;
+
+    const minPcts = allVariants.map((v) => Number(v.min_margin_pct ?? 0));
+    const maxPcts = allVariants.map((v) => Number(v.max_margin_pct ?? 0));
+    prod.minMarginPct = minPcts.length ? Math.min(...minPcts) : 0;
+    prod.maxMarginPct = maxPcts.length ? Math.max(...maxPcts) : 0;
+
+    const minProfits = allVariants.map((v) => Number(v.min_profit_amount ?? 0)).filter((p) => p > 0);
+    const maxProfits = allVariants.map((v) => Number(v.max_profit_amount ?? 0)).filter((p) => p > 0);
+    prod.minProfitAmount = minProfits.length ? Math.min(...minProfits) : 0;
+    prod.maxProfitAmount = maxProfits.length ? Math.max(...maxProfits) : 0;
+  }
+
+  return products;
 }
 
 /**
  * Tự động ghép variant_name và display_name theo đúng quy ước các biến thể cùng nhóm.
  */
-export function composeVariantNamesForGroup(
-  group: PricingGroup,
-  months: number
-): { variant_name: string; display_name: string } {
-  const cleanPrefix = (group.groupPrefix || group.groupLabel || "Product")
-    .trim()
-    .replace(/\s+/g, "_");
-  const codeWithSuffix = `${cleanPrefix}--${months}m`;
-
-  const siblingDisplayStyle = group.variants.find((v) => v.suffix_location === "display");
-  if (siblingDisplayStyle) {
-    const cleanPackageLabel =
-      siblingDisplayStyle.package_product &&
-      !DURATION_SUFFIX_REGEX.test(siblingDisplayStyle.package_product)
-        ? siblingDisplayStyle.package_product
-        : group.groupLabel;
-    return {
-      variant_name: cleanPackageLabel || codeWithSuffix,
-      display_name: codeWithSuffix,
-    };
-  }
-
-  const siblingVariantStyle = group.variants.find((v) => v.suffix_location === "variant");
-  if (siblingVariantStyle) {
-    const autoName = formatAutoDisplayName(
-      group.parentPackageName || group.groupLabel,
-      codeWithSuffix
-    );
-    return {
-      variant_name: codeWithSuffix,
-      display_name: autoName || `${group.groupLabel} ${months} Tháng`,
-    };
-  }
-
-  // Mặc định chuẩn mới: lưu --xm ở display_name hoặc variant_name đồng nhất với bảng giá
-  return {
-    variant_name: group.groupLabel || cleanPrefix,
-    display_name: codeWithSuffix,
-  };
-}

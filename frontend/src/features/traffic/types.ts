@@ -75,7 +75,9 @@ export interface TrafficApiResponse {
   reason?: string;
   domain: string;
   days: number;
-  lastUpdated: string;
+  lastUpdated: string | null;
+  cacheStatus: "ready" | "stale" | "pending" | "unavailable";
+  stale: boolean;
   kpi: {
     pageviews: string;
     pageviewsChange: string;

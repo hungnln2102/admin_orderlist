@@ -6,8 +6,8 @@ const { matchesPackageOrderRule } = require("@/domains/products/utils/packageMat
 const ORD = COLS.ORDER_LIST;
 const PKG = COLS.PACKAGE_PRODUCT;
 const PN = COLS.PRODUCT_NAMES;
-const VAR = COLS.VARIANT;
-const PRD = COLS.PRODUCT;
+const VAR = COLS.PACKAGE_TERM;
+const CFG = COLS.PACKAGE_VARIANT_CONFIGS;
 const ACC = COLS.ACCOUNTS;
 const SS = COLS.ACCOUNT_SLOTS;
 
@@ -44,9 +44,9 @@ async function resolveNetflixPortalAccess({ orderCode, account, includePassword 
   const variantId = String(order[ORD.ID_PRODUCT] ?? "");
   if (!/^\d+$/.test(variantId)) return null;
 
-  const packages = await db({ v: TABLES.VARIANT })
-    .join({ pr: TABLES.PRODUCT }, `pr.${PRD.ID}`, `v.${VAR.PRODUCT_ID}`)
-    .crossJoin({ pn: TABLES.PRODUCT_NAMES })
+  const packages = await db({ v: TABLES.PACKAGE_TERM })
+    .join({ cfg: TABLES.PACKAGE_VARIANT_CONFIGS }, `cfg.${CFG.PACKAGE_TERM_ID}`, `v.${VAR.ID}`)
+    .join({ pn: TABLES.PRODUCT_NAMES }, `pn.${PN.ID}`, `cfg.${CFG.PRODUCT_NAME_ID}`)
     .join({ pp: TABLES.PACKAGE_PRODUCT }, `pp.${PKG.PRODUCT_NAME_ID}`, `pn.${PN.ID}`)
     .join({ ss: TABLES.ACCOUNT_SLOTS }, `ss.${SS.ID}`, `pp.${PKG.ACCOUNT_SLOT_ID}`)
     .join({ a: TABLES.PRODUCT_KEYS }, `a.${ACC.ID}`, `pp.${PKG.ACCOUNT_ID}`)
@@ -54,11 +54,6 @@ async function resolveNetflixPortalAccess({ orderCode, account, includePassword 
     .whereColumn(`ss.${SS.NAME_ID}`, `pn.${PN.ID}`)
     .where(`v.${VAR.ID}`, variantId)
     .whereRaw("LOWER(BTRIM(??)) = ?", [`pn.${PN.NAME}`, "netflix"])
-    .where((productMatch) => {
-      productMatch.whereColumn(`pn.${PN.PRODUCT_ID}`, `pr.${PRD.ID}`)
-        .orWhere((unlinked) => unlinked.whereNull(`pn.${PN.PRODUCT_ID}`)
-          .whereRaw("LOWER(BTRIM(??)) = LOWER(BTRIM(??))", [`pr.${PRD.PACKAGE_NAME}`, `pn.${PN.NAME}`]));
-    })
     .whereRaw("LOWER(BTRIM(??)) = ANY(?::text[])", [
       `a.${ACC.ACCOUNT_USERNAME}`, [...new Set([...infoTokens, ...slotTokens])],
     ])

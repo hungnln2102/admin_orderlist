@@ -1,0 +1,19 @@
+services:
+  warehouse-browser:
+    image: mavryk-warehouse-browser:local
+    init: true
+    restart: unless-stopped
+    hostname: warehouse-browser-local
+    shm_size: 1gb
+    tmpfs:
+      - /tmp
+    ports:
+      - '127.0.0.1:6081:6081'
+    environment:
+      WAREHOUSE_BROWSER_TOKEN: ${WAREHOUSE_BROWSER_TOKEN:?Set token}
+    volumes:
+      - profiles:/profiles
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  profiles:

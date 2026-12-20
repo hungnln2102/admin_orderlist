@@ -1,4 +1,5 @@
 const { db, TABLES, COLS, withTransaction } = require("@/db");
+const { positiveId } = require("@/domains/products/services/catalogPackageService");
 const { EVENTS } = require("@/events");
 const { getAvailableSuffix, applySuffixToPrice, extractSlotSuffix } = require("@/domains/payments/services/slotSuffixService");
 const { ORDER_STATUS, getOrderStatusLabel } = require("@/constants/orderStatus");
@@ -201,18 +202,10 @@ async function createOrder(payload, purchase = false) {
     };
 
     if (payload.id_product != null && payload.id_product !== "") {
-      const numProdId = Number(payload.id_product);
-      if (!isNaN(numProdId) && numProdId > 0) {
-        newOrderData.id_product = numProdId;
-      } else {
-        const matched = await trx(TABLES.VARIANT)
-          .whereILike("display_name", String(payload.id_product))
-          .orWhereILike("variant_name", String(payload.id_product))
-          .first();
-        if (matched) {
-          newOrderData.id_product = matched.id;
-        }
-      }
+      const termId = positiveId(payload.id_product, "Thời hạn");
+      const term = await trx(TABLES.PACKAGE_TERM).where(COLS.PACKAGE_TERM.ID, termId).forKeyShare().first();
+      if (!term) throw Object.assign(new Error("Thời hạn không tồn tại."), { statusCode: 400 });
+      newOrderData.id_product = termId;
     }
 
     const warehouseTag = typeof payload.warehouse_variant_tag === "string"
@@ -267,7 +260,7 @@ async function createOrder(payload, purchase = false) {
           [K.TARGET_VARIANT_TAG]: rule[R.TARGET_VARIANT_TAG],
           [K.PRODUCT_ID]: rule.parent_product_id || null,
           [K.ID_ORDER]: createdOrder.id_order,
-          [K.NOTE]: payload.note || `T\u1ef1 \u0111\u1ed9ng c\u1ea5p theo quy t\u1eafc Variant #${rule[R.VARIANT_ID]} + NCC #${rule[R.SUPPLIER_ID]}`,
+          [K.NOTE]: payload.note || `T\u1ef1 \u0111\u1ed9ng c\u1ea5p theo quy t\u1eafc Variant #${rule[R.PACKAGE_TERM_ID]} + NCC #${rule[R.SUPPLIER_ID]}`,
           [K.CREATED_BY]: "AutoRule",
           [K.CREATED_AT]: db.fn.now(),
           [K.UPDATED_AT]: db.fn.now(),
@@ -288,20 +281,15 @@ async function createOrder(payload, purchase = false) {
       if (prodIdToLookup) {
         try {
           const numProdId = Number(prodIdToLookup);
-          const variantQuery = trx(TABLES.VARIANT)
-            .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.id`, `${TABLES.VARIANT}.product_id`)
+          const variantQuery = trx(TABLES.PACKAGE_TERM)
+            .join(TABLES.PRODUCT_PACKAGE, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.ID}`, `${TABLES.PACKAGE_TERM}.${COLS.PACKAGE_TERM.PACKAGE_ID}`)
+            .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.id`, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
             .select(
-              `${TABLES.VARIANT}.display_name as variant_display`,
-              `${TABLES.VARIANT}.variant_name as variant_name`,
+              `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`,
               `${TABLES.PRODUCT}.package_name as parent_package_name`
             );
           if (!isNaN(numProdId) && numProdId > 0) {
-            variantQuery.where(`${TABLES.VARIANT}.id`, numProdId);
-          } else {
-            variantQuery.where(function() {
-              this.whereILike(`${TABLES.VARIANT}.display_name`, String(prodIdToLookup))
-                  .orWhereILike(`${TABLES.VARIANT}.variant_name`, String(prodIdToLookup));
-            });
+            variantQuery.where(`${TABLES.PACKAGE_TERM}.id`, numProdId);
           }
           const variantRow = await variantQuery.first();
           if (variantRow) {
@@ -393,6 +381,8 @@ async function createOrder(payload, purchase = false) {
           }).returning(AS.ID);
           warehouseSlotId = warehouseSlot[AS.ID];
         }
+        if (warehouseSlotId && warehouseTag) await require("@/domains/warehouse/services/warehouseResourceService")
+          .syncLegacyTagsInTrx(trx, warehouseSlotId, warehouseTag);
       }
 
       if (stockId) {
@@ -548,18 +538,10 @@ async function updateOrder(id, payload, purchase = false) {
     if (payload.information_order !== undefined) updateFields.information_order = payload.information_order;
     if (payload.slot !== undefined) updateFields.slot = payload.slot;
     if (payload.id_product !== undefined) {
-      const numProdId = Number(payload.id_product);
-      if (!isNaN(numProdId) && numProdId > 0) {
-        updateFields.id_product = numProdId;
-      } else if (payload.id_product) {
-        const matched = await trx(TABLES.VARIANT)
-          .whereILike("display_name", String(payload.id_product))
-          .orWhereILike("variant_name", String(payload.id_product))
-          .first();
-        updateFields.id_product = matched ? matched.id : null;
-      } else {
-        updateFields.id_product = null;
-      }
+      const termId = positiveId(payload.id_product, "Thời hạn");
+      const term = await trx(TABLES.PACKAGE_TERM).where(COLS.PACKAGE_TERM.ID, termId).forKeyShare().first();
+      if (!term) throw Object.assign(new Error("Thời hạn không tồn tại."), { statusCode: 400 });
+      updateFields.id_product = termId;
     }
     const isMavn = purchase;
     const logOrderColumn = supplierLogOrderColumn(purchase);
@@ -698,7 +680,7 @@ async function updateOrder(id, payload, purchase = false) {
         const targetProductId = updateFields.id_product !== undefined ? updateFields.id_product : existingOrder.id_product;
         if (targetProductId) {
           const sc = await trx(TABLES.SUPPLIER_COST)
-            .where({ variant_id: Number(targetProductId), supplier_id: resolvedNewSupplyId })
+            .where({ [COLS.SUPPLIER_COST.PACKAGE_TERM_ID]: Number(targetProductId), [COLS.SUPPLIER_COST.SUPPLIER_ID]: resolvedNewSupplyId })
             .first();
           if (sc && Number(sc.price) > 0) {
             newPackagePrice = Number(sc.price);

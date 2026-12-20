@@ -8,13 +8,16 @@ export const MOBILE_PRIMARY_ROUTES = [
 
 export const MOBILE_MORE_ROUTES = [
   "/pricing",
-  "/package-products",
-  "/activation-keys",
   "/sources",
   "/warehouse",
 ] as const;
 
-const mobileRoutes = new Set<string>([...MOBILE_PRIMARY_ROUTES, ...MOBILE_MORE_ROUTES]);
+const mobileRoutes = new Set<string>([
+  ...MOBILE_PRIMARY_ROUTES,
+  ...MOBILE_MORE_ROUTES,
+  "/package-products",
+  "/activation-keys",
+]);
 
 export const isMobileWebView = () =>
   typeof navigator !== "undefined" && /(?:^|\s)MavrykAdminMobile\/1(?:\s|$)/.test(navigator.userAgent);

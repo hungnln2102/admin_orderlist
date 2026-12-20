@@ -1,11 +1,12 @@
+const { termLabelSql } = require("@/domains/products/services/catalogTermQuery");
 const crypto = require("crypto");
 const { db, TABLES, COLS } = require("@/db");
 const { convert: htmlToText } = require("html-to-text");
-const { parseVariantDurationAndGroup } = require("../utils/variantDuration");
+const { formatTermDuration } = require("../utils/packageTerm");
 
 const P_COLS = COLS.PRODUCT;
-const V_COLS = COLS.VARIANT;
-const VP_COLS = COLS.VARIANT_PRICE;
+const V_COLS = COLS.PACKAGE_TERM;
+const VP_COLS = COLS.TERM_PRICE;
 
 const DEFAULT_SELLER_PRICE_KEY = "MAVRYKSELLER";
 
@@ -65,15 +66,15 @@ async function getPriceListByTier(tier = "retail") {
   const isSeller = tier === "ctv";
   const priceJoinSql = isSeller
     ? `
-    LEFT JOIN ${TABLES.VARIANT_PRICE} p_ctv
-      ON p_ctv.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
+    LEFT JOIN ${TABLES.TERM_PRICE} p_ctv
+      ON p_ctv.${VP_COLS.PACKAGE_TERM_ID} = v.${V_COLS.ID}
      AND p_ctv.${VP_COLS.TIER_ID} = 1`
     : `
-    LEFT JOIN ${TABLES.VARIANT_PRICE} p_retail
-      ON p_retail.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
+    LEFT JOIN ${TABLES.TERM_PRICE} p_retail
+      ON p_retail.${VP_COLS.PACKAGE_TERM_ID} = v.${V_COLS.ID}
      AND p_retail.${VP_COLS.TIER_ID} = 2
-    LEFT JOIN ${TABLES.VARIANT_PRICE} p_promo
-      ON p_promo.${VP_COLS.VARIANT_ID} = v.${V_COLS.ID}
+    LEFT JOIN ${TABLES.TERM_PRICE} p_promo
+      ON p_promo.${VP_COLS.PACKAGE_TERM_ID} = v.${V_COLS.ID}
      AND p_promo.${VP_COLS.TIER_ID} = 3`;
 
   const priceSelectSql = isSeller
@@ -89,19 +90,23 @@ async function getPriceListByTier(tier = "retail") {
   const sql = `
     SELECT
       v.${V_COLS.ID} AS id,
-      v.${V_COLS.PRODUCT_ID} AS product_id,
+      pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID} AS product_id,
+      pkg.${COLS.PRODUCT_PACKAGE.ID} AS package_id, pkg.${COLS.PRODUCT_PACKAGE.NAME} AS package_name,
+      v.${V_COLS.DURATION_VALUE} AS duration_value, v.${V_COLS.DURATION_UNIT} AS duration_unit,
       p.${P_COLS.PACKAGE_NAME} AS product_name,
       p.${P_COLS.CATEGORY} AS category,
       COALESCE(NULLIF(BTRIM(v.${V_COLS.IMAGE_URL}), ''), NULLIF(BTRIM(p.${P_COLS.IMAGE_URL}), '')) AS image_url,
-      COALESCE(NULLIF(BTRIM(v.${V_COLS.VARIANT_NAME}), ''), NULLIF(BTRIM(v.${V_COLS.DISPLAY_NAME}), ''), p.${P_COLS.PACKAGE_NAME}) AS variant_name,
-      v.${V_COLS.DISPLAY_NAME} AS display_name,
+      pkg.${COLS.PRODUCT_PACKAGE.NAME} AS variant_name,
+      ${termLabelSql()} AS display_name,
       v.${V_COLS.DESCRIPTION} AS description,
       v.${V_COLS.DESCRIPTION_PUBLISHED_VERSION} AS published_version,
       ${priceSelectSql}
-    FROM ${TABLES.VARIANT} v
-    JOIN ${TABLES.PRODUCT} p ON p.${P_COLS.ID} = v.${V_COLS.PRODUCT_ID}
+    FROM ${TABLES.PACKAGE_TERM} v
+    JOIN ${TABLES.PRODUCT_PACKAGE} pkg ON pkg.${COLS.PRODUCT_PACKAGE.ID} = v.${V_COLS.PACKAGE_ID}
+    JOIN ${TABLES.PRODUCT} p ON p.${P_COLS.ID} = pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}
     ${priceJoinSql}
     WHERE v.${V_COLS.IS_ACTIVE} = true
+      AND pkg.${COLS.PRODUCT_PACKAGE.IS_ACTIVE} = true
       AND (p.${P_COLS.IS_ACTIVE} IS NULL OR p.${P_COLS.IS_ACTIVE} = true)
       ${priceFilterSql}
   `;
@@ -120,19 +125,21 @@ async function getPriceListByTier(tier = "retail") {
     categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
 
     const variantName = String(row.variant_name || "").trim();
-    const { duration, durationMonths, variantGroup } = parseVariantDurationAndGroup(
-      row.display_name,
-      variantName
-    );
+    const { duration, durationMonths } = formatTermDuration(row.duration_value, row.duration_unit);
+    const variantGroup = `pkg:${row.package_id}`;
 
     return {
       id: Number(row.id),
       product_id: Number(row.product_id),
+      package_id: Number(row.package_id), package_name: row.package_name,
+      duration_value: Number(row.duration_value), duration_unit: row.duration_unit,
       product_name: String(row.product_name || "").trim() || "Sản phẩm",
       image_url: row.image_url ? String(row.image_url).trim() : null,
       category,
       category_slug: slugifyCategory(category),
       variant_name: variantName,
+      display_name: row.display_name,
+      description_url: `/api/public/product-descriptions/by-id/${Number(row.id)}`,
       variant_group: variantGroup,
       duration,
       duration_months: durationMonths,
@@ -163,11 +170,13 @@ async function getPriceListByTier(tier = "retail") {
 
     if (a.product_id !== b.product_id) return a.product_id - b.product_id;
 
-    const groupDiff = a.variant_group.localeCompare(b.variant_group, "vi");
+    const groupDiff = a.package_name.localeCompare(b.package_name, "vi") || a.package_id - b.package_id;
     if (groupDiff !== 0) return groupDiff;
 
-    const durA = a.duration_months ?? Number.MAX_SAFE_INTEGER;
-    const durB = b.duration_months ?? Number.MAX_SAFE_INTEGER;
+    const unitDiff = a.duration_unit.localeCompare(b.duration_unit);
+    if (unitDiff) return unitDiff;
+    const durA = a.duration_value;
+    const durB = b.duration_value;
     if (durA !== durB) return durA - durB;
 
     if (a.price !== b.price) return a.price - b.price;
@@ -212,7 +221,6 @@ async function getSellerPriceList() {
 module.exports = {
   DEFAULT_CATEGORY_ORDER,
   DEFAULT_SELLER_PRICE_KEY,
-  parseVariantDurationAndGroup,
   verifySellerPriceKey,
   getPublicPriceList,
   getSellerPriceList,

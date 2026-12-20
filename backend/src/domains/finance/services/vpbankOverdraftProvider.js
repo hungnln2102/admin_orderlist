@@ -1,12 +1,11 @@
 const { db, TABLES, COLS } = require("@/db");
-const { recordOverdraftInterestCollectionInTrx } = require("../credit/creditLedgerService");
+const { EVENTS, publishEventInTrx } = require("@/events");
 const { getLatestVpbankAppBalanceObservations, observationReconciliation } = require("./vpbankAppProductService");
 
 const KIND = "OVERDRAFT_INTEREST_COLLECTION";
 const ACCOUNT = COLS.CREDIT_ACCOUNTS;
-const STATEMENT = COLS.CREDIT_STATEMENTS;
+const PROVIDER = "VPBANK_OVERDRAFT";
 const LEDGER = COLS.CREDIT_ACCOUNT_LEDGER;
-const ALLOCATION = COLS.CREDIT_PAYMENT_ALLOCATIONS;
 const RECEIPT = COLS.EMAIL_INGESTION_RECEIPTS;
 const ASSET = COLS.PERSONAL_DEBTS;
 const OBS = COLS.CREDIT_RECONCILIATION_RECORDS;
@@ -15,72 +14,107 @@ function bankDay(instant) {
   return new Date(new Date(instant).getTime() + 7 * 3600000).toISOString().slice(0, 10);
 }
 
-async function recordVpbankOverdraftEmail(trx, parsed, accountId, receiptId) {
+function collectionReceipts(connection) {
+  return connection(TABLES.EMAIL_INGESTION_RECEIPTS)
+    .where(RECEIPT.DOCUMENT_KIND, KIND)
+    .where(RECEIPT.STATUS, "APPLIED")
+    .whereRaw("?? ->> 'financeProvider' = ?", [RECEIPT.METADATA, PROVIDER]);
+}
+
+async function collectionDebtId(trx, account) {
+  if (account?.[ACCOUNT.PERSONAL_DEBT_ID]) return account[ACCOUNT.PERSONAL_DEBT_ID];
+  const legacyId = account?.[ACCOUNT.PERSONAL_ASSET_ID];
+  if (!legacyId) return null;
+  const debt = await trx(TABLES.PERSONAL_DEBTS).where(ASSET.LEGACY_PERSONAL_ASSET_ID, legacyId).first(ASSET.ID);
+  return debt?.[ASSET.ID] ?? null;
+}
+
+// Both IMAP and manual settlement check the same keys under the target row lock.
+async function findCollectionReceipt(trx, account, reference, assetId) {
+  const accountId = account?.[ACCOUNT.ID];
+  assetId ??= await collectionDebtId(trx, account);
+  const keys = [];
+  if (assetId) keys.push(`${PROVIDER}:DEBT:${assetId}:${reference}`);
+  if (accountId) keys.push(`${PROVIDER}:${accountId}:${reference}`);
+  return collectionReceipts(trx).whereIn(RECEIPT.BUSINESS_KEY, keys).first();
+}
+
+async function recordVpbankOverdraftEmail(trx, parsed, resolved, receiptId) {
   const effectiveAt = new Date(parsed.occurredAt ?? NaN);
-  if (parsed.direction !== "OUTFLOW" || !Number.isFinite(parsed.amount) || parsed.amount <= 0
-    || !parsed.referenceCode || !Number.isFinite(effectiveAt.getTime())) {
+  const reference = parsed.referenceCode?.trim().toUpperCase();
+  if (parsed.direction !== "OUTFLOW" || !Number.isSafeInteger(parsed.amount) || parsed.amount <= 0
+    || !reference || !Number.isFinite(effectiveAt.getTime())) {
     return { failureCode: "VPBANK_OVERDRAFT_EVIDENCE_INCOMPLETE" };
   }
 
-  const account = accountId && await trx(TABLES.CREDIT_ACCOUNTS)
-    .where({
-      [ACCOUNT.ID]: accountId,
-      [ACCOUNT.PRODUCT_KIND]: "OVERDRAFT",
-      [ACCOUNT.STATUS]: "ACTIVE",
-    })
-    .forUpdate()
-    .first();
-  if (!account) return { failureCode: "UNMAPPED_VPBANK_OVERDRAFT" };
+  const accountId = resolved.creditAccount?.[ACCOUNT.ID]
+    ?? resolved.mapping?.[COLS.BANK_INSTRUMENT_MAPPINGS.LINKED_CREDIT_ACCOUNT_ID];
+  const mapped = resolved.creditAccount ?? (accountId && await trx(TABLES.CREDIT_ACCOUNTS).where(ACCOUNT.ID, accountId).first());
+  const assetId = resolved.personalDebt?.[ASSET.ID] ?? await collectionDebtId(trx, mapped);
+  const unmapped = { failureCode: "UNMAPPED_VPBANK_OVERDRAFT" };
+  if ((!assetId && !accountId) || (resolved.target && resolved.target !== "OVERDRAFT")) return unmapped;
+  const asset = assetId && await trx(TABLES.PERSONAL_DEBTS).where(ASSET.ID, assetId)
+    .where(ASSET.DEBT_KIND, "OVERDRAFT").forUpdate().first();
+  const account = accountId && await trx(TABLES.CREDIT_ACCOUNTS).where(ACCOUNT.ID, accountId)
+    .where(ACCOUNT.PRODUCT_KIND, "OVERDRAFT").where(ACCOUNT.STATUS, "ACTIVE").forUpdate().first();
+  if ((assetId && !asset) || (accountId && !account)
+    || (account?.[ACCOUNT.PERSONAL_DEBT_ID] && String(account[ACCOUNT.PERSONAL_DEBT_ID]) !== String(assetId))) return unmapped;
 
-  const businessKey = `VPBANK_OVERDRAFT:${accountId}:${parsed.referenceCode}`;
-  const existing = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
-    .where({ [LEDGER.ACCOUNT_ID]: accountId, [LEDGER.EVENT_TYPE]: "INTEREST_COLLECTION" })
-    .where((query) => query.where(LEDGER.IDEMPOTENCY_KEY, businessKey)
-      .orWhere(LEDGER.SOURCE_REFERENCE, parsed.referenceCode))
-    .limit(2);
-  if (existing.length) {
-    const [entry] = existing;
-    if (existing.length !== 1 || -Number(entry[LEDGER.INTEREST_DELTA]) !== parsed.amount) {
-      return { failureCode: "VPBANK_OVERDRAFT_EVIDENCE_CONFLICT" };
+  const businessKey = assetId ? `${PROVIDER}:DEBT:${assetId}:${reference}` : `${PROVIDER}:${accountId}:${reference}`;
+  if (businessKey.length > 128) return { failureCode: "VPBANK_OVERDRAFT_EVIDENCE_INCOMPLETE" };
+  const conflict = { failureCode: "VPBANK_OVERDRAFT_EVIDENCE_CONFLICT" };
+  const existing = await findCollectionReceipt(trx, account, reference, assetId);
+  if (existing) {
+    if (Number(existing[RECEIPT.AMOUNT]) !== parsed.amount
+      || existing[RECEIPT.METADATA].effectiveAt !== effectiveAt.toISOString()) return conflict;
+    return { businessKey, duplicate: true, metadata: { duplicateOf: existing[RECEIPT.ID] } };
+  }
+
+  // Preserve the original journal when a manual or historical entry already settled this debit.
+  if (accountId) {
+    const entries = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
+      .where(LEDGER.ACCOUNT_ID, accountId).where(LEDGER.EVENT_TYPE, "INTEREST_COLLECTION")
+      .where((query) => query.where(LEDGER.IDEMPOTENCY_KEY, `${PROVIDER}:${accountId}:${reference}`)
+        .orWhereRaw("upper(trim(??)) = ?", [LEDGER.SOURCE_REFERENCE, reference]))
+      .limit(2);
+    if (entries.length) {
+      if (entries.length !== 1 || -Number(entries[0][LEDGER.INTEREST_DELTA]) !== parsed.amount
+        || new Date(entries[0][LEDGER.EFFECTIVE_AT]).getTime() !== effectiveAt.getTime()) return conflict;
+      return { businessKey, ledgerId: entries[0][LEDGER.ID], duplicate: true };
     }
-    return { businessKey, ledgerId: entry[LEDGER.ID], duplicate: true };
   }
 
-  const bankDate = bankDay(effectiveAt);
-  const start = new Date(`${bankDate}T00:00:00+07:00`);
-  const end = new Date(start.getTime() + 86400000);
-  const candidates = await trx(TABLES.CREDIT_STATEMENTS)
-    .where(STATEMENT.ACCOUNT_ID, accountId)
-    .whereIn(STATEMENT.STATUS, ["INTEREST_PENDING_COLLECTION", "INTEREST_COLLECTION_PARTIAL"])
-    .where(STATEMENT.EXPECTED_INTEREST_COLLECTION_AT, ">=", start)
-    .where(STATEMENT.EXPECTED_INTEREST_COLLECTION_AT, "<", end)
-    .where(STATEMENT.CYCLE_CLOSE_AT, "<=", effectiveAt)
+  const observations = await trx(TABLES.CREDIT_RECONCILIATION_RECORDS)
+    .where((query) => {
+      if (assetId) query.where(OBS.PERSONAL_DEBT_ID, assetId);
+      if (accountId) query.orWhere(OBS.ACCOUNT_ID, accountId);
+    })
+    .whereIn(OBS.SOURCE_KIND, ["VPBANK_APP_NOTIFICATION", "VPBANK_MANUAL_LINK"])
+    .whereRaw("upper(trim(?? ->> 'bankReference')) = ?", [OBS.EVIDENCE, reference])
     .limit(2);
-  if (candidates.length !== 1) {
-    return { failureCode: candidates.length ? "VPBANK_OVERDRAFT_STATEMENT_AMBIGUOUS" : "VPBANK_OVERDRAFT_STATEMENT_NOT_FOUND" };
-  }
-  const statementId = candidates[0][STATEMENT.ID];
-  const interest = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)
-    .where({ [LEDGER.ACCOUNT_ID]: accountId, [LEDGER.STATEMENT_ID]: statementId, [LEDGER.EVENT_TYPE]: "INTEREST_POSTED" })
-    .orderBy(LEDGER.ID, "asc")
-    .first();
-  if (!interest) return { failureCode: "VPBANK_OVERDRAFT_INTEREST_NOT_POSTED" };
-  const collected = await trx(TABLES.CREDIT_PAYMENT_ALLOCATIONS)
-    .where(ALLOCATION.TARGET_LEDGER_ID, interest[LEDGER.ID])
-    .sum({ amount: ALLOCATION.AMOUNT })
-    .first();
-  if (parsed.amount > Number(interest[LEDGER.INTEREST_DELTA]) - Number(collected?.amount ?? 0)) {
-    return { failureCode: "VPBANK_OVERDRAFT_AMOUNT_EXCEEDS_INTEREST" };
+  if (observations.length) {
+    const evidence = observations[0][OBS.EVIDENCE];
+    const observedAt = Date.parse(evidence.occurredAt);
+    if (observations.length > 1 || Number(observations[0][OBS.OBSERVED_AMOUNT]) !== parsed.amount
+      || evidence.direction !== parsed.direction || !Number.isFinite(observedAt)
+      || Math.abs(observedAt - effectiveAt.getTime()) > 120_000) return conflict;
   }
 
-  const result = await recordOverdraftInterestCollectionInTrx(trx, statementId, {
-    amount: parsed.amount,
-    effectiveAt,
-    sourceReference: parsed.referenceCode,
-    idempotencyKey: businessKey,
-    evidence: { emailReceiptId: receiptId, provider: "VPBANK_OVERDRAFT" },
+  const metadata = {
+    financeProvider: PROVIDER, referenceCode: reference, effectiveAt: effectiveAt.toISOString(),
+    direction: parsed.direction, accountId: accountId ?? null, assetId: assetId ?? null,
+    targetName: asset?.[ASSET.NAME] || account?.[ACCOUNT.DISPLAY_NAME],
+    cardLastDigits: asset?.[ASSET.CARD_LAST_DIGITS] ?? null,
+  };
+  await publishEventInTrx(trx, {
+    eventName: EVENTS.FINANCE_DEBT_PROFILE_MUTATED,
+    aggregateType: assetId ? "PERSONAL_DEBT" : "CREDIT_ACCOUNT",
+    aggregateId: assetId || accountId,
+    action: "VPBANK_OVERDRAFT_INTEREST_COLLECTION",
+    source: PROVIDER,
+    payload: { receiptId, personalAssetId: assetId ?? null, creditAccountId: accountId ?? null },
   });
-  return { businessKey, ledgerId: result.ledger[LEDGER.ID] };
+  return { businessKey, metadata };
 }
 
 async function getVpbankOverdraftProfiles(assets, connection = db) {
@@ -96,11 +130,21 @@ async function getVpbankOverdraftProfiles(assets, connection = db) {
 }
 
 async function getVpbankOverdraftLogs(limit, connection = db) {
+  function joinDebt(hasObservation) {
+    return function joinOverdraftDebt() {
+      const debtId = hasObservation
+        ? connection.raw("COALESCE(??, ??)", [`observation.${OBS.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_DEBT_ID}`])
+        : `account.${ACCOUNT.PERSONAL_DEBT_ID}`;
+      this.on(`asset.${ASSET.ID}`, "=", debtId).orOn(function legacyDebt() {
+        this.onNull(`account.${ACCOUNT.PERSONAL_DEBT_ID}`)
+          .andOn(`asset.${ASSET.LEGACY_PERSONAL_ASSET_ID}`, "=", `account.${ACCOUNT.PERSONAL_ASSET_ID}`);
+        if (hasObservation) this.andOnNull(`observation.${OBS.PERSONAL_DEBT_ID}`);
+      });
+    };
+  }
   const rows = await connection({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
     .join({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `entry.${LEDGER.ACCOUNT_ID}`)
-    .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, function joinDebt() {
-      this.on(`asset.${ASSET.ID}`, "=", connection.raw("COALESCE(??, ??)", [`account.${ACCOUNT.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`]));
-    })
+    .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, joinDebt(false))
     .where(`entry.${LEDGER.EVENT_TYPE}`, "INTEREST_COLLECTION")
     .whereExists(connection(TABLES.EMAIL_INGESTION_RECEIPTS)
       .where(RECEIPT.DOCUMENT_KIND, KIND)
@@ -133,16 +177,45 @@ async function getVpbankOverdraftLogs(limit, connection = db) {
     referenceCode: entry.referenceCode,
     note: "",
   }));
+  const receipts = await collectionReceipts(connection)
+    .orderByRaw("?? ->> 'effectiveAt' DESC", [RECEIPT.METADATA])
+    .select(RECEIPT.ID, RECEIPT.AMOUNT, RECEIPT.METADATA).limit(limit);
+  const collected = receipts.map((row) => {
+    const data = row[RECEIPT.METADATA];
+    return {
+      id: `vpbank-overdraft-email:${row[RECEIPT.ID]}`,
+      targetType: "VPBANK_OVERDRAFT_INTEREST_COLLECTION",
+      targetId: Number(data.assetId ?? data.accountId),
+      targetName: data.targetName,
+      amount: Number(row[RECEIPT.AMOUNT]),
+      paymentDate: bankDay(data.effectiveAt),
+      createdAt: data.effectiveAt,
+      cardLastDigits: data.cardLastDigits,
+      bankName: "VPBank",
+      referenceCode: data.referenceCode,
+      note: "",
+    };
+  });
   const observations = await connection({ observation: TABLES.CREDIT_RECONCILIATION_RECORDS })
     .leftJoin({ account: TABLES.CREDIT_ACCOUNTS }, `account.${ACCOUNT.ID}`, `observation.${OBS.ACCOUNT_ID}`)
-    .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, function joinDebt() {
-      this.on(`asset.${ASSET.ID}`, "=", connection.raw("COALESCE(??, ??, ??)", [`observation.${OBS.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_DEBT_ID}`, `account.${ACCOUNT.PERSONAL_ASSET_ID}`]));
-    })
+    .leftJoin({ asset: TABLES.PERSONAL_DEBTS }, joinDebt(true))
     .whereRaw("COALESCE(??, ??) = ?", [`account.${ACCOUNT.PRODUCT_KIND}`, `asset.${ASSET.DEBT_KIND}`, "OVERDRAFT"])
     .whereIn(`observation.${OBS.SOURCE_KIND}`, ["VPBANK_APP_NOTIFICATION", "VPBANK_MANUAL_LINK"])
     .whereRaw("?? ->> 'observationKind' = ?", [`observation.${OBS.EVIDENCE}`, "OVERDRAFT_INTEREST_DEBIT"])
+    .whereNotExists(collectionReceipts(connection)
+      .whereColumn(RECEIPT.AMOUNT, `observation.${OBS.OBSERVED_AMOUNT}`)
+      .whereRaw("?? ->> 'direction' = ?? ->> 'direction'", [RECEIPT.METADATA, `observation.${OBS.EVIDENCE}`])
+      .whereRaw("?? ->> 'referenceCode' = upper(trim(?? ->> 'bankReference'))", [RECEIPT.METADATA, `observation.${OBS.EVIDENCE}`])
+      .whereRaw("abs(extract(epoch from ((?? ->> 'effectiveAt')::timestamptz - (?? ->> 'occurredAt')::timestamptz))) <= 120",
+        [RECEIPT.METADATA, `observation.${OBS.EVIDENCE}`])
+      .where((query) => query.whereRaw("?? ->> 'assetId' = ??::text", [RECEIPT.METADATA, `asset.${ASSET.ID}`])
+        .orWhereRaw("?? ->> 'accountId' = ??::text", [RECEIPT.METADATA, `account.${ACCOUNT.ID}`])))
     .whereNotExists(connection({ entry: TABLES.CREDIT_ACCOUNT_LEDGER })
-      .whereColumn(`entry.${LEDGER.ACCOUNT_ID}`, `observation.${OBS.ACCOUNT_ID}`)
+      .join({ settled: TABLES.CREDIT_ACCOUNTS }, `settled.${ACCOUNT.ID}`, `entry.${LEDGER.ACCOUNT_ID}`)
+      .where((query) => query.whereColumn(`entry.${LEDGER.ACCOUNT_ID}`, `observation.${OBS.ACCOUNT_ID}`)
+        .orWhereColumn(`settled.${ACCOUNT.PERSONAL_DEBT_ID}`, `asset.${ASSET.ID}`)
+        .orWhere((legacy) => legacy.whereNull(`settled.${ACCOUNT.PERSONAL_DEBT_ID}`)
+          .whereColumn(`settled.${ACCOUNT.PERSONAL_ASSET_ID}`, `asset.${ASSET.LEGACY_PERSONAL_ASSET_ID}`)))
       .where(`entry.${LEDGER.EVENT_TYPE}`, "INTEREST_COLLECTION")
       .whereRaw("-?? = ??", [`entry.${LEDGER.INTEREST_DELTA}`, `observation.${OBS.OBSERVED_AMOUNT}`])
       .whereRaw("upper(??) = upper(?? ->> 'bankReference')", [
@@ -177,7 +250,7 @@ async function getVpbankOverdraftLogs(limit, connection = db) {
     referenceCode: row.evidence.bankReference,
     note: "VPBank Android - ch\u1edd \u0111\u1ed1i so\u00e1t",
   }));
-  return [...posted, ...pending].sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt)).slice(0, limit);
+  return [...posted, ...collected, ...pending].sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt)).slice(0, limit);
 }
 
-module.exports = { KIND, recordVpbankOverdraftEmail, getVpbankOverdraftLogs, getVpbankOverdraftProfiles };
+module.exports = { KIND, findCollectionReceipt, recordVpbankOverdraftEmail, getVpbankOverdraftLogs, getVpbankOverdraftProfiles };

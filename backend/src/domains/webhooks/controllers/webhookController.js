@@ -24,6 +24,7 @@ async function handleSePayWebhook(req, res) {
       eventType: result.eventType,
       amount: result.data.amount,
       duplicate: Boolean(result.payment?.duplicate),
+      ...(result.payment.reviewRequired ? { reviewRequired: true, reason: result.payment.reason } : {}),
     });
   } catch (err) {
     console.error("❌ [WebhookController] Lỗi xử lý webhook:", err);

@@ -63,11 +63,11 @@ export const PricingDeleteModal: React.FC<PricingDeleteModalProps> = ({
         <div className="text-slate-400 leading-relaxed space-y-1">
           <p className="flex items-start gap-1.5">
             <span className="text-amber-400 font-bold shrink-0">🛡️ Chống mồ côi:</span>
-            <span>Nếu sản phẩm vẫn còn đơn hàng <strong>Đã Thanh Toán</strong>, hệ thống sẽ <strong>từ chối xóa</strong> để bảo toàn vật phẩm đơn hàng.</span>
+            <span>Nếu thời hạn đã có <strong>bất kỳ lịch sử đơn hàng nào</strong>, hệ thống sẽ <strong>từ chối xóa</strong> để bảo toàn vật phẩm đơn hàng.</span>
           </p>
           <p className="flex items-start gap-1.5">
-            <span className="text-rose-400 font-bold shrink-0">🗑️ Dọn dẹp rác:</span>
-            <span>Nếu toàn bộ đơn hàng đều đã <strong>Hết Hạn</strong> hoặc <strong>Đã Hoàn</strong>, thao tác này sẽ <strong>xóa luôn các đơn hàng đó</strong> cùng sản phẩm.</span>
+            <span className="text-rose-400 font-bold shrink-0">Lựa chọn khác:</span>
+            <span>Chuyển thời hạn sang trạng thái <strong>Ẩn</strong> để ngừng bán và giữ nguyên lịch sử.</span>
           </p>
         </div>
       </div>

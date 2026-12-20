@@ -1,6 +1,6 @@
 import { ORDER_STATUS } from "./constants/orderStatus";
 import { ORDER_PREFIX } from "./constants/orderPrefix";
-import { parsePackageDuration, parseDateToMidnight } from "./utils/durationUtils";
+import { parseDateToMidnight } from "./utils/durationUtils";
 
 export interface OrderPaymentSummary {
   payment_price: number;
@@ -12,6 +12,8 @@ export interface OrderPaymentSummary {
 }
 
 export interface Order extends Partial<OrderPaymentSummary> {
+  duration_value?: number;
+  duration_unit?: "day" | "month";
   id: number;
   id_order: string;
   order_kind?: "sales" | "purchase";
@@ -51,6 +53,7 @@ export interface Order extends Partial<OrderPaymentSummary> {
     type?: string;
   };
   is_variant_inactive?: boolean;
+  can_issue_key?: boolean;
 }
 
 export function isPurchaseOrder(order: Pick<Order, "order_kind">): boolean {
@@ -138,6 +141,7 @@ export const DEFAULT_FORM_DATA: OrderFormData = {
 
 export interface CatalogProduct {
   id: number;
+  package_id: number; package_name: string; duration_value: number; duration_unit: "day" | "month";
   san_pham: string;
   package_product: string;
   base_price: number;
@@ -233,7 +237,8 @@ export function getDisplayProductName(
   idProduct?: number | string,
   productsCatalog: CatalogProduct[] = [],
   fallbackName?: string,
-  displayName?: string
+  displayName?: string,
+  duration?: { duration_value?: number; duration_unit?: "day" | "month" }
 ): string {
   if (!idProduct && !fallbackName) return "";
   const str = String(idProduct || "").trim();
@@ -269,13 +274,11 @@ export function getDisplayProductName(
     if (/^\d+$/.test(str)) return `Sản phẩm #${str}`;
   }
 
-  const { durationText } = parsePackageDuration(displayName ?? rawName);
-  if (durationText && variantName) {
-    if (variantName.toLowerCase().includes(durationText.toLowerCase())) {
-      return variantName;
-    }
-    return `${variantName} (${durationText})`;
+  const term = duration?.duration_value ? duration : productsCatalog.find((p) => Number(p.id) === pId);
+  if (term?.duration_value && term.duration_unit) {
+    return `${variantName} · ${term.duration_value} ${term.duration_unit === "month" ? "tháng" : "ngày"}`;
   }
+  if (displayName?.trim()) return displayName.trim();
 
   return variantName || fallbackName || str;
 }

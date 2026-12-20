@@ -1,3 +1,4 @@
+const { catalogTerms } = require("@/domains/products/services/catalogTermQuery");
 const { enqueueMessage } = require("@/domains/notifications/telegram/core/telegramClient");
 const { 
   buildOrderCreatedMessage, 
@@ -179,24 +180,6 @@ async function sendBulkTelegramOrders(orders = [], config) {
   }
 }
 
-const formatDuration = (raw) => {
-  if (!raw) return "";
-  const match = String(raw).match(/^(\d+)([mMyYdD])$/i);
-  if (!match) return raw;
-  const num = match[1];
-  const unit = match[2].toLowerCase();
-  if (unit === "m") return `${num} tháng`;
-  if (unit === "y") return `${Number(num) * 12} tháng`;
-  if (unit === "d") return `${num} ngày`;
-  return raw;
-};
-
-const extractDurationSuffix = (displayName) => {
-  if (!displayName) return "";
-  const match = String(displayName).match(/--([\d]+[mMyYdD])/i);
-  return match ? formatDuration(match[1]) : "";
-};
-
 async function resolveProductName(rawProduct) {
   if (!rawProduct) return "";
   const str = String(rawProduct).trim();
@@ -206,9 +189,9 @@ async function resolveProductName(rawProduct) {
   try {
     let variantRow = null;
     if (isNumeric) {
-      variantRow = await db(TABLES.VARIANT).where("id", num).first();
+      variantRow = await catalogTerms(db).where("id", num).first();
     } else {
-      variantRow = await db(TABLES.VARIANT)
+      variantRow = await catalogTerms(db)
         .where("display_name", str)
         .orWhere("variant_name", str)
         .first();
@@ -217,10 +200,7 @@ async function resolveProductName(rawProduct) {
     if (variantRow) {
       const variantName = variantRow.variant_name ? String(variantRow.variant_name).trim() : "";
       const displayName = variantRow.display_name ? String(variantRow.display_name).trim() : "";
-      const duration = extractDurationSuffix(displayName);
-      return variantName
-        ? `${variantName}${duration ? ` (${duration})` : ""}`
-        : displayName || str;
+      return displayName || variantName || str;
     }
   } catch (_e) {
     // Fallback về chuỗi ban đầu nếu lỗi query
@@ -327,7 +307,7 @@ async function notifyOrderRenewed(orderData) {
     }
 
     // Tra cứu chuẩn variant_name từ bảng business.variant theo chỉ đạo của Master
-    let productName = orderData.variant_name || orderData.variantName;
+    let productName = orderData.display_name || orderData.displayName;
     if (!productName && rawProduct) {
       try {
         const str = String(rawProduct).trim();
@@ -335,16 +315,16 @@ async function notifyOrderRenewed(orderData) {
         const isNumeric = Number.isFinite(num) && num >= 1 && String(num) === str;
         let variantRow = null;
         if (isNumeric) {
-          variantRow = await db(TABLES.VARIANT).where("id", num).select("variant_name", "display_name").first();
+          variantRow = await catalogTerms(db).where("id", num).select("variant_name", "display_name").first();
         } else {
-          variantRow = await db(TABLES.VARIANT)
+          variantRow = await catalogTerms(db)
             .where("display_name", str)
             .orWhere("variant_name", str)
             .select("variant_name", "display_name")
             .first();
         }
         if (variantRow) {
-          productName = variantRow.variant_name || variantRow.display_name;
+          productName = variantRow.display_name || variantRow.variant_name;
         }
       } catch (_vErr) {
         // Fallback

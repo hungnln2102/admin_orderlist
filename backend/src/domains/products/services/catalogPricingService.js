@@ -1,11 +1,12 @@
+const { catalogTerms } = require("@/domains/products/services/catalogTermQuery");
 const { db, TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { extractSlotSuffix, getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
 
 const { orderTable } = require("@/domains/orders/services/orderStorage");
 const O_COLS = COLS.ORDER_LIST;
-const V_COLS = COLS.VARIANT;
-const VP_COLS = COLS.VARIANT_PRICE;
+const V_COLS = COLS.PACKAGE_TERM;
+const VP_COLS = COLS.TERM_PRICE;
 const SC_COLS = COLS.SUPPLIER_COST;
 
 function getOrderPrefix(idOrder) {
@@ -45,20 +46,10 @@ function selectCatalogPrice(prefix, variant, prices) {
 async function findCatalogVariant(queryDb, order) {
   const numericProductId = Number(order?.[O_COLS.ID_PRODUCT]);
   if (Number.isFinite(numericProductId) && numericProductId > 0) {
-    const variant = await queryDb(TABLES.VARIANT).where({ [V_COLS.ID]: numericProductId }).first();
+    const variant = await catalogTerms(queryDb).where({ [V_COLS.ID]: numericProductId }).first();
     if (variant) return variant;
   }
 
-  for (const candidate of [order?.[O_COLS.ID_PRODUCT], order?.[O_COLS.INFORMATION_ORDER]]) {
-    if (!candidate) continue;
-    const text = String(candidate).trim();
-    if (!text) continue;
-    const variant = await queryDb(TABLES.VARIANT)
-      .whereILike(V_COLS.DISPLAY_NAME, text)
-      .orWhereILike(V_COLS.VARIANT_NAME, text)
-      .first();
-    if (variant) return variant;
-  }
   return null;
 }
 
@@ -104,8 +95,8 @@ async function resolveOrderCatalogPricing(queryDb, order, batch) {
     };
   }
 
-  const prices = batch ? batch.prices.get(String(variant[V_COLS.ID])) : await dbClient(TABLES.VARIANT_PRICE)
-    .where({ [VP_COLS.VARIANT_ID]: variant[V_COLS.ID] });
+  const prices = batch ? batch.prices.get(String(variant[V_COLS.ID])) : await dbClient(TABLES.TERM_PRICE)
+    .where({ [VP_COLS.PACKAGE_TERM_ID]: variant[V_COLS.ID] });
   const catalogBasePrice = selectCatalogPrice(prefix, variant, Array.isArray(prices) ? prices : []) || getFallbackPrice(order);
 
   // Tra cứu giá nhập mới nhất của NCC từ catalog (supplier_cost)
@@ -113,7 +104,7 @@ async function resolveOrderCatalogPricing(queryDb, order, batch) {
   let resolvedSupplierId = order?.[O_COLS.SUPPLY_ID] ? Number(order[O_COLS.SUPPLY_ID]) : null;
 
   try {
-    let scQuery = batch ? null : dbClient(TABLES.SUPPLIER_COST).where({ [SC_COLS.VARIANT_ID]: variant[V_COLS.ID] });
+    let scQuery = batch ? null : dbClient(TABLES.SUPPLIER_COST).where({ [SC_COLS.PACKAGE_TERM_ID]: variant[V_COLS.ID] });
     if (resolvedSupplierId && scQuery && typeof scQuery.andWhere === "function") {
       scQuery = scQuery.andWhere({ [SC_COLS.SUPPLIER_ID]: resolvedSupplierId });
     } else if (scQuery && typeof scQuery.orderBy === "function") {
@@ -142,8 +133,8 @@ async function resolveOrderCatalogPricing(queryDb, order, batch) {
     catalogCostPrice,
     isActive: variant[V_COLS.IS_ACTIVE] !== false,
     variantId: variant[V_COLS.ID],
-    displayName: variant[V_COLS.DISPLAY_NAME] || null,
-    variantName: variant[V_COLS.VARIANT_NAME] || null,
+    displayName: variant.display_name || null,
+    variantName: variant.variant_name || null,
     supplierId: resolvedSupplierId,
   };
 }
@@ -164,7 +155,7 @@ async function resolveOrdersWithCatalogPrices(queryDb, orders = []) {
   const billable = orders.filter((order) => getOrderPrefix(order[O_COLS.ID_ORDER]) !== "MAVT");
   const ids = [...new Set(billable.map((order) => Number(order[O_COLS.ID_PRODUCT]))
     .filter((id) => Number.isFinite(id) && id > 0))];
-  const variants = ids.length ? await client(TABLES.VARIANT).whereIn(V_COLS.ID, ids) : [];
+  const variants = ids.length ? await catalogTerms(client).whereIn(V_COLS.ID, ids) : [];
   const byId = new Map(variants.map((row) => [Number(row[V_COLS.ID]), row]));
   const legacy = new Map();
   const resolved = new Map();
@@ -180,13 +171,13 @@ async function resolveOrdersWithCatalogPrices(queryDb, orders = []) {
 
   const matchedIds = [...new Set([...resolved.values()].filter(Boolean).map((row) => row[V_COLS.ID]))];
   const [prices, costs] = matchedIds.length ? await Promise.all([
-    client(TABLES.VARIANT_PRICE).whereIn(VP_COLS.VARIANT_ID, matchedIds),
-    client(TABLES.SUPPLIER_COST).whereIn(SC_COLS.VARIANT_ID, matchedIds).orderBy(SC_COLS.PRICE, "asc"),
+    client(TABLES.TERM_PRICE).whereIn(VP_COLS.PACKAGE_TERM_ID, matchedIds),
+    client(TABLES.SUPPLIER_COST).whereIn(SC_COLS.PACKAGE_TERM_ID, matchedIds).orderBy(SC_COLS.PRICE, "asc"),
   ]) : [[], []];
   const batch = {
     findVariant: (order) => resolved.get(order),
-    prices: groupByVariant(prices, VP_COLS.VARIANT_ID),
-    costs: groupByVariant(costs, SC_COLS.VARIANT_ID),
+    prices: groupByVariant(prices, VP_COLS.PACKAGE_TERM_ID),
+    costs: groupByVariant(costs, SC_COLS.PACKAGE_TERM_ID),
   };
   return Promise.all(orders.map(async (order) => {
     const pricing = await resolveOrderCatalogPricing(client, order, batch);

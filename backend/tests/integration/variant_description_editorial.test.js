@@ -1,3 +1,4 @@
+const { createTermFixture, deleteProductTerms } = require("../helpers/catalogTermFixture");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
@@ -8,10 +9,10 @@ const { EVENTS } = require("@/events");
 const { getProductPrices, updateProduct, updateVariantDescription } = require("@/domains/products/services/productService");
 const { getPublicPriceList } = require("@/domains/products/services/publicPricingService");
 const {
-  getEditorial, getPublicDescription, saveEditorial, takeEditorialAction,
+  getEditorial, getPublicDescription, getPublicDescriptionById, saveEditorial, takeEditorialAction,
 } = require("@/domains/products/services/variantDescriptionEditorialService");
 
-const V = COLS.VARIANT;
+const V = COLS.PACKAGE_TERM;
 const P = COLS.PRODUCT;
 const E = COLS.DOMAIN_EVENT_STORE;
 const editor = { id: 1, username: "editor", role: "admin" };
@@ -27,31 +28,32 @@ test("Variant CMS preserves the public description until review, publishes atomi
   t.after(async () => {
     try {
       await db(TABLES.DOMAIN_EVENT_STORE).where(E.AGGREGATE_TYPE, "PRODUCT").whereIn(E.AGGREGATE_ID, ids).del();
+      await deleteProductTerms(db, [product[P.ID]]);
       await db(TABLES.PRODUCT).where(P.ID, product[P.ID]).del();
     } finally {
       await db.destroy();
     }
   });
   const createVariant = async (displayName, description = null) => {
-    const [variant] = await db(TABLES.VARIANT).insert({
-      [V.PRODUCT_ID]: product[P.ID],
-      [V.DISPLAY_NAME]: displayName,
+    const variant = await createTermFixture(db, {
+      product_id: product[P.ID],
+      display_name: displayName,
       [V.DESCRIPTION]: description,
-    }).returning(V.ID);
+    });
     ids.push(variant[V.ID]);
     return variant[V.ID];
   };
   const id = await createVariant(name, legacy);
-  const prices = COLS.VARIANT_PRICE;
-  await db(TABLES.VARIANT_PRICE).insert({
-    [prices.VARIANT_ID]: id, [prices.TIER_ID]: 2, [prices.PRICE]: 100_000,
+  const prices = COLS.TERM_PRICE;
+  await db(TABLES.TERM_PRICE).insert({
+    [prices.PACKAGE_TERM_ID]: id, [prices.TIER_ID]: 2, [prices.PRICE]: 100_000,
   });
 
   const initial = await getEditorial(id, editor);
   assert.equal(initial.canPublish, false);
   assert.deepEqual(initial.draft, { html: "<p>Mô tả &amp; giá<br />Dòng thứ hai</p>", version: 0, status: "draft", note: null });
   assert.deepEqual(initial.published, { html: initial.draft.html, version: 0 });
-  assert.equal(await getPublicDescription(name), null);
+  assert.equal(await getPublicDescriptionById(id), null);
 
   const html = [
     '<p style="text-align:center;position:fixed" data-indent="1"><strong><u>Mô tả</u> <s>mới</s></strong></p>',
@@ -81,7 +83,7 @@ test("Variant CMS preserves the public description until review, publishes atomi
   await assert.rejects(updateVariantDescription(id, "Ghi trực tiếp"), { statusCode: 409 });
   await assert.rejects(updateProduct(id, { description: "Ghi trực tiếp" }), { statusCode: 409 });
   await updateVariantDescription(id, legacy);
-  assert.equal((await db(TABLES.VARIANT).where(V.ID, id).first(V.DESCRIPTION))[V.DESCRIPTION], legacy);
+  assert.equal((await db(TABLES.PACKAGE_TERM).where(V.ID, id).first(V.DESCRIPTION))[V.DESCRIPTION], legacy);
 
   const submitted = await takeEditorialAction(id, { action: "submit", version: 1 }, editor);
   assert.equal(submitted.draft.status, "in_review");
@@ -101,7 +103,7 @@ test("Variant CMS preserves the public description until review, publishes atomi
   assert.ok(filtered.data[0].published_at instanceof Date);
   assert.deepEqual(filtered.data[0].editorial_updated_at, filtered.data[0].published_at);
   assert.equal((await getProductPrices({ search: name, category: "Giải trí & Streaming" })).pagination.total, 0);
-  assert.deepEqual(await getPublicDescription(name), { descriptionHtml: saved.draft.html });
+  assert.deepEqual(await getPublicDescriptionById(id), { descriptionHtml: saved.draft.html });
   const publicPriceDescription = (await getPublicPriceList()).items.find((row) => row.id === Number(id)).desc;
   assert.match(publicPriceDescription, /Mô tả mới/);
   assert.match(publicPriceDescription, /Chú thích/);
@@ -113,14 +115,14 @@ test("Variant CMS preserves the public description until review, publishes atomi
   assert.equal(event[E.STATUS], "PUBLISHED");
 
   const duplicateId = await createVariant(name);
-  assert.equal(await getPublicDescription(name), null);
+  assert.equal(await getPublicDescription(`${name} · 1 tháng`), null);
   await assert.rejects(takeEditorialAction(duplicateId, {
     action: "restore", version: 0, revisionId: legacyRevision.id,
   }, editor), { statusCode: 404 });
-  await db(TABLES.VARIANT).where(V.ID, duplicateId).update({ [V.IS_ACTIVE]: false });
+  await db(TABLES.PACKAGE_TERM).where(V.ID, duplicateId).update({ [V.IS_ACTIVE]: false });
   const restored = await takeEditorialAction(id, { action: "restore", version: 5, revisionId: legacyRevision.id }, editor);
   assert.equal(restored.draft.html, initial.draft.html);
   assert.equal(restored.draft.status, "draft");
   assert.deepEqual(restored.published, published.published);
-  assert.deepEqual(await getPublicDescription(name), { descriptionHtml: saved.draft.html });
+  assert.deepEqual(await getPublicDescriptionById(id), { descriptionHtml: saved.draft.html });
 });

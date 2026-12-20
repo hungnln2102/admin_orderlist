@@ -45,7 +45,7 @@ function createMockTrx({
           return accountSlots;
         case TABLES.PACKAGE_PRODUCT:
           return packageProducts;
-        case TABLES.VARIANT:
+        case TABLES.PACKAGE_TERM:
           return variants;
         default:
           return [];
@@ -74,6 +74,7 @@ function createMockTrx({
     };
 
     const builder = {
+      join() { return builder; },
       leftJoin() {
         return builder;
       },
@@ -114,6 +115,7 @@ function createMockTrx({
   };
 
   const trx = (tableName) => createQueryBuilder(tableName);
+  trx.raw = () => ({});
   trx.fn = { now: () => "__NOW__" };
   trx.updates = updates;
   return trx;

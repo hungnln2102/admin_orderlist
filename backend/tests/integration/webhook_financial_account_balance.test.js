@@ -203,7 +203,7 @@ async function main() {
         transaction_id: txId,
         transferAmount: amount,
         transferType: TRANSFER_TYPE.IN,
-        content: "Giao dich trung lap",
+        content: "Giao dich dau tien",
         gateway: "MBBANK",
         accountNumber: testAccountNumber,
       });
@@ -248,7 +248,7 @@ async function main() {
         id: `different-${txId}`,
         transferAmount: amount,
         transferType: TRANSFER_TYPE.IN,
-        content: "Retry with same transaction identity",
+        content: "Fixed transaction identity",
         gateway: "MBBANK",
         accountNumber: testAccountNumber,
       });
@@ -271,34 +271,24 @@ async function main() {
       const accountQuery = () => db(TABLES.SHOP_BANK_ACCOUNTS).where({ id: testAccountId });
       const before = await accountQuery().first();
       const initial = await processPaymentWebhook(payload);
-      createdReceiptIds.push(initial.receiptId);
-      // A legacy IN transaction can have the same text reference as this OUT receipt ID.
-      await db(TABLES.SHOP_BANK_ACCOUNT_LEDGER).insert({
-        [ledgerColumns.FINANCIAL_ACCOUNT_ID]: testAccountId,
-        [ledgerColumns.ENTRY_TYPE]: "receipt_in",
-        [ledgerColumns.AMOUNT]: amount,
-        [ledgerColumns.BALANCE_AFTER]: before.balance,
-        [ledgerColumns.REFERENCE_TYPE]: "payment_receipt",
-        [ledgerColumns.REFERENCE_ID]: String(initial.receiptId),
-      });
-      assert(initial.reason === "ACCOUNT_NOT_RESOLVED", "Missing mapping must leave the OUT receipt pending");
+      assert(initial.reviewRequired && !initial.receiptId, "Unknown mapping must be held without a shop receipt");
       assert((await processPaymentWebhook(payload)).duplicate, "Replay without a mapping must stay pending");
-      assert((await ledgerQuery()).length === 0, "Pending receipt must not create a ledger entry");
+      assert((await ledgerQuery()).length === 0, "Pending transaction must not create a ledger entry");
 
       try {
         await accountQuery().update({ account_number: accountNumber });
         const mismatch = await processPaymentWebhook({ ...payload, transferAmount: amount + 1 });
-        assert(mismatch.duplicate && (await ledgerQuery()).length === 0, "Changed payload must not debit");
-
+        assert(mismatch.reviewRequired && (await ledgerQuery()).length === 0, "Changed payload must not debit");
         const retries = await Promise.all([processPaymentWebhook(payload), processPaymentWebhook(payload)]);
-        assert(retries.every((result) => result.receiptId === initial.receiptId), "Retries must reuse the original receipt");
-        assert(retries.filter((result) => result.replayed).length === 1, "Exactly one retry must process the receipt");
+        const receiptId = retries.find((result) => result.receiptId)?.receiptId;
+        assert(receiptId && retries.every((result) => result.receiptId === receiptId), "Retries must share one receipt");
+        createdReceiptIds.push(receiptId);
         assert(retries.filter((result) => result.duplicate).length === 1, "Concurrent retry must be a duplicate");
 
         const ledger = await ledgerQuery();
         const after = await accountQuery().first();
         assert(ledger.length === 1 && ledger[0].entry_type === "receipt_out", "One OUT ledger entry must be written");
-        assert(String(ledger[0][ledgerColumns.RECEIPT_ID]) === String(initial.receiptId), "Ledger must link to the existing receipt");
+        assert(String(ledger[0][ledgerColumns.RECEIPT_ID]) === String(receiptId), "Ledger must link to the replay receipt");
         assert(Number(after.balance) === Number(before.balance) - amount, "Balance must be debited once");
       } finally {
         await accountQuery().update({ account_number: testAccountNumber });

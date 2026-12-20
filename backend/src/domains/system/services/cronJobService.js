@@ -56,7 +56,7 @@ async function getJob(id) {
 
 async function listJobs(getNextRunTime) {
   const [jobs, logs] = await Promise.all([
-    db(TABLES.CRON_JOBS).orderBy(J.CREATED_AT, "asc"),
+    db(TABLES.CRON_JOBS).whereNull(J.RETIRED_AT).orderBy(J.CREATED_AT, "asc"),
     db(TABLES.CRON_JOB_LOGS).orderBy(L.STARTED_AT, "desc"),
   ]);
   const latestByJob = new Map();
@@ -81,7 +81,7 @@ async function createJob(payload) {
 
 async function updateJob(id, payload) {
   return withTransaction(async (trx) => {
-    const current = await trx(TABLES.CRON_JOBS).where(J.ID, id).forUpdate().first();
+    const current = await trx(TABLES.CRON_JOBS).where(J.ID, id).whereNull(J.RETIRED_AT).forUpdate().first();
     if (!current) throw new Error("Scheduled job was not found.");
     const frequency = payload.frequency === undefined ? current[J.FREQUENCY] : String(payload.frequency);
     const group = payload.group === undefined ? current[J.GROUP_NAME] : String(payload.group);

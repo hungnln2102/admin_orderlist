@@ -1,3 +1,4 @@
+import { WarehouseTagEditor } from "./WarehouseTagEditor";
 import { SlotProviderControls } from "./SlotProviderControls";
 import { CustomSelect, DateInputVN, ToggleSwitch } from "@/shared/components";
 import React, { useState } from "react";
@@ -49,11 +50,7 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
   if (!open) return null;
 
   const productNames = [...new Set(catalogItems.map((item) => item.name))];
-  const availableTags = [...new Set(
-    catalogItems
-      .filter((item) => item.name === formData.serviceName)
-      .flatMap((item) => item.availableTags ?? []),
-  )];
+
 
   // 1. Đồng bộ ngày hết hạn từ đơn nhập MAVN theo email (TUYỆT ĐỐI KHÔNG LƯU id_order)
   const handleSyncOrderDate = async () => {
@@ -300,47 +297,13 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
                     });
                   }}
                   options={
-                    productNames.length > 0
-                      ? productNames.map((name) => ({ value: name, label: name }))
-                      : [
-                          { value: "Adobe", label: "Adobe" },
-                          { value: "Youtube Premium", label: "Youtube Premium" },
-                          { value: "Netflix Premium 4K", label: "Netflix Premium 4K" },
-                          { value: "ChatGPT Plus", label: "ChatGPT Plus" },
-                        ]
+                    productNames.map((name) => ({ value: name, label: name }))
                   }
                 />
               </div>
 
               {/* Danh Sách Tag */}
-              {availableTags.length > 0 && (
-                <fieldset className="space-y-1.5">
-                  <legend className="text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between w-full">
-                    <span>Tag Biến Thể</span>
-                    <span className="text-[10px] text-slate-500 font-normal">(Bấm để chọn / bỏ chọn)</span>
-                  </legend>
-                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto pr-1">
-                    {availableTags.map((tag) => {
-                      const selected = formData.variantTag === tag;
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => onFormChange({ ...formData, variantTag: selected ? "" : tag })}
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer focus-visible:outline-none active:scale-95 ${
-                            selected
-                              ? "border-cyan-400 bg-cyan-400/20 text-cyan-100 font-bold shadow-sm shadow-cyan-500/20"
-                              : "border-slate-700/80 bg-slate-900 text-slate-300 hover:border-cyan-500/60 hover:text-cyan-200"
-                          }`}
-                        >
-                          {tag}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              )}
+              <WarehouseTagEditor key={formData.serviceName} productId={catalogItems.find((c) => c.name === formData.serviceName)?.productId} onChange={(tagIds) => onFormChange({ ...formData, tagIds })} />
             </div>
 
             {/* KHỐI 4: KHU VỰC TẠO GÓI KHO & TÀI KHOẢN LIÊN KẾT */}
@@ -484,13 +447,7 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
                         <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
                           Dung Lượng / Thông Tin Bổ Sung
                         </label>
-                        <input
-                          type="text"
-                          placeholder="Ví dụ: 2TB, 100GB, Family storage..."
-                          value={formData.storageTotal || ""}
-                          onChange={(e) => onFormChange({ ...formData, storageTotal: e.target.value })}
-                          className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
-                        />
+                        <p className="text-xs text-slate-400">Tự nhận từ tag tài nguyên trên dịch vụ nguồn đã chọn. Không nhập lại tại gói kho.</p>
                       </div>
                     </div>
                   )}

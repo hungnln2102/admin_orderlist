@@ -12,19 +12,24 @@ import {
   PlusCircle,
   Plus,
   ShoppingBag,
+  Package,
+  Scissors,
 } from "lucide-react";
 import {
   PricingItem,
   PricingGroup,
+  PricingProductGroup,
   SupplierCostItem,
   Supplier,
   EditingSupplierCostState,
 } from "../types";
-import { buildPricingGroups } from "../utils/variantGroup";
+import { buildPricingProductHierarchy } from "../utils/variantGroup";
 
 interface PricingTableProps {
   items: PricingItem[];
   loading: boolean;
+  expandedProductKeys: Record<string, boolean>;
+  onToggleProduct: (productKey: string) => void;
   expandedRowId: number | null;
   toggleExpandRow: (id: number) => void;
   expandedGroupKey: string | null;
@@ -32,6 +37,8 @@ interface PricingTableProps {
   onToggleGroup: (groupKey: string) => void;
   onSelectDurationTag: (groupKey: string, variantId: number) => void;
   onOpenQuickAddModal?: (group: PricingGroup) => void;
+  onOpenCreateForProduct?: (product: PricingProductGroup) => void;
+  onOpenSplitProductModal?: (productId: number) => void;
   supplierCosts: Record<number, SupplierCostItem[]>;
   loadingSuppliers: Record<number, boolean>;
   allSuppliers: Supplier[];
@@ -48,6 +55,8 @@ interface PricingTableProps {
 export const PricingTable: React.FC<PricingTableProps> = ({
   items,
   loading,
+  expandedProductKeys,
+  onToggleProduct,
   expandedRowId,
   toggleExpandRow,
   expandedGroupKey,
@@ -55,6 +64,8 @@ export const PricingTable: React.FC<PricingTableProps> = ({
   onToggleGroup,
   onSelectDurationTag,
   onOpenQuickAddModal,
+  onOpenCreateForProduct,
+  onOpenSplitProductModal,
   supplierCosts,
   loadingSuppliers,
   formatCurrency,
@@ -66,7 +77,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
   onToggleActive,
   togglingId,
 }) => {
-  const groups = useMemo(() => buildPricingGroups(items), [items]);
+  const products = useMemo(() => buildPricingProductHierarchy(items), [items]);
 
   const renderOrderBadge = (orderCount: number) => (
     <span
@@ -227,7 +238,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
 
     return (
       <tr>
-        <td colSpan={11} className="p-4 bg-slate-950/70 border-b border-slate-800/80">
+        <td colSpan={11} className="p-4 bg-slate-950/85 border-b border-slate-800/80">
           <div className="bg-[#0f172a]/90 border border-indigo-500/20 rounded-xl p-5 shadow-2xl space-y-4">
             <h3 className="text-center text-xs font-bold text-slate-200 tracking-wide uppercase">
               Chi tiết giá sản phẩm · {item.san_pham}
@@ -382,7 +393,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
         <thead className="bg-slate-950/80 text-slate-400 font-bold uppercase tracking-wider text-[10.5px] border-b border-slate-800/80">
           <tr>
             <th className="py-3.5 px-3 w-8 text-center"></th>
-            <th className="py-3.5 px-4 whitespace-nowrap">Sản Phẩm</th>
+            <th className="py-3.5 px-4 whitespace-nowrap">Product / Variant / Mốc</th>
             <th className="py-3.5 px-3 text-center whitespace-nowrap">Số Đơn</th>
             <th className="py-3.5 px-3 text-right whitespace-nowrap">Giá Gốc</th>
             <th className="py-3.5 px-3 text-right whitespace-nowrap">Giá CTV</th>
@@ -404,7 +415,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                 </div>
               </td>
             </tr>
-          ) : groups.length === 0 ? (
+          ) : products.length === 0 ? (
             <tr>
               <td colSpan={11} className="py-12 text-center text-slate-400">
                 <div className="flex flex-col items-center justify-center gap-2">
@@ -415,8 +426,163 @@ export const PricingTable: React.FC<PricingTableProps> = ({
               </td>
             </tr>
           ) : (
-            groups.map((group) => {
-              // Sản phẩm chỉ có 1 biến thể duy nhất -> giữ 1 dòng mở thẳng NCC
+            products.map((product) => {
+              const isProductExpanded = Boolean(expandedProductKeys[product.productKey]);
+              const allProductActive = product.activeCount === product.totalVariants;
+
+              return (
+                <React.Fragment key={product.productKey}>
+                  {/* CẤP 1: PRODUCT CHÍNH */}
+                  <tr
+                    onClick={() => onToggleProduct(product.productKey)}
+                    className={`transition-colors group cursor-pointer border-l-2 ${
+                      isProductExpanded
+                        ? "bg-slate-800/65 hover:bg-slate-800/75 border-l-sky-400/70"
+                        : "bg-slate-800/45 hover:bg-slate-800/65 border-l-transparent"
+                    }`}
+                  >
+                    <td className="py-3.5 px-3 text-center">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleProduct(product.productKey);
+                        }}
+                        className={`p-1 rounded-md transition-all cursor-pointer ${
+                          isProductExpanded
+                            ? "bg-cyan-500/20 text-cyan-300"
+                            : "text-slate-400 hover:text-white hover:bg-slate-800"
+                        }`}
+                        title={isProductExpanded ? "Thu gọn các Variant" : "Mở xem các Variant"}
+                      >
+                        {isProductExpanded ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
+                      </button>
+                    </td>
+
+                    <td className="py-3.5 px-4 max-w-[320px]">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="p-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 shrink-0">
+                          <Package className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-sm text-white group-hover:text-cyan-300 transition-colors truncate">
+                              {product.productName}
+                            </span>
+                            {product.productId && (
+                              <span className="font-mono text-[10px] text-slate-400 bg-slate-950 border border-slate-800 px-1.5 py-0.5 rounded">
+                                #{product.productId}
+                              </span>
+                            )}
+                            <span className="text-[10.5px] font-semibold text-slate-300 bg-slate-800/90 border border-slate-700/70 px-1.5 py-0.5 rounded">
+                              {product.groups.length} gói · {product.totalVariants} mốc
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                            {product.category}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      {renderOrderBadge(product.totalOrders)}
+                    </td>
+
+                    <td className="py-3.5 px-3 text-right text-slate-600">-</td>
+
+                    <td className="py-3.5 px-3 text-right font-semibold text-emerald-400 whitespace-nowrap">
+                      {product.minCtvPrice > 0 ? (
+                        <>
+                          <span className="text-slate-500 font-normal mr-1">Từ</span>
+                          {formatCurrency(product.minCtvPrice)}
+                        </>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 text-right font-bold text-cyan-300 whitespace-nowrap">
+                      {product.minRetailPrice > 0 ? (
+                        <>
+                          <span className="text-slate-500 font-normal mr-1">Từ</span>
+                          {formatCurrency(product.minRetailPrice)}
+                        </>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 text-right text-slate-600">-</td>
+                    <td className="py-3.5 px-3 text-right text-slate-600">-</td>
+
+                    <td className="py-3.5 px-3 text-center">
+                      {renderMarginBlock(
+                        product.minMarginPct,
+                        product.maxMarginPct,
+                        product.minProfitAmount,
+                        product.maxProfitAmount,
+                        `${product.minMarginPct}%`
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-bold border ${
+                          allProductActive
+                            ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
+                            : product.activeCount > 0
+                            ? "text-amber-300 bg-amber-500/10 border-amber-500/30"
+                            : "text-slate-400 bg-slate-800/80 border-slate-700/80"
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>
+                          {product.activeCount}/{product.totalVariants}
+                        </span>
+                      </span>
+                    </td>
+
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1.5">
+                        {onOpenCreateForProduct && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenCreateForProduct(product);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800/80 border border-slate-800 transition-all cursor-pointer"
+                            title={`Thêm gói mới cho ${product.productName}`}
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        )}
+                        {onOpenSplitProductModal && product.productId && product.totalVariants >= 2 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenSplitProductModal(product.productId!);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-slate-800/80 border border-slate-800 transition-all cursor-pointer"
+                            title={`Tách gói từ ${product.productName} sang Product mới`}
+                          >
+                            <Scissors className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+
+                  {/* CẤP 2: CÁC VARIANT THUỘC PRODUCT */}
+                  {isProductExpanded &&
+                    product.groups.map((group) => {
+              // Variant chỉ có 1 mốc duy nhất -> giữ 1 dòng mở thẳng NCC
               if (group.variants.length === 1) {
                 const item = group.variants[0];
                 const isExpanded = expandedRowId === item.id;
@@ -424,11 +590,13 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                   <React.Fragment key={group.groupKey}>
                     <tr
                       onClick={() => toggleExpandRow(item.id)}
-                      className={`transition-colors group cursor-pointer ${
-                        isExpanded ? "bg-slate-900/80" : "hover:bg-slate-900/60"
+                      className={`transition-colors group cursor-pointer border-l-2 ${
+                        isExpanded
+                          ? "bg-indigo-950/50 hover:bg-indigo-950/60 border-l-indigo-400/75"
+                          : "bg-indigo-950/35 hover:bg-indigo-950/50 border-l-indigo-400/45"
                       }`}
                     >
-                      <td className="py-3.5 px-3 text-center">
+                      <td className="py-3 px-3 text-center">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -450,31 +618,33 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                         </button>
                       </td>
 
-                      <td className="py-3.5 px-4 max-w-[280px]">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="font-bold text-slate-100 group-hover:text-cyan-300 transition-colors truncate"
+                      <td className="py-3 px-4 pl-8 max-w-[300px]">
+                        <div className="border-l-2 border-indigo-500/35 pl-3">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="font-bold text-slate-100 group-hover:text-cyan-300 transition-colors truncate"
+                              title={item.san_pham}
+                            >
+                              {group.groupLabel}
+                            </span>
+                            {item.duration_tag &&
+                              renderVariantTag(group, item, (e) => {
+                                e.stopPropagation();
+                                toggleExpandRow(item.id);
+                              })}
+                          </div>
+                          <div
+                            className="text-[11px] text-slate-400 mt-0.5 font-mono truncate"
                             title={item.san_pham}
                           >
-                            {group.groupLabel}
-                          </span>
-                          {item.duration_tag &&
-                            renderVariantTag(group, item, (e) => {
-                              e.stopPropagation();
-                              toggleExpandRow(item.id);
-                            })}
-                        </div>
-                        <div
-                          className="text-[11px] text-slate-400 mt-0.5 font-mono truncate"
-                          title={item.san_pham}
-                        >
-                          {group.groupPrefix}
+                            {group.groupPrefix}
+                          </div>
                         </div>
                       </td>
 
                       {renderVariantPriceAndStatusCells(item)}
 
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
                           {onOpenQuickAddModal && (
                             <button
@@ -520,7 +690,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                 );
               }
 
-              // Nhóm có nhiều biến thể (--1m, --3m, --6m, --12m...)
+              // Variant có nhiều mốc (--1m, --3m, --6m, --12m...)
               const isGroupExpanded = expandedGroupKey === group.groupKey;
               const allActive = group.activeCount === group.variants.length;
 
@@ -528,11 +698,13 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                 <React.Fragment key={group.groupKey}>
                   <tr
                     onClick={() => onToggleGroup(group.groupKey)}
-                    className={`transition-colors group cursor-pointer ${
-                      isGroupExpanded ? "bg-slate-900/80" : "hover:bg-slate-900/60"
+                    className={`transition-colors group cursor-pointer border-l-2 ${
+                      isGroupExpanded
+                        ? "bg-indigo-950/50 hover:bg-indigo-950/60 border-l-indigo-400/75"
+                        : "bg-indigo-950/35 hover:bg-indigo-950/50 border-l-indigo-400/45"
                     }`}
                   >
-                    <td className="py-3.5 px-3 text-center">
+                    <td className="py-3 px-3 text-center">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -554,33 +726,35 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       </button>
                     </td>
 
-                    {/* Tên nhóm + Tag 2 màu ở dòng trên + Prefix ở dòng dưới */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-100 group-hover:text-cyan-300 transition-colors">
-                          {group.groupLabel}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {group.variants.map((v) =>
-                            renderVariantTag(group, v, (e) => {
-                              e.stopPropagation();
-                              onSelectDurationTag(group.groupKey, v.id);
-                            })
-                          )}
+                    {/* Tên Variant + Tag mốc tháng + Prefix */}
+                    <td className="py-3 px-4 pl-8 whitespace-nowrap">
+                      <div className="border-l-2 border-indigo-500/35 pl-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-100 group-hover:text-cyan-300 transition-colors">
+                            {group.groupLabel}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {group.variants.map((v) =>
+                              renderVariantTag(group, v, (e) => {
+                                e.stopPropagation();
+                                onSelectDurationTag(group.groupKey, v.id);
+                              })
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                        {group.groupPrefix}
+                        <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                          {group.groupPrefix}
+                        </div>
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
                       {renderOrderBadge(group.totalOrders)}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right text-slate-600">-</td>
+                    <td className="py-3 px-3 text-right text-slate-600">-</td>
 
-                    <td className="py-3.5 px-3 text-right font-semibold text-emerald-400 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right font-semibold text-emerald-400 whitespace-nowrap">
                       {group.minCtvPrice > 0 ? (
                         <>
                           <span className="text-slate-500 font-normal mr-1">Từ</span>
@@ -591,7 +765,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right font-bold text-cyan-300 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right font-bold text-cyan-300 whitespace-nowrap">
                       {group.minRetailPrice > 0 ? (
                         <>
                           <span className="text-slate-500 font-normal mr-1">Từ</span>
@@ -602,10 +776,10 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right text-slate-600">-</td>
-                    <td className="py-3.5 px-3 text-right text-slate-600">-</td>
+                    <td className="py-3 px-3 text-right text-slate-600">-</td>
+                    <td className="py-3 px-3 text-right text-slate-600">-</td>
 
-                    <td className="py-3.5 px-3 text-center">
+                    <td className="py-3 px-3 text-center">
                       {renderMarginBlock(
                         group.minMarginPct,
                         group.maxMarginPct,
@@ -615,7 +789,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-bold border ${
                           allActive
@@ -632,7 +806,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       </span>
                     </td>
 
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                    <td className="py-3 px-4 text-center whitespace-nowrap">
                       {onOpenQuickAddModal && (
                         <button
                           type="button"
@@ -649,7 +823,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                     </td>
                   </tr>
 
-                  {/* Các dòng con (--xm quy đổi ra tháng) */}
+                  {/* CẤP 3: CÁC MỐC BIẾN THỂ THÁNG */}
                   {isGroupExpanded &&
                     group.variants.map((v) => {
                       const isNccExpanded = expandedRowId === v.id;
@@ -658,10 +832,10 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                         <React.Fragment key={v.id}>
                           <tr
                             onClick={() => toggleExpandRow(v.id)}
-                            className={`transition-colors cursor-pointer ${
+                            className={`transition-colors cursor-pointer border-l-2 ${
                               isHighlighted || isNccExpanded
-                                ? "bg-indigo-500/[0.08] hover:bg-indigo-500/[0.12]"
-                                : "bg-slate-950/45 hover:bg-slate-900/50"
+                                ? "bg-cyan-950/45 hover:bg-cyan-950/55 border-l-cyan-400/85"
+                                : "bg-cyan-950/25 hover:bg-cyan-950/40 border-l-cyan-400/50"
                             }`}
                           >
                             <td className="py-3 px-3 text-center">
@@ -672,12 +846,12 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                               />
                             </td>
 
-                            <td className="py-3 px-4 max-w-[260px]">
+                            <td className="py-3 px-4 pl-14 max-w-[280px]">
                               <div
-                                className={`pl-2.5 border-l-2 ${
+                                className={`pl-3 border-l-2 ${
                                   isHighlighted || isNccExpanded
                                     ? "border-cyan-400"
-                                    : "border-slate-700/80"
+                                    : "border-cyan-500/35"
                                 }`}
                               >
                                 <div className="font-bold text-slate-100 truncate">
@@ -718,7 +892,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                                     onOpenEditModal(v);
                                   }}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800/80 border border-slate-800 transition-all cursor-pointer"
-                                  title="Sửa biến thể & Giá"
+                                  title="Sửa gói & Giá"
                                 >
                                   <Pencil className="w-4 h-4" />
                                 </button>
@@ -729,7 +903,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                                     onConfirmDelete(v);
                                   }}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800/80 border border-slate-800 transition-all cursor-pointer"
-                                  title="Xóa biến thể"
+                                  title="Xóa gói"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -741,6 +915,9 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                         </React.Fragment>
                       );
                     })}
+                </React.Fragment>
+              );
+            })}
                 </React.Fragment>
               );
             })

@@ -21,7 +21,6 @@ require.cache[dbIndexPath] = {
   },
 };
 
-const { parseVariantDurationInfo } = require("../../src/domains/products/utils/variantDuration");
 const { getProductPrices } = require("../../src/domains/products/services/productService");
 
 test.after(() => {
@@ -29,25 +28,6 @@ test.after(() => {
   else delete require.cache[dbIndexPath];
 });
 
-test("parseVariantDurationInfo hỗ trợ --xm ở cả display_name và variant_name", () => {
-  const adobe = parseVariantDurationInfo("Adobe_Renew--12m", "Adobe Renew", "Adobe");
-  assert.equal(adobe.duration, "12 tháng");
-  assert.equal(adobe.durationTag, "12T");
-  assert.equal(adobe.durationMonths, 12);
-  assert.equal(adobe.suffix, "--12m");
-  assert.equal(adobe.prefix, "Adobe_Renew");
-  assert.equal(adobe.groupLabel, "Adobe Renew");
-  assert.equal(adobe.suffixLocation, "display");
-
-  const netflix = parseVariantDurationInfo("Netflix Slot 3 Tháng", "Netflix_Slot--3m", "Netflix");
-  assert.equal(netflix.duration, "3 tháng");
-  assert.equal(netflix.durationTag, "3T");
-  assert.equal(netflix.durationMonths, 3);
-  assert.equal(netflix.suffix, "--3m");
-  assert.equal(netflix.prefix, "Netflix_Slot");
-  assert.equal(netflix.groupLabel, "Netflix Slot");
-  assert.equal(netflix.suffixLocation, "variant");
-});
 
 test("getProductPrices({ grouped: true }) gom nhóm --xm, giữ biến thể ẩn cùng nhóm và phân trang theo nhóm", async () => {
   const rawRows = [
@@ -55,6 +35,7 @@ test("getProductPrices({ grouped: true }) gom nhóm --xm, giữ biến thể ẩ
       id: 1,
       product_id: 10,
       san_pham: "Netflix_Slot--12m",
+          package_id: 10, package_name: "Netflix_Slot", duration_value: 12, duration_unit: "month",
       package_product: "Netflix Slot",
       parent_package_name: "Netflix",
       category: "Giải trí & Streaming",
@@ -71,6 +52,7 @@ test("getProductPrices({ grouped: true }) gom nhóm --xm, giữ biến thể ẩ
       id: 2,
       product_id: 10,
       san_pham: "Netflix_Slot--1m",
+          package_id: 10, package_name: "Netflix_Slot", duration_value: 1, duration_unit: "month",
       package_product: "Netflix Slot",
       parent_package_name: "Netflix",
       category: "Giải trí & Streaming",
@@ -87,6 +69,7 @@ test("getProductPrices({ grouped: true }) gom nhóm --xm, giữ biến thể ẩ
       id: 3,
       product_id: 10,
       san_pham: "Netflix_Slot--6m",
+          package_id: 10, package_name: "Netflix_Slot", duration_value: 6, duration_unit: "month",
       package_product: "Netflix Slot",
       parent_package_name: "Netflix",
       category: "Giải trí & Streaming",
@@ -103,6 +86,7 @@ test("getProductPrices({ grouped: true }) gom nhóm --xm, giữ biến thể ẩ
       id: 4,
       product_id: 20,
       san_pham: "Adobe_Renew--3m",
+          package_id: 11, package_name: "Adobe_Renew", duration_value: 3, duration_unit: "month",
       package_product: "Adobe Renew",
       parent_package_name: "Adobe",
       category: "Thiết kế & Đồ họa",
@@ -156,6 +140,7 @@ test("getProductPrices mặc định (grouped=false) giữ nguyên phân trang p
           id: 99,
           product_id: 1,
           san_pham: "Adobe_Renew--1m",
+          package_id: 11, package_name: "Adobe_Renew", duration_value: 1, duration_unit: "month",
           package_product: "Adobe Renew",
           parent_package_name: "Adobe",
           base_price: "100000",
@@ -175,4 +160,82 @@ test("getProductPrices mặc định (grouped=false) giữ nguyên phân trang p
   assert.equal(res.pagination.total, 10);
   assert.equal(res.pagination.totalPages, 2);
   assert.equal(res.data.length, 1);
+});
+
+test("getProductPrices({ grouped: true }) đưa variant có nhiều mốc active lên trên trong cùng Product", async () => {
+  const rawRows = [
+    {
+      id: 1,
+      product_id: 20,
+      san_pham: "Adobe_1PC--3m",
+          package_id: 12, package_name: "Adobe_1PC", duration_value: 3, duration_unit: "month",
+      package_product: "Adobe 1PC Cố Định",
+      parent_package_name: "Adobe",
+      base_price: "0",
+      retail_price: "250000",
+      ctv_price: "180000",
+      student_price: "0",
+      promo_price: "0",
+      count: 16,
+      is_active: false,
+    },
+    {
+      id: 2,
+      product_id: 20,
+      san_pham: "Adobe_Add--1m",
+          package_id: 13, package_name: "Adobe_Add", duration_value: 1, duration_unit: "month",
+      package_product: "Adobe Add Team",
+      parent_package_name: "Adobe",
+      base_price: "0",
+      retail_price: "350000",
+      ctv_price: "250000",
+      student_price: "0",
+      promo_price: "0",
+      count: 13,
+      is_active: true,
+    },
+    {
+      id: 3,
+      product_id: 20,
+      san_pham: "Adobe_Renew2--1m",
+          package_id: 14, package_name: "Adobe_Renew2", duration_value: 1, duration_unit: "month",
+      package_product: "Adobe Acc Cấp",
+      parent_package_name: "Adobe",
+      base_price: "0",
+      retail_price: "150000",
+      ctv_price: "100000",
+      student_price: "0",
+      promo_price: "0",
+      count: 30,
+      is_active: true,
+    },
+    {
+      id: 4,
+      product_id: 20,
+      san_pham: "Adobe_Renew2--3m",
+          package_id: 14, package_name: "Adobe_Renew2", duration_value: 3, duration_unit: "month",
+      package_product: "Adobe Acc Cấp",
+      parent_package_name: "Adobe",
+      base_price: "0",
+      retail_price: "350000",
+      ctv_price: "250000",
+      student_price: "0",
+      promo_price: "0",
+      count: 31,
+      is_active: true,
+    },
+  ];
+
+  mockRawHandler = async (sql) => {
+    if (sql.includes("total_count")) {
+      return { rows: [{ total_count: "4", active_count: "3", inactive_count: "1" }] };
+    }
+    return { rows: rawRows };
+  };
+
+  const res = await getProductPrices({ page: 1, limit: 10, grouped: true });
+  assert.deepEqual(
+    res.data.map((d) => d.san_pham),
+    ["Adobe_Renew2--1m", "Adobe_Renew2--3m", "Adobe_Add--1m", "Adobe_1PC--3m"]
+  );
 });

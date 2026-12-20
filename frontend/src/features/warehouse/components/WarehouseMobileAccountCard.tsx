@@ -1,4 +1,5 @@
 import React from "react";
+import { WarehouseBrowserState } from './WarehouseBrowserState';
 import { TriStateSwitch } from "@/shared/components";
 import {
   Copy,
@@ -120,6 +121,7 @@ export const WarehouseMobileAccountCard: React.FC<WarehouseMobileAccountCardProp
 
         <div className="flex items-center justify-between font-mono text-xs text-slate-300">
           <span className="truncate max-w-[220px]">{account.account}</span>
+          <WarehouseBrowserState state={account.browser_state} />
           <button
             type="button"
             onClick={(e) => {

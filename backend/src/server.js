@@ -92,7 +92,9 @@ const sessionMiddleware = session({
 app.use(sessionMiddleware);
 
 // Khởi chạy và đăng ký Event Subscribers, Cấu hình, Scheduler & Outbox Worker khi khởi động Server
-registerAllSubscribers();
+const backgroundServicesEnabled = process.env.BACKGROUND_SERVICES_ENABLED !== "false";
+if (backgroundServicesEnabled) registerAllSubscribers();
+else require("@/domains/realtime/subscribers/realtimeSubscriber").registerRealtimeSubscriber();
 const systemConfigService = require("@/domains/system/services/systemConfigService");
 const { initScheduler } = require("@/scheduler");
 const { outboxDispatcherWorker } = require("@/domains/notifications");
@@ -100,6 +102,7 @@ const { outboxDispatcherWorker } = require("@/domains/notifications");
 async function bootstrapBackgroundServices() {
   try {
     await systemConfigService.initCache();
+    if (!backgroundServicesEnabled) return;
     await initScheduler();
     outboxDispatcherWorker.start(3000);
     const { startWorker: startVpbankWorker } = require("@/domains/finance/workers/vpbankImapWorker");
@@ -166,6 +169,8 @@ app.post(
 
 app.use("/api", requireAuthenticatedUser, requireAdmin);
 app.use("/api", requireTrustedMutationOrigin);
+const browserViewer = require('@/domains/warehouse/services/warehouseBrowserViewer');
+app.get('/api/warehouse/browser-viewer/:id/*', browserViewer.proxyViewer);
 
 // Domain Routers
 app.use("/api/realtime", require("@/domains/realtime/routes"));
@@ -203,9 +208,10 @@ app.use((err, req, res, next) => {
   return res.status(status).json({ success: false, error: message, message });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`=================================`);
   console.log(`🚀 Admin Order List Backend running on port ${PORT}`);
   console.log(`=================================`);
 });
 module.exports = app;
+browserViewer.attachViewerUpgrade(server, sessionMiddleware, new Set(isProduction ? allowedOrigins : [...allowedOrigins, ...defaultDevOrigins]));

@@ -15,7 +15,11 @@ import {
   ActivationKeyRulesTab,
 } from "@/features/activationKeys";
 
-export const ActivationKeysPage: React.FC = () => {
+export interface ActivationKeysPageProps {
+  embedded?: boolean;
+}
+
+export const ActivationKeysPage: React.FC<ActivationKeysPageProps> = ({ embedded = false }) => {
   const notify = useNotification();
   const [activeTab, setActiveTab] = useState<"keys" | "rules">("keys");
   const [items, setItems] = useState<ActivationKeyItem[]>([]);
@@ -190,7 +194,7 @@ export const ActivationKeysPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6">
+    <div className={embedded ? "space-y-6" : "p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6"}>
       {/* Top Banner Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800/80">
         <div className="flex items-center gap-3">

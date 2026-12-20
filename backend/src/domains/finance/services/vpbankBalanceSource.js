@@ -15,6 +15,7 @@ function isVpbankAccountRow(account) {
 async function usesVpbankNotificationBalance(trx, account) {
   if (account[A.ACCOUNT_TYPE] !== "bank") return false;
   if (isVpbankAccountRow(account) && /\d/.test(account[A.ACCOUNT_NUMBER] || "")) return true;
+  if (String(account[A.BANK_SHORT_CODE] || "").trim() || String(account[A.BANK_BIN] || "").trim()) return false;
   return Boolean(await trx(TABLES.BANK_INSTRUMENT_MAPPINGS)
     .where(M.LINKED_FINANCIAL_ACCOUNT_ID, account[A.ID])
     .where(M.PROVIDER, "VPBANK")
@@ -22,4 +23,25 @@ async function usesVpbankNotificationBalance(trx, account) {
     .first(M.ID));
 }
 
-module.exports = { isVpbankAccountRow, usesVpbankNotificationBalance, VPBANK_APP_SOURCE };
+async function activateVpbankBaselineInTrx(trx, accountId, { balance, observedAt, evidenceId, verifiedBy, lastReference = null }) {
+  const at = new Date(observedAt);
+  if (!Number.isSafeInteger(balance) || !observedAt || !Number.isFinite(at.getTime()) || at.getTime() > Date.now()
+      || !String(evidenceId || "").trim() || !String(verifiedBy || "").trim()) throw new Error("INVALID_BASELINE_EVIDENCE");
+  const account = await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId)
+    .where(A.ACCOUNT_TYPE, "bank").where(A.IS_ACTIVE, true).where(A.IS_DELETED, false).forUpdate().first();
+  if (!account || !["SHOP", "PERSONAL"].includes(account[A.ACCOUNT_SCOPE]) || !await usesVpbankNotificationBalance(trx, account)) {
+    throw new Error("INVALID_BASELINE_ACCOUNT");
+  }
+  if (account[A.BANK_MOVEMENT_CUTOVER_AT]) throw new Error("BASELINE_ALREADY_ACTIVE");
+  if (Number(account[A.BALANCE]) !== balance) throw new Error("BASELINE_BALANCE_MISMATCH");
+  const evidence = { balance, observedAt: at.toISOString(), evidenceId, verifiedBy, lastReference };
+  await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId).update({
+    [A.BANK_MOVEMENT_CUTOVER_AT]: at, [A.BANK_MOVEMENT_BASELINE]: evidence,
+  });
+  const { publishEventInTrx, EVENTS } = require("@/events");
+  await publishEventInTrx(trx, { eventName: EVENTS.FINANCIAL_ACCOUNT_MUTATED, aggregateType: "FINANCIAL_ACCOUNT",
+    aggregateId: accountId, action: "VPBANK_BASELINE_VERIFIED", source: "FINANCE", payload: { accountId, ...evidence } });
+  return evidence;
+}
+
+module.exports = { activateVpbankBaselineInTrx, isVpbankAccountRow, usesVpbankNotificationBalance, VPBANK_APP_SOURCE };

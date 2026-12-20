@@ -6,13 +6,13 @@ const { snapshotObligation, receiptMonth } = require("./profitObligationService"
 
 async function resolveWebhookAccount(trx, accountNumber, gateway) {
   const normalized = String(accountNumber || "").replace(/\s+/g, "");
-  if (!normalized) return null;
+  if (!normalized || !gateway || String(gateway).trim().toUpperCase() === "SEPAY") return null;
   const columns = COLS.FINANCIAL_ACCOUNTS;
   const candidates = await trx(TABLES.FINANCIAL_ACCOUNTS)
-    .where(columns.IS_DELETED, false).where(columns.ACCOUNT_TYPE, "bank")
-    .whereRaw("regexp_replace(??, '\\s', '', 'g') = ?", [columns.ACCOUNT_NUMBER, normalized]);
-  const bankGateway = gateway && String(gateway).toUpperCase() !== "SEPAY" ? gateway : null;
-  const matches = bankGateway ? candidates.filter((account) => matchBankGateway(bankGateway, account)) : candidates;
+    .where(columns.IS_ACTIVE, true).where(columns.IS_DELETED, false).where(columns.ACCOUNT_TYPE, "bank")
+    .whereRaw("regexp_replace(??, '\\s', '', 'g') = ?", [columns.ACCOUNT_NUMBER, normalized])
+    .orderBy(columns.ID).forUpdate();
+  const matches = candidates.filter((account) => matchBankGateway(gateway, account, { strict: true }));
   return matches.length === 1 ? matches[0] : null;
 }
 

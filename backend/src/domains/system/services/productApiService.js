@@ -1,10 +1,11 @@
+const { termLabelSql } = require("@/domains/products/services/catalogTermQuery");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { listProviderCatalog } = require("../providers/registry");
 
 const P = COLS.PRODUCT_API_CONFIGS;
 const PN = COLS.PRODUCT_NAMES;
 const PRD = COLS.PRODUCT;
-const V = COLS.VARIANT;
+const V = COLS.PACKAGE_TERM;
 const SS = COLS.ACCOUNT_SLOTS;
 
 const { normalizeKey, providerDetails } = require("./productApiProviderDetails");
@@ -101,9 +102,8 @@ async function listProductApis() {
       .orderBy(PRD.ID, "asc"),
     db(TABLES.STOCK_SERVICES)
       .select(SS.NAME_ID, SS.ACCOUNT_ID, SS.VARIANT_TAG, SS.STATUS),
-    db(TABLES.VARIANT)
-      .select(V.ID, V.PRODUCT_ID, V.VARIANT_NAME, V.DISPLAY_NAME, V.BASE_PRICE, V.IS_ACTIVE)
-      .orderBy(V.ID, "asc"),
+    db({ term: TABLES.PACKAGE_TERM }).join({ pkg: TABLES.PRODUCT_PACKAGE }, `pkg.${COLS.PRODUCT_PACKAGE.ID}`, `term.${V.PACKAGE_ID}`)
+      .select("term.*", `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`, `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`, db.raw(`${termLabelSql("term")} as display_name`)).orderBy(`term.${V.ID}`, "asc"),
     db(TABLES.PRODUCT_API_CONFIGS + " as pac")
       .select(
         "pac." + P.ID + " as mapping_id",
@@ -121,7 +121,7 @@ async function listProductApis() {
 
   const variantsBySysProduct = new Map();
   for (const variant of variants) {
-    const productId = Number(variant[V.PRODUCT_ID]);
+    const productId = Number(variant[COLS.PRODUCT_PACKAGE.PRODUCT_ID]);
     if (!variantsBySysProduct.has(productId)) variantsBySysProduct.set(productId, []);
     variantsBySysProduct.get(productId).push(variant);
   }
@@ -359,9 +359,8 @@ async function getApisByProductMapping() {
       )
       .orderBy("pac." + P.SORT_ORDER, "asc")
       .orderBy("pac." + P.ID, "asc"),
-    db(TABLES.VARIANT)
-      .select(V.ID, V.PRODUCT_ID, V.VARIANT_NAME, V.DISPLAY_NAME)
-      .where(V.IS_ACTIVE, true),
+    db({ term: TABLES.PACKAGE_TERM }).join({ pkg: TABLES.PRODUCT_PACKAGE }, `pkg.${COLS.PRODUCT_PACKAGE.ID}`, `term.${V.PACKAGE_ID}`)
+      .select("term.*", `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`, `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`, db.raw(`${termLabelSql("term")} as display_name`)).where(`term.${V.IS_ACTIVE}`, true),
     db(TABLES.PRODUCT_NAMES)
       .select(PN.ID, PN.NAME, PN.CATEGORY, PN.PRODUCT_ID),
   ]);
@@ -383,11 +382,11 @@ async function getApisByProductMapping() {
   const byVariantName = {};
 
   for (const variant of variants) {
-    const providers = byProductId[Number(variant[V.PRODUCT_ID])] || [];
+    const providers = byProductId[Number(variant[COLS.PRODUCT_PACKAGE.PRODUCT_ID])] || [];
     byVariantId[Number(variant[V.ID])] = providers;
-    const displayName = String(variant[V.DISPLAY_NAME] || "").trim().toLowerCase();
+    const displayName = String(variant.display_name || "").trim().toLowerCase();
     if (displayName && !byDisplayName[displayName]) byDisplayName[displayName] = providers;
-    const variantName = String(variant[V.VARIANT_NAME] || "").trim().toLowerCase();
+    const variantName = String(variant.variant_name || "").trim().toLowerCase();
     if (variantName && !byVariantName[variantName]) byVariantName[variantName] = providers;
   }
 

@@ -1,3 +1,4 @@
+const { catalogTerms } = require("@/domains/products/services/catalogTermQuery");
 const { db, TABLES, COLS } = require("@/db");
 const { getAvailableSuffix, applySuffixToPrice, extractSlotSuffix } = require("@/domains/payments/services/slotSuffixService");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
@@ -127,9 +128,9 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
   // 3c. Truy vấn nạp danh sách variant trong 1 query duy nhất
   const variantMap = new Map();
   if (neededVariantIds.size > 0) {
-    const variants = await queryDb(TABLES.VARIANT)
+    const variants = await catalogTerms(queryDb)
       .whereIn("id", Array.from(neededVariantIds))
-      .select("id", "variant_name", "display_name", "product_id", "is_active", "base_price");
+      .select("id", "variant_name", "display_name", "package_id", "duration_value", "duration_unit", "is_active", "base_price");
     for (const v of variants) {
       variantMap.set(Number(v.id), v);
     }
@@ -138,11 +139,11 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
   // 3d. Truy vấn nạp danh sách giá tier (variant_price) trong 1 query duy nhất để đối chiếu giá Catalog
   const variantPricesMap = new Map();
   if (neededVariantIds.size > 0) {
-    const prices = await queryDb(TABLES.VARIANT_PRICE)
-      .whereIn("variant_id", Array.from(neededVariantIds))
-      .select("variant_id", "tier_id", "price");
+    const prices = await queryDb(TABLES.TERM_PRICE)
+      .whereIn(COLS.TERM_PRICE.PACKAGE_TERM_ID, Array.from(neededVariantIds))
+      .select(COLS.TERM_PRICE.PACKAGE_TERM_ID, COLS.TERM_PRICE.TIER_ID, COLS.TERM_PRICE.PRICE);
     for (const p of prices) {
-      const vId = Number(p.variant_id);
+      const vId = Number(p[COLS.TERM_PRICE.PACKAGE_TERM_ID]);
       if (!variantPricesMap.has(vId)) variantPricesMap.set(vId, []);
       variantPricesMap.get(vId).push(p);
     }
@@ -203,6 +204,15 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
     }
   }
 
+  // 4c. Kiểm tra đơn hàng nào thỏa điều kiện tự động cấp key
+  let eligibleKeyOrderIds = new Set();
+  try {
+    const { getEligibleKeyOrderIds } = require("@/domains/products/services/activationKeyService");
+    eligibleKeyOrderIds = await getEligibleKeyOrderIds(orders, queryDb);
+  } catch (keyCheckErr) {
+    console.warn("[attachBatchSupplierAndQrInfo] Không thể kiểm tra điều kiện cấp key:", keyCheckErr.message);
+  }
+
   // 5. Gắn thông tin hoàn toàn in-memory (0 extra queries)
   return orders.map((order) => {
     const resolvedSupplyId = order.supply_id || logSupplyMap.get(logOrderKey(order)) || null;
@@ -253,9 +263,12 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
       supplier_name: supplierName,
       variant_name: variantName,
       display_name: displayName,
+      duration_value: matchedVariant?.duration_value ?? null,
+      duration_unit: matchedVariant?.duration_unit ?? null,
       price: effectivePrice,
       gross_selling_price: effectiveGrossPrice,
       is_variant_inactive: isRenewRequired && !isVariantActive,
+      can_issue_key: eligibleKeyOrderIds.has(order.id),
       webhook_amount: webhookAmount,
       ...amounts,
       batch_payment: isPaid && !cycle ? batchPaymentMap.get(order.id_order) : undefined,
@@ -331,11 +344,13 @@ async function attachSupplierInfo(order, trx) {
 
     let variantName = null;
     let displayName = null;
+    let matchedVariant = null;
     if (order.id_product) {
       const vId = Number(order.id_product);
       if (!isNaN(vId) && vId > 0) {
-        const variant = await queryDb(TABLES.VARIANT).where({ id: vId }).first();
+        const variant = await catalogTerms(queryDb).where({ id: vId }).first();
         if (variant) {
+          matchedVariant = variant;
           variantName = variant.variant_name;
           displayName = variant.display_name;
         }
@@ -350,6 +365,8 @@ async function attachSupplierInfo(order, trx) {
       supplier_name: supplierName,
       variant_name: variantName,
       display_name: displayName,
+      duration_value: matchedVariant?.duration_value ?? null,
+      duration_unit: matchedVariant?.duration_unit ?? null,
     };
   } catch (err) {
     console.error("[attachSupplierInfo] Lỗi:", err.message);
@@ -481,11 +498,11 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
         .orWhereILike(O_COLS.NOTE, `%${trimmedSearch}%`)
         .orWhereILike(O_COLS.ID_PRODUCT, `%${trimmedSearch}%`)
         .orWhereIn(O_COLS.ID_PRODUCT, function () {
-          this.select(db.raw(`CAST(${TABLES.VARIANT}.${COLS.VARIANT.ID} AS VARCHAR)`))
-            .from(TABLES.VARIANT)
-            .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${COLS.PRODUCT.ID}`, `${TABLES.VARIANT}.${COLS.VARIANT.PRODUCT_ID}`)
-            .whereILike(`${TABLES.VARIANT}.${COLS.VARIANT.DISPLAY_NAME}`, `%${trimmedSearch}%`)
-            .orWhereILike(`${TABLES.VARIANT}.${COLS.VARIANT.VARIANT_NAME}`, `%${trimmedSearch}%`)
+          this.select(db.raw(`CAST(${TABLES.PACKAGE_TERM}.${COLS.PACKAGE_TERM.ID} AS VARCHAR)`))
+            .from(TABLES.PACKAGE_TERM)
+            .join(TABLES.PRODUCT_PACKAGE, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.ID}`, `${TABLES.PACKAGE_TERM}.${COLS.PACKAGE_TERM.PACKAGE_ID}`)
+            .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${COLS.PRODUCT.ID}`, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
+            .whereILike(`${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.NAME}`, `%${trimmedSearch}%`)
             .orWhereILike(`${TABLES.PRODUCT}.${COLS.PRODUCT.PACKAGE_NAME}`, `%${trimmedSearch}%`);
         })
         .orWhereIn(O_COLS.SUPPLY_ID, function () {

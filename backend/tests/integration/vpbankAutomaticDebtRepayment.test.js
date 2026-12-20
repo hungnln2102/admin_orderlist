@@ -2,7 +2,8 @@ require("module-alias/register");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const { db, TABLES } = require("../../src/db");
+const { db, TABLES, withTransaction } = require("../../src/db");
+const { activateVpbankBaselineInTrx } = require("../../src/domains/finance/services/vpbankBalanceSource");
 const { processVpbankAppNotification } = require("../../src/domains/finance/services/vpbankAppNotificationService");
 const { ingestEmailMessage } = require("../../src/domains/finance/services/vpbankEmailIngestionService");
 const eventBus = require("../../src/events/eventBus");
@@ -27,6 +28,9 @@ test("committed App/email arrivals automatically repay exactly once through dura
       label: reference, account_type: "bank", account_scope: "PERSONAL", account_number: source,
       bank_short_code: "VPB", bank_bin: "970432", balance: 300000, is_active: true, is_deleted: false,
     }).returning("*");
+    await withTransaction((trx) => activateVpbankBaselineInTrx(trx, account.id, {
+      balance: 300000, observedAt: "2026-12-12T00:00:00Z", evidenceId: reference, verifiedBy: "integration",
+    }));
     await db(TABLES.BANK_INSTRUMENT_MAPPINGS).insert({ provider: "VPBANK", instrument_kind: "BANK_ACCOUNT",
       account_number: source, linked_financial_account_id: account.id, status: "ACTIVE" });
     const [debt] = await db(TABLES.PERSONAL_DEBTS).insert({ name: reference,

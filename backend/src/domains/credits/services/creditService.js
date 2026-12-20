@@ -36,7 +36,10 @@ async function getCreditNotes({ group = "available", search, page = 1, limit = 2
     .as("app");
 
   const baseQuery = db(TABLES.REFUND_CREDIT_NOTES + " as rcn")
-    .leftJoin(appAggregate, "app.credit_note_id", "rcn.id");
+    .leftJoin(appAggregate, "app.credit_note_id", "rcn.id")
+    .leftJoin(db(TABLES.REFUND_CREDIT_PAYOUTS).select(COLS.REFUND_CREDIT_PAYOUTS.CREDIT_NOTE_ID)
+      .sum({refunded_total:COLS.REFUND_CREDIT_PAYOUTS.AMOUNT}).groupBy(COLS.REFUND_CREDIT_PAYOUTS.CREDIT_NOTE_ID).as('cash'),
+      `cash.${COLS.REFUND_CREDIT_PAYOUTS.CREDIT_NOTE_ID}`,`rcn.${RCN.ID}`);
 
   // Search filter
   if (search && search.trim()) {
@@ -90,6 +93,7 @@ async function getCreditNotes({ group = "available", search, page = 1, limit = 2
       "rcn.updated_at",
       db.raw("COALESCE(app.applied_total, 0)::numeric as applied_total"),
       db.raw("COALESCE(app.applied_count, 0)::integer as applied_count"),
+      db.raw('COALESCE(cash.refunded_total,0)::numeric as refunded_total'),
       db.raw("app.last_applied_at::text as last_applied_at"),
     )
     .orderBy("rcn.id", "desc")
@@ -141,6 +145,7 @@ function mapCreditRow(row) {
     refund_amount: refundAmount,
     available_amount: availableAmount,
     applied_total: appliedTotal,
+    refunded_total: toNumber(row?.refunded_total),
     applied_count: appliedCount,
     status: rawStatus,
     note: row?.note != null ? String(row.note) : null,
@@ -156,21 +161,24 @@ async function getCreditApplications({ search, page = 1, limit = 20 }) {
   page = Math.max(1, parseInt(page, 10) || 1);
   limit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
 
-  const history = db({ application: TABLES.REFUND_CREDIT_APPLICATIONS })
-    .join({ credit: TABLES.REFUND_CREDIT_NOTES }, `credit.${RCN.ID}`, `application.${RCA.CREDIT_NOTE_ID}`)
-    .select({
-      id: `application.${RCA.ID}`,
-      credit_code: `credit.${RCN.CREDIT_CODE}`,
-      target_order_code: `application.${RCA.TARGET_ORDER_CODE}`,
-      applied_amount: `application.${RCA.APPLIED_AMOUNT}`,
-      applied_at: `application.${RCA.APPLIED_AT}`,
-    })
-    .select(db.raw(
-      `?? - SUM(??) OVER (PARTITION BY ?? ORDER BY ?? ROWS UNBOUNDED PRECEDING) AS remaining_amount`,
-      [`credit.${RCN.REFUND_AMOUNT}`, `application.${RCA.APPLIED_AMOUNT}`,
-        `application.${RCA.CREDIT_NOTE_ID}`, `application.${RCA.ID}`],
-    ))
-    .as("history");
+  const P=COLS.REFUND_CREDIT_PAYOUTS, R=COLS.PAYMENT_RECEIPT, A=COLS.FINANCIAL_ACCOUNTS;
+  const orders=db({a:TABLES.REFUND_CREDIT_APPLICATIONS}).select({
+    event_id:`a.${RCA.ID}`,credit_note_id:`a.${RCA.CREDIT_NOTE_ID}`,target_order_code:`a.${RCA.TARGET_ORDER_CODE}`,
+    applied_amount:`a.${RCA.APPLIED_AMOUNT}`,applied_at:`a.${RCA.APPLIED_AT}`,
+  }).select(db.raw("'ORDER'::text as kind, NULL::bigint as receipt_id, NULL::text as financial_account_name"));
+  const payouts=db({p:TABLES.REFUND_CREDIT_PAYOUTS}).join({r:TABLES.PAYMENT_RECEIPT},`r.${R.ID}`,`p.${P.RECEIPT_ID}`)
+    .leftJoin({bank:TABLES.FINANCIAL_ACCOUNTS},`bank.${A.ID}`,`r.${R.FINANCIAL_ACCOUNT_ID}`).select({
+      event_id:`p.${P.ID}`,credit_note_id:`p.${P.CREDIT_NOTE_ID}`,applied_amount:`p.${P.AMOUNT}`,applied_at:`p.${P.CREATED_AT}`,
+      receipt_id:`p.${P.RECEIPT_ID}`,financial_account_name:`bank.${A.LABEL}`,
+    }).select(db.raw("NULL::text as target_order_code, 'REFUND'::text as kind"));
+  // Explicit projection order is identical in both UNION branches.
+  const events=db.from(orders.as('o')).select('event_id','credit_note_id','target_order_code','applied_amount','applied_at','kind','receipt_id','financial_account_name')
+    .unionAll(db.from(payouts.as('p')).select('event_id','credit_note_id','target_order_code','applied_amount','applied_at','kind','receipt_id','financial_account_name')).as('e');
+  const history=db.from(events).join({credit:TABLES.REFUND_CREDIT_NOTES},`credit.${RCN.ID}`,'e.credit_note_id')
+    .select('e.*',`credit.${RCN.CREDIT_CODE} as credit_code`)
+    .select(db.raw("kind || ':' || event_id::text AS id"))
+    .select(db.raw('?? - SUM(??) OVER (PARTITION BY ?? ORDER BY ??, ??, ?? ROWS UNBOUNDED PRECEDING) AS remaining_amount',
+      [`credit.${RCN.REFUND_AMOUNT}`,'e.applied_amount','e.credit_note_id','e.applied_at','e.kind','e.event_id'])).as('history');
 
   const query = db.from(history);
   if (typeof search === "string" && search.trim()) {

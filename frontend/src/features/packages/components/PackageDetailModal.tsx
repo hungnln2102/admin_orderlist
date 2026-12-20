@@ -79,6 +79,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="bg-[#0b1329] border border-slate-800 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        {item.capacityIncomplete && <p role="status" className="p-3 text-sm text-amber-300">Có đơn đã cấp key chưa được cấu hình dung lượng. Tổng dung lượng đang dùng chưa đầy đủ.</p>}
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-slate-900/60">
           <div className="flex items-center gap-3">

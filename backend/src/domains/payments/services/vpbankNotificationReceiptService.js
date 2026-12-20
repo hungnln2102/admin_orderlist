@@ -19,6 +19,8 @@ async function findVpbankReceiptByReference(trx, accountId, reference, transferT
 }
 
 async function recordVpbankNotificationReceiptInTrx(trx, account, notification, options = {}) {
+  if (account[A.ACCOUNT_SCOPE] !== "SHOP") throw new Error("Shop receipt requires a SHOP account");
+  const source = notification.source || SOURCE;
   const accountId = account[A.ID];
   const transferType = notification.direction === "INFLOW" ? TRANSFER_TYPE.IN : TRANSFER_TYPE.OUT;
   const reference = notification.bankReference || notification.businessKey;
@@ -45,10 +47,12 @@ async function recordVpbankNotificationReceiptInTrx(trx, account, notification, 
     aggregateId: receipt[R.ID],
     action: "VPBANK_NOTIFICATION_RECEIVED",
     afterState: receipt,
-    source: SOURCE,
-    idempotencyKey: `${SOURCE}:${accountId}:${notification.businessKey}`,
+    source,
+    idempotencyKey: `${source}:${accountId}:${notification.businessKey}`,
     payload: { receiptId: receipt[R.ID], amount: notification.amount, transferType, status: receipt[R.STATUS] },
   });
+
+  if (source === "SEPAY") return receipt[R.ID];
 
   const isInbound = transferType === TRANSFER_TYPE.IN;
   const webhookEventType = isInbound ? EVENTS.WEBHOOK_MONEY_IN : EVENTS.WEBHOOK_MONEY_OUT;
@@ -71,7 +75,7 @@ async function recordVpbankNotificationReceiptInTrx(trx, account, notification, 
     aggregateType: "WEBHOOK",
     aggregateId: reference || String(receipt[R.ID]),
     action: "VPBANK_NOTIFICATION_RECEIVED",
-    source: SOURCE,
+    source,
     idempotencyKey: `vpbank-webhook:${accountId}:${notification.businessKey}`,
     payload: {
       id: reference || String(receipt[R.ID]),

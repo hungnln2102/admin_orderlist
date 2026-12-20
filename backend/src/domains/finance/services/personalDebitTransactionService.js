@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
-const { usesVpbankNotificationBalance, VPBANK_APP_SOURCE } = require("./vpbankBalanceSource");
+const { usesVpbankNotificationBalance } = require("./vpbankBalanceSource");
 
 const A = COLS.FINANCIAL_ACCOUNTS;
 const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
@@ -80,6 +80,7 @@ function mapTransaction(row) {
     categorySource: row.category_source,
     observedBalanceAfter: row.observed_balance_after === null ? null : toNumber(row.observed_balance_after),
     balanceProjectionStatus: row.balance_projection_status,
+    bankReconciliation: row.metadata?.bankReconciliation ?? null,
     note: row.note || null,
     businessKey: row.business_key || null,
     source: row.source,
@@ -183,7 +184,7 @@ async function getTransactionById(id, connection = db) {
   return mapTransaction(row);
 }
 
-async function recordPersonalDebitTransactionInTrx(trx, payload, { vpbankEmailFallback = false } = {}) {
+async function recordPersonalDebitTransactionInTrx(trx, payload, { verifiedBankMovement = false } = {}) {
   const financialAccountId = asId(payload.financialAccountId, "financialAccountId");
   const amount = toNumber(payload.amount);
   if (amount <= 0) throw new Error("Số tiền phải lớn hơn 0");
@@ -211,7 +212,7 @@ async function recordPersonalDebitTransactionInTrx(trx, payload, { vpbankEmailFa
     .first();
   if (existing) return { transaction: await getTransactionById(existing.id, trx), alreadyProcessed: true };
 
-  if (payload.source !== VPBANK_APP_SOURCE && !vpbankEmailFallback && await usesVpbankNotificationBalance(trx, account)) {
+  if (!verifiedBankMovement && await usesVpbankNotificationBalance(trx, account)) {
     if (payload.source === "VPBANK_EMAIL_SYNC") return { transaction: null, alreadyProcessed: false };
     throw new Error("Số dư tài khoản VPBank được cập nhật từ thông báo ngân hàng.");
   }
@@ -222,13 +223,13 @@ async function recordPersonalDebitTransactionInTrx(trx, payload, { vpbankEmailFa
   const expectedBalance = currentBalance + signedAmount;
   const hasObservedBalance = payload.observedBalanceAfter !== undefined && payload.observedBalanceAfter !== null && payload.observedBalanceAfter !== "";
   const observedBalance = hasObservedBalance ? toNumber(payload.observedBalanceAfter) : null;
-  const balanceAfter = hasObservedBalance ? observedBalance : expectedBalance;
-  if (balanceAfter < 0 && !(payload.allowNegativeObservedBalance && hasObservedBalance)) {
+  const balanceAfter = hasObservedBalance && !verifiedBankMovement ? observedBalance : expectedBalance;
+  if (balanceAfter < 0 && !verifiedBankMovement && !(payload.allowNegativeObservedBalance && hasObservedBalance)) {
     throw new Error("Số dư tài khoản không thể âm");
   }
   const reconciliationDelta = hasObservedBalance ? observedBalance - expectedBalance : 0;
   const skipAccountBalanceUpdate = Boolean(payload.skipAccountBalanceUpdate);
-  const projectionStatus = skipAccountBalanceUpdate
+  const projectionStatus = verifiedBankMovement ? "PROJECTED_APPLIED" : skipAccountBalanceUpdate
     ? "LATE_ALREADY_COVERED"
     : hasObservedBalance
       ? (reconciliationDelta === 0 ? "OBSERVED_APPLIED" : "RECONCILIATION_ADJUSTED")

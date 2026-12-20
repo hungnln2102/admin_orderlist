@@ -36,6 +36,7 @@ export interface WarehouseServiceSlot {
 }
 
 export interface WarehouseSlotEditFormData {
+  tagIds?: string[];
   accountUsername: string;
   serviceName: string;
   variantTag: string;
@@ -54,6 +55,7 @@ export interface WarehouseSlotEditFormData {
 }
 
 export interface WarehouseAccountItem {
+  browser_state?: string;
   id: number;
   account: string;
   created_at: string;
@@ -89,6 +91,7 @@ export interface ServiceNameCategoryItem {
 }
 
 export interface WarehouseAccountFormData {
+  tagIds?: string[];
   otpEnabled?: boolean;
   statusCheckEnabled?: boolean;
   statusProviderKey?: string;
@@ -125,6 +128,7 @@ export interface CatalogEditFormData {
 }
 
 export interface WarehouseAddServiceFormData {
+  tagIds?: string[];
   serviceName: string;
   category: string;
   variantTag: string;

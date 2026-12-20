@@ -21,7 +21,6 @@ require.cache[dbIndexPath] = {
 };
 
 const {
-  parseVariantDurationAndGroup,
   verifySellerPriceKey,
   getPublicPriceList,
   getSellerPriceList,
@@ -32,38 +31,6 @@ test.after(() => {
   else delete require.cache[dbIndexPath];
 });
 
-test("parseVariantDurationAndGroup phân giải chính xác --xm/--xd/--xy và đoạn đầu biến thể", () => {
-  assert.deepEqual(parseVariantDurationAndGroup("Adobe_Renew2--1m", "Adobe Acc Cấp"), {
-    duration: "1 tháng",
-    durationMonths: 1,
-    variantGroup: "adobe_renew2",
-  });
-  assert.deepEqual(parseVariantDurationAndGroup("Adobe_Renew2--3m", "Adobe Acc Cấp"), {
-    duration: "3 tháng",
-    durationMonths: 3,
-    variantGroup: "adobe_renew2",
-  });
-  assert.deepEqual(parseVariantDurationAndGroup("Canva_Add--12m", "Canva Slot Team"), {
-    duration: "12 tháng",
-    durationMonths: 12,
-    variantGroup: "canva_add",
-  });
-  assert.deepEqual(parseVariantDurationAndGroup("Plan--1y", "Gói Năm"), {
-    duration: "12 tháng",
-    durationMonths: 12,
-    variantGroup: "plan",
-  });
-  assert.deepEqual(parseVariantDurationAndGroup("Trial--7d", "Dùng thử"), {
-    duration: "7 ngày",
-    durationMonths: 0.2333,
-    variantGroup: "trial",
-  });
-  assert.deepEqual(parseVariantDurationAndGroup("NoDuration", "Gói Riêng"), {
-    duration: "",
-    durationMonths: null,
-    variantGroup: "noduration",
-  });
-});
 
 test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_price và không lộ dữ liệu nội bộ", async () => {
   mockRawHandler = async () => ({
@@ -76,6 +43,7 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
         image_url: "https://admin.mavrykpremium.com/image_product/adobe.jpg",
         variant_name: "Adobe Acc Cấp",
         display_name: "Adobe_Renew2--3m",
+          package_id: 10, package_name: "Adobe_Renew2", duration_value: 3, duration_unit: "month",
         description: null,
         retail_price: "450000.00",
         promo_price: "0.00",
@@ -88,6 +56,7 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
         image_url: "https://admin.mavrykpremium.com/image_product/adobe.jpg",
         variant_name: "Adobe Add Team",
         display_name: "Adobe_Add--1m",
+          package_id: 11, package_name: "Adobe_Add", duration_value: 1, duration_unit: "month",
         description: "Nâng cấp chính chủ",
         retail_price: "350000.00",
         promo_price: "290000.00",
@@ -100,6 +69,7 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
         image_url: "https://admin.mavrykpremium.com/image_product/adobe.jpg",
         variant_name: "Adobe Acc Cấp",
         display_name: "Adobe_Renew2--1m",
+          package_id: 10, package_name: "Adobe_Renew2", duration_value: 1, duration_unit: "month",
         description: null,
         retail_price: "150000.00",
         promo_price: "0.00",
@@ -123,7 +93,7 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
     [
       {
         id: 260,
-        group: "adobe_add",
+        group: "pkg:11",
         duration: "1 tháng",
         price: 350000,
         promo_price: 290000,
@@ -131,7 +101,7 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
       },
       {
         id: 259,
-        group: "adobe_renew2",
+        group: "pkg:10",
         duration: "1 tháng",
         price: 150000,
         promo_price: null,
@@ -139,7 +109,7 @@ test("getPublicPriceList gom liền kề Product + Variant, tách price/promo_pr
       },
       {
         id: 258,
-        group: "adobe_renew2",
+        group: "pkg:10",
         duration: "3 tháng",
         price: 450000,
         promo_price: null,
@@ -193,6 +163,7 @@ test("getSellerPriceList lấy giá CTV (tier_id = 1), không trả promo_price 
           image_url: null,
           variant_name: "Adobe Acc Cấp",
           display_name: "Adobe_Renew2--1m",
+          package_id: 10, package_name: "Adobe_Renew2", duration_value: 1, duration_unit: "month",
           description: "Bảo hành trọn gói",
           ctv_price: "110000.00",
           promo_price: "140000.00",

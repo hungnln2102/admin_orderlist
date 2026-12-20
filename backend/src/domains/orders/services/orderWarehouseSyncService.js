@@ -1,3 +1,4 @@
+const { termLabelSql } = require("@/domains/products/services/catalogTermQuery");
 const { renameWarehouseAccountInTrx } = require("@/domains/warehouse/services/warehouseAssignmentSyncService");
 const { TABLES, COLS } = require("@/db");
 const { listImportWarehouseTags } = require("@/domains/warehouse/services/importWarehouseTagService");
@@ -7,7 +8,7 @@ const AS = COLS.ACCOUNT_SLOTS;
 const PN = COLS.PRODUCT_NAMES;
 const PP = COLS.PACKAGE_PRODUCT;
 const S = COLS.SUPPLIER;
-const V = COLS.VARIANT;
+const V = COLS.PACKAGE_TERM;
 const PRD = COLS.PRODUCT;
 
 function pickNonEmptyText(value) {
@@ -84,7 +85,8 @@ async function syncMatchingPackageProductsInTrx(trx, {
   if (Object.keys(packageUpdates).length <= 1) return [];
 
   let matchingPackages = await trx(TABLES.PACKAGE_PRODUCT)
-    .where({ [PP.ACCOUNT_ID]: accountId, [PP.PRODUCT_NAME_ID]: productNameId })
+    .where(PP.PRODUCT_NAME_ID, productNameId)
+    .where((q) => { q.where(PP.ACCOUNT_ID, accountId); if (slotId) q.orWhere(PP.ACCOUNT_SLOT_ID, slotId); })
     .forUpdate();
   if (matchingPackages.length === 0) return [];
 
@@ -121,12 +123,13 @@ async function resolveWarehouseProductNameIdInTrx(trx, order) {
   let productName = "";
 
   if (Number.isInteger(variantId) && variantId > 0) {
-    const variant = await trx(TABLES.VARIANT + " as v")
-      .leftJoin(TABLES.PRODUCT + " as p", "p." + PRD.ID, "v." + V.PRODUCT_ID)
+    const variant = await trx(TABLES.PACKAGE_TERM + " as v")
+      .join(TABLES.PRODUCT_PACKAGE + " as pkg", `pkg.${COLS.PRODUCT_PACKAGE.ID}`, "v." + V.PACKAGE_ID)
+      .leftJoin(TABLES.PRODUCT + " as p", "p." + PRD.ID, `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
       .where("v." + V.ID, variantId)
       .select(
-        "v." + V.VARIANT_NAME + " as variant_name",
-        "v." + V.DISPLAY_NAME + " as display_name",
+        `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`,
+        trx.raw(`${termLabelSql()} as display_name`),
         "p." + PRD.PACKAGE_NAME + " as package_name"
       )
       .first();
@@ -178,7 +181,10 @@ async function syncExistingImportOrderToWarehouseInTrx(trx, { existingOrder, upd
   if (matchingSlots.length === 0) return null;
   if (matchingSlots.length > 1 && Number(existingOrder.id_product) > 0) {
     const tags = await listImportWarehouseTags(Number(existingOrder.id_product), trx);
-    matchingSlots = matchingSlots.filter((slot) => tags.includes(slot[AS.VARIANT_TAG]));
+    const { hasVariantTag } = require("@/domains/warehouse/utils/variantTags");
+    matchingSlots = matchingSlots.filter((slot) =>
+      tags.some((tag) => hasVariantTag(slot[AS.VARIANT_TAG], tag))
+    );
   }
   if (matchingSlots.length === 0) return null;
   if (matchingSlots.length > 1) {

@@ -1,12 +1,14 @@
 import { apiClient } from "@/shared/api/apiClient";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
+import { CatalogPackageModal } from "../features/pricing/components/CatalogPackageModal";
 import {
   CatalogProductOption,
   PricingItem,
   PricingGroup,
+  PricingProductGroup,
   QuickAddVariantPayload,
   SupplierCostItem,
   Supplier,
@@ -18,12 +20,19 @@ import {
   QuickAddVariantModal,
   SupplierCostModal,
   PricingDeleteModal,
+  ProductMergeSplitModal,
+  ProductMergeSplitInitialState,
   PricingStatusTab,
   PricingCounts,
 } from "../features/pricing";
 
-export const PricingPage: React.FC = () => {
+export interface PricingPageProps {
+  embedded?: boolean;
+}
+
+export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) => {
   const notify = useNotification();
+  const [isPackageManagerOpen, setIsPackageManagerOpen] = useState(false);
   const [items, setItems] = useState<PricingItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>("");
@@ -34,7 +43,8 @@ export const PricingPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<PricingStatusTab>("all");
   const [counts, setCounts] = useState<PricingCounts>({ total: 0, active: 0, inactive: 0 });
 
-  // Expandable Row state for Grouped Products & Supplier Prices
+  // Expandable Row state for 3-level Hierarchy & Supplier Prices
+  const [expandedProductKeys, setExpandedProductKeys] = useState<Record<string, boolean>>({});
   const [expandedGroupKey, setExpandedGroupKey] = useState<string | null>(null);
   const [highlightedVariantId, setHighlightedVariantId] = useState<number | null>(null);
   const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
@@ -52,15 +62,15 @@ export const PricingPage: React.FC = () => {
   const [deletingItem, setDeletingItem] = useState<PricingItem | null>(null);
   const [addSupplierProductId, setAddSupplierProductId] = useState<number | null>(null);
   const [editingSupplierCost, setEditingSupplierCost] = useState<EditingSupplierCostState | null>(null);
+  const [mergeSplitState, setMergeSplitState] = useState<ProductMergeSplitInitialState | null>(null);
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
   // Form States
   const [productForm, setProductForm] = useState<ProductFormData>({
     product_id: null,
     product_name: "",
-    variant_name: "",
-    display_name: "",
-    name: "",
+    package_id: null, package_name: "", duration_value: 1, duration_unit: "month",
+
     category: "Khác",
     description: "",
     supplier_id: 0,
@@ -133,7 +143,7 @@ export const PricingPage: React.FC = () => {
 
   const fetchCatalogProducts = useCallback(async () => {
     try {
-      const res = await apiClient("/api/products/packages/catalog-names");
+      const res = await apiClient("/api/products/catalog-products");
       const data = await res.json();
       if (res.ok) {
         setCatalogProducts(Array.isArray(data) ? data : data.data || []);
@@ -170,6 +180,23 @@ export const PricingPage: React.FC = () => {
     fetchCatalogProducts();
   }, [fetchAllSuppliers, fetchCatalogProducts]);
 
+  const toggleExpandProduct = (productKey: string) => {
+    setExpandedProductKeys((prev) => {
+      const current = search.trim() ? (prev[productKey] ?? true) : Boolean(prev[productKey]);
+      return { ...prev, [productKey]: !current };
+    });
+  };
+
+  const resolvedExpandedProductKeys = useMemo(() => {
+    if (!search.trim()) return expandedProductKeys;
+    const next: Record<string, boolean> = {};
+    for (const item of items) {
+      const key = item.product_id ? `p:${item.product_id}` : `u:${item.group_key || item.id}`;
+      next[key] = expandedProductKeys[key] ?? true;
+    }
+    return next;
+  }, [search, items, expandedProductKeys]);
+
   const toggleExpandGroup = (groupKey: string) => {
     setExpandedGroupKey((prev) => {
       if (prev === groupKey) {
@@ -198,10 +225,9 @@ export const PricingPage: React.FC = () => {
           product_id: payload.group.productId,
           product_name: payload.group.parentPackageName || payload.group.groupLabel,
           category: payload.group.category,
-          variant_name: payload.variant_name,
-          display_name: payload.display_name,
-          san_pham: payload.display_name,
-          package_product: payload.variant_name,
+          package_id: payload.group.packageId, package_name: payload.group.groupLabel,
+          duration_value: payload.duration_value, duration_unit: payload.duration_unit,
+
           base_price: payload.base_price,
           ctv_price: payload.ctv_price,
           retail_price: payload.retail_price,
@@ -213,7 +239,7 @@ export const PricingPage: React.FC = () => {
       const data = await res.json();
       if (res.ok) {
         notify.success(
-          `Đã thêm mốc ${payload.months} tháng (${payload.display_name}) vào ${payload.group.groupLabel}!`,
+          `Đã thêm mốc ${payload.duration_value} ${payload.duration_unit === "month" ? "tháng" : "ngày"} vào ${payload.group.groupLabel}!`,
           "Thành Công"
         );
         setExpandedGroupKey(payload.group.groupKey);
@@ -250,13 +276,33 @@ export const PricingPage: React.FC = () => {
     notify.info("Tính năng Xuất Excel cho Bảng giá đang được phát triển.", "Thông Báo Hệ Thống");
   };
 
+  const handleOpenCreateForProduct = (product: PricingProductGroup) => {
+    setEditingItem(null);
+    setProductForm({
+      product_id: product.productId,
+      product_name: product.productName,
+      package_id: null, package_name: "", duration_value: 1, duration_unit: "month",
+
+      category: product.category || "Khác",
+      description: "",
+      supplier_id: allSuppliers[0]?.id || 0,
+      supplier_price: 0,
+      base_price: 0,
+      retail_price: 0,
+      ctv_price: 0,
+      student_price: 0,
+      promo_price: 0,
+      is_active: true,
+    });
+    setIsCreateModalOpen(true);
+  };
+
   const handleOpenCreateModal = () => {
     setProductForm({
       product_id: null,
       product_name: "",
-      variant_name: "",
-      display_name: "",
-      name: "",
+      package_id: null, package_name: "", duration_value: 1, duration_unit: "month",
+
       category: "Khác",
       description: "",
       supplier_id: 0,
@@ -273,7 +319,7 @@ export const PricingPage: React.FC = () => {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!productForm.variant_name.trim() || !productForm.display_name.trim()) {
+    if (!productForm.package_name?.trim() || !productForm.duration_value) {
       notify.warning("Vui lòng nhập đầy đủ mã biến thể và tên hiển thị!", "Thiếu Thông Tin");
       return;
     }
@@ -285,10 +331,7 @@ export const PricingPage: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...productForm,
-          san_pham: productForm.display_name.trim(),
-          package_product: productForm.variant_name.trim(),
-          display_name: productForm.display_name.trim(),
-          variant_name: productForm.variant_name.trim(),
+
           product_name: productForm.product_name.trim(),
         }),
       });
@@ -312,10 +355,10 @@ export const PricingPage: React.FC = () => {
     setEditingItem(item);
     setProductForm({
       product_id: item.product_id ?? null,
+      package_id: item.package_id, package_name: item.package_name,
+      duration_value: item.duration_value, duration_unit: item.duration_unit,
       product_name: item.parent_package_name || "",
-      variant_name: item.package_product || item.san_pham,
-      display_name: item.san_pham,
-      name: item.san_pham,
+
       category: item.category || "Khác",
       description: item.description || "",
       supplier_id: 0,
@@ -385,10 +428,7 @@ export const PricingPage: React.FC = () => {
         body: JSON.stringify({
           ...productForm,
           description,
-          san_pham: productForm.display_name.trim(),
-          package_product: productForm.variant_name.trim(),
-          display_name: productForm.display_name.trim(),
-          variant_name: productForm.variant_name.trim(),
+
           product_name: productForm.product_name.trim(),
         }),
       });
@@ -507,7 +547,7 @@ export const PricingPage: React.FC = () => {
   };
 
   return (
-    <div className="p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12">
+    <div className={embedded ? "space-y-6" : "p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12"}>
       {/* Header & Filter Toolbar */}
       <PricingFilterBar
         search={search}
@@ -516,6 +556,7 @@ export const PricingPage: React.FC = () => {
         onRefresh={fetchPricingData}
         onExportExcel={handleExportExcel}
         onOpenCreateModal={handleOpenCreateModal}
+        onOpenMergeSplitModal={() => setMergeSplitState({ mode: "merge" })}
         displayCount={items.length}
         totalCount={totalItems}
         activeTab={activeTab}
@@ -524,11 +565,18 @@ export const PricingPage: React.FC = () => {
       />
 
       {/* Main Container */}
+      <div className="flex justify-end">
+        <button type="button" onClick={() => setIsPackageManagerOpen(true)} className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-cyan-300">Quản lý gói sản phẩm</button>
+      </div>
+      <CatalogPackageModal isOpen={isPackageManagerOpen} onClose={() => setIsPackageManagerOpen(false)}
+        products={catalogProducts} onChanged={() => { void fetchPricingData(); void fetchCatalogProducts(); }} />
       <div className="bg-[#0b0f19]/90 border border-slate-800/80 rounded-2xl p-5 shadow-2xl backdrop-blur-xl space-y-4">
         {/* Pricing Data Table Component */}
         <PricingTable
           items={items}
           loading={loading}
+          expandedProductKeys={resolvedExpandedProductKeys}
+          onToggleProduct={toggleExpandProduct}
           expandedRowId={expandedRowId}
           toggleExpandRow={toggleExpandRow}
           expandedGroupKey={expandedGroupKey}
@@ -536,6 +584,10 @@ export const PricingPage: React.FC = () => {
           onToggleGroup={toggleExpandGroup}
           onSelectDurationTag={handleSelectDurationTag}
           onOpenQuickAddModal={(group) => setQuickAddGroup(group)}
+          onOpenCreateForProduct={handleOpenCreateForProduct}
+          onOpenSplitProductModal={(prodId) =>
+            setMergeSplitState({ mode: "split", sourceProductId: prodId })
+          }
           supplierCosts={supplierCosts}
           loadingSuppliers={loadingSuppliers}
           allSuppliers={allSuppliers}
@@ -613,6 +665,16 @@ export const PricingPage: React.FC = () => {
           ) || null
         }
         submitting={submitting}
+      />
+
+      <ProductMergeSplitModal
+        isOpen={mergeSplitState !== null}
+        initialState={mergeSplitState}
+        catalogProducts={catalogProducts}
+        onClose={() => setMergeSplitState(null)}
+        onSuccess={async () => {
+          await Promise.all([fetchPricingData(), fetchCatalogProducts()]);
+        }}
       />
     </div>
   );

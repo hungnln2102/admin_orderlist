@@ -88,7 +88,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
   const isPurchase = isPurchaseOrder(order);
   const prefixConfig = getOrderPrefixConfig(isPurchase ? ORDER_PREFIX.MAVN : order.id_order);
-  const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name);
+  const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name, order);
   const remainingDays = calculateRemainingDays(order);
 
   const isPaid = order.status === ORDER_STATUS.PAID;

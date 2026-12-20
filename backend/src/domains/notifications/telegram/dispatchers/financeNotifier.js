@@ -153,21 +153,31 @@ const buildFlowMetric = (label, afterVal, deltaVal, { allowNegative = false, tar
   }
 
   const formatValue = (value) => `${formatVnd(value)}${targetAmount === null ? "" : ` / ${formatVnd(targetAmount)}`}`;
+  const safeLabel = escapeHtml(label);
   if (delta === 0) {
-    return { hasDelta: false, line: `${label}: <code>${formatValue(after)}</code>` };
+    return {
+      hasDelta: false,
+      label: safeLabel,
+      formattedAfter: formatValue(after),
+      line: `▸ ${safeLabel}: <b>${formatValue(after)}</b>`,
+    };
   }
   return {
     hasDelta: true,
-    line: `${label}: <code>${formatValue(before)}</code> → <code>${formatValue(after)}</code> (<code>${formatSigned(delta)}</code>)`,
+    label: safeLabel,
+    formattedAfter: formatValue(after),
+    line: `🔸 <b>${safeLabel}</b>: ${formatValue(before)} → <b>${formatValue(after)}</b> (<code>${formatSigned(delta)}</code>)`,
   };
 };
 
 const formatPairOrSplit = (left, right) => (
-  !left.hasDelta && !right.hasDelta ? [`${left.line} | ${right.line}`] : [left.line, right.line]
+  !left.hasDelta && !right.hasDelta
+    ? [`▸ ${left.label}: <b>${left.formattedAfter}</b> · ${right.label}: <b>${right.formattedAfter}</b>`]
+    : [left.line, right.line]
 );
 
 /**
- * Gửi thông báo Biến Động Tháng (Telegram) hợp nhất theo form Option 1.
+ * Gửi thông báo Biến Động Tháng (Telegram) theo mẫu 3 khối blockquote & highlight tại chỗ.
  */
 async function notifyFinanceMonthlyDelta({
   monthKey,
@@ -242,46 +252,54 @@ async function notifyFinanceMonthlyDelta({
       .first();
     const currentBankBalance = Number(bankRows?.total_balance || 0);
 
-    const revMetric = buildFlowMetric("📊 Doanh thu", totalRevenue, revenueDelta);
-    const netProfitMetric = buildFlowMetric("💰 LN ròng", totalProfit, effectiveProfitDelta, { allowNegative: true });
-    const grossProfitMetric = buildFlowMetric("📈 LN hoạt động", totalGrossProfit, effectiveProfitDelta, { allowNegative: true });
-    const importMetric = buildFlowMetric("📦 Nhập", totalImport, importDelta);
-    const refundMetric = buildFlowMetric("🔄 Hoàn", totalRefund, refundDelta);
-    const opExpMetric = buildFlowMetric("🧾 Vận hành", totalOperationalExpenses, operationalExpensesDelta);
-    const offFlowMetric = buildFlowMetric("💵 Ngoài luồng", totalOffFlow, offFlowDelta);
-    const bankMetric = buildFlowMetric("🏦 Bank shop", currentBankBalance, bankBalanceDelta, { allowNegative: true });
-    const personalAssetsMetric = buildFlowMetric("💎 Tài sản cá nhân", personalAssetsTotal, personalAssetsDelta);
-    const personalFundMetric = buildFlowMetric("🐷 Quỹ cá nhân", personalFundTotal, personalFundDelta, {
+    const revMetric = buildFlowMetric("Doanh thu", totalRevenue, revenueDelta);
+    const netProfitMetric = buildFlowMetric("LN ròng", totalProfit, effectiveProfitDelta, { allowNegative: true });
+    const grossProfitMetric = buildFlowMetric("LN hoạt động", totalGrossProfit, effectiveProfitDelta, { allowNegative: true });
+    const importMetric = buildFlowMetric("Nhập", totalImport, importDelta);
+    const refundMetric = buildFlowMetric("Hoàn", totalRefund, refundDelta);
+    const opExpMetric = buildFlowMetric("Vận hành", totalOperationalExpenses, operationalExpensesDelta);
+    const offFlowMetric = buildFlowMetric("Ngoài luồng", totalOffFlow, offFlowDelta);
+    const obligationPercent = monthlyObligations > 0
+      ? ` (${(paidObligations / monthlyObligations * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%)`
+      : "";
+
+    const bankMetric = buildFlowMetric("Bank shop", currentBankBalance, bankBalanceDelta, { allowNegative: true });
+    const personalAssetsMetric = buildFlowMetric("Tài sản cá nhân", personalAssetsTotal, personalAssetsDelta);
+    const personalFundMetric = buildFlowMetric("Quỹ cá nhân", personalFundTotal, personalFundDelta, {
       targetAmount: fundTargetTotal > 0 ? fundTargetTotal : null,
     });
-    const fundProgressSuffix = fundTargetTotal > 0
-      ? ` · ${(personalFundTotal / fundTargetTotal * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`
-      : " · Chưa có mục tiêu";
-    personalFundMetric.line += fundProgressSuffix;
-    const unlistedAmountMetric = buildFlowMetric("📋 Tổng tiền chưa liệt kê", unlistedTotalAmount, unlistedAmountDelta);
-    const unlistedCountMetric = buildFlowMetric("🧾 Số biên lai chờ gán", unlistedCount, unlistedCountDelta);
+    const fundProgressText = fundTargetTotal > 0
+      ? `${(personalFundTotal / fundTargetTotal * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`
+      : "Chưa có mục tiêu";
+    personalFundMetric.line += personalFundMetric.hasDelta ? ` · ${fundProgressText}` : ` (${fundProgressText})`;
 
+    const unlistedAmountMetric = buildFlowMetric("Chưa liệt kê", unlistedTotalAmount, unlistedAmountDelta);
+    const unlistedCountMetric = buildFlowMetric("Số biên lai", unlistedCount, unlistedCountDelta);
+
+    const wrapBlockquote = (title, lines) => `<blockquote><b>${escapeHtml(title)}</b>\n${lines.join("\n")}</blockquote>`;
     const sourceCode = toInlineCode(context);
-    const SEP = "━━━━━━━━━━━━━━";
     const message = [
       `<b>📊 BIẾN ĐỘNG THÁNG ${escapeHtml(finalMonthKey)}</b>`,
-      SEP,
-      revMetric.line,
-      netProfitMetric.line,
-      grossProfitMetric.line,
-      ...formatPairOrSplit(importMetric, refundMetric),
-      ...formatPairOrSplit(opExpMetric, offFlowMetric),
-      `🎯 Nghĩa vụ: <code>${formatVnd(paidObligations)} / ${formatVnd(monthlyObligations)}</code> (Cố định <code>${formatVnd(totalFixedCosts)}</code> + Nợ <code>${formatVnd(monthlyDebtBurden)}</code>)`,
-      SEP,
-      bankMetric.line,
-      personalAssetsMetric.line,
-      personalFundMetric.line,
-      SEP,
-      unlistedAmountMetric.line,
-      unlistedCountMetric.line,
-      SEP,
-      sourceCode ? `📌 Nguồn: ${sourceCode}` : "",
-    ].filter(Boolean).join("\n");
+      wrapBlockquote("KINH DOANH & NGHĨA VỤ", [
+        revMetric.line,
+        netProfitMetric.line,
+        grossProfitMetric.line,
+        ...formatPairOrSplit(importMetric, refundMetric),
+        ...formatPairOrSplit(opExpMetric, offFlowMetric),
+        `▸ Nghĩa vụ: <b>${formatVnd(paidObligations)} / ${formatVnd(monthlyObligations)}</b>${obligationPercent}`,
+        `<i>Cố định ${formatVnd(totalFixedCosts)} + Nợ ${formatVnd(monthlyDebtBurden)}</i>`,
+      ]),
+      wrapBlockquote("TÀI SẢN & QUỸ", [
+        bankMetric.line,
+        personalAssetsMetric.line,
+        personalFundMetric.line,
+      ]),
+      wrapBlockquote("BIÊN LAI CHỜ GÁN", [
+        unlistedAmountMetric.line,
+        unlistedCountMetric.line,
+      ]),
+      sourceCode ? `📌 ${sourceCode}` : "",
+    ].filter(Boolean).join("\n\n");
 
     const options = idempotencyKey ? { eventType: eventType || "FINANCE_MONTHLY_DELTA", idempotencyKey } : undefined;
     notifyFinanceDelta(message, options);

@@ -1,17 +1,18 @@
 const { db } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
 
-const { VARIANT, PRODUCT, PRODUCT_NAMES, ACCOUNT_SLOTS } = COLS;
+const { PACKAGE_TERM: VARIANT, PRODUCT, PRODUCT_NAMES, ACCOUNT_SLOTS } = COLS;
 
 async function listImportWarehouseTags(variantId, connection = db) {
   if (!Number.isSafeInteger(variantId) || variantId <= 0) return [];
-  const variant = await connection(TABLES.VARIANT).where(VARIANT.ID, variantId).first();
+  const variant = await connection(TABLES.PACKAGE_TERM).where(VARIANT.ID, variantId).first();
   if (!variant) return [];
 
-  const productId = variant[VARIANT.PRODUCT_ID];
+  const group = await connection(TABLES.PRODUCT_PACKAGE).where(COLS.PRODUCT_PACKAGE.ID, variant[VARIANT.PACKAGE_ID]).first();
+  const productId = group?.[COLS.PRODUCT_PACKAGE.PRODUCT_ID];
   const product = await connection(TABLES.PRODUCT).where(PRODUCT.ID, productId).first();
   const productName = product?.[PRODUCT.PACKAGE_NAME] ||
-    variant[VARIANT.VARIANT_NAME] || variant[VARIANT.DISPLAY_NAME];
+    group?.[COLS.PRODUCT_PACKAGE.NAME];
   const catalog = await connection(TABLES.PRODUCT_NAMES)
     .whereRaw("LOWER(??) = ?", [PRODUCT_NAMES.NAME, String(productName || "").trim().toLowerCase()])
     .first();

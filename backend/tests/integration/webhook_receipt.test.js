@@ -25,6 +25,8 @@ let PASS = 0;
 let FAIL = 0;
 const createdReceiptIds = [];
 const createdOrderIds = [];
+const bankNumber = String(Date.now());
+let accountId;
 
 function assert(condition, message) {
   if (!condition) throw new Error(`ASSERT FAIL: ${message}`);
@@ -50,6 +52,11 @@ async function cleanup() {
   if (createdReceiptIds.length) {
     await db(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).whereIn("receipt_id", createdReceiptIds).del();
     await db(TABLES.PAYMENT_RECEIPT).whereIn("id", createdReceiptIds).del();
+  }
+  if (accountId) {
+    await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", accountId).del();
+    await db(TABLES.SEPAY_WEBHOOK_INBOX).where("account_number", bankNumber).del();
+    await db(TABLES.FINANCIAL_ACCOUNTS).where("id", accountId).del();
   }
   if (createdOrderIds.length) {
     await db(TABLES.ORDER_LIST).whereIn("id", createdOrderIds).del();
@@ -80,7 +87,7 @@ async function tc01_webhookMatchUnpaidOrder() {
     transferType: TRANSFER_TYPE.IN,
     content: `Thanh toan don hang ${order.id_order}`,
     gateway: "MBBANK",
-    accountNumber: "0331000123456",
+    accountNumber: bankNumber,
     transactionDate: "2026-10-06",
   });
   createdReceiptIds.push(result.receiptId);
@@ -110,7 +117,8 @@ async function tc02_webhookMatchRenewalOrder() {
     transferAmount: 180000,
     transferType: TRANSFER_TYPE.IN,
     content: `Gia han don ${order.id_order}`,
-    gateway: "VCB",
+    gateway: "MBBANK",
+    accountNumber: bankNumber,
     transactionDate: "2026-10-06",
   });
   createdReceiptIds.push(result.receiptId);
@@ -133,7 +141,8 @@ async function tc03_webhookNoMatchingOrder() {
     transferAmount: unmatchedAmount,
     transferType: TRANSFER_TYPE.IN,
     content: "Chuyen tien khong ro noi dung",
-    gateway: "TCB",
+    gateway: "MBBANK",
+    accountNumber: bankNumber,
     transactionDate: "2026-10-06",
   });
   createdReceiptIds.push(result.receiptId);
@@ -157,7 +166,8 @@ async function tc04_webhookIdempotency() {
     transferAmount: price,
     transferType: TRANSFER_TYPE.IN,
     content: "Thanh toan thu nhat",
-    gateway: "ACB",
+    gateway: "MBBANK",
+    accountNumber: bankNumber,
   });
   createdReceiptIds.push(first.receiptId);
 
@@ -167,7 +177,8 @@ async function tc04_webhookIdempotency() {
     transferAmount: price,
     transferType: TRANSFER_TYPE.IN,
     content: "Thanh toan thu nhat",
-    gateway: "ACB",
+    gateway: "MBBANK",
+    accountNumber: bankNumber,
   });
 
   assert(second.duplicate === true, `Lần 2 phải là duplicate=true, nhận: ${second.duplicate}`);
@@ -185,7 +196,8 @@ async function tc05_webhookMoneyOut() {
     transferAmount: 500000,
     transferType: TRANSFER_TYPE.OUT,
     content: "Chuyen tien cho NCC",
-    gateway: "BIDV",
+    gateway: "MBBANK",
+    accountNumber: bankNumber,
   });
   createdReceiptIds.push(result.receiptId);
 
@@ -202,6 +214,11 @@ async function tc05_webhookMoneyOut() {
 async function main() {
   console.log("\n🧪 [QA Agent] Bắt đầu chạy Integration Test — Luồng Biên Lai & Đơn Hàng (V2)\n");
 
+  const [account] = await db(TABLES.FINANCIAL_ACCOUNTS).insert({
+    label: "Webhook order test", account_type: "bank", account_number: bankNumber, bank_short_code: "MB",
+    account_scope: "SHOP", is_active: true, is_deleted: false, balance: 1000000,
+  }).returning("id");
+  accountId = account.id;
   await runTest("[TC-01] Webhook tiền vào → Khớp đơn UNPAID → Đơn sang PAID, Biên lai FULLY_ALLOCATED", tc01_webhookMatchUnpaidOrder);
   await runTest("[TC-02] Webhook tiền vào → Khớp đơn GIA HẠN → expired_at được cộng thêm", tc02_webhookMatchRenewalOrder);
   await runTest("[TC-03] Webhook tiền vào → Không khớp đơn → Biên lai giữ UNALLOCATED", tc03_webhookNoMatchingOrder);

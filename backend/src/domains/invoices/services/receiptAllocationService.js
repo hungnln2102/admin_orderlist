@@ -12,7 +12,7 @@ const { applyOrderReceipt, paymentAmounts, replayPaymentAmounts } = require("@/d
 const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
 const { getVietnamMonthString } = require("@/utils/time");
 
-async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targetCode, note, obligation = null, createdBy = ALLOCATION_CREATOR.ADMIN) {
+async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targetCode, note, obligation = null, createdBy = ALLOCATION_CREATOR.ADMIN, { isNewReceipt = false } = {}) {
   if (!Number.isFinite(allocAmount) || allocAmount <= 0) {
     throw new Error("Invalid receipt allocation amount");
   }
@@ -53,7 +53,7 @@ async function allocateReceiptInTrx(trx, receiptId, allocAmount, allocType, targ
     .where({ id: receipt.id })
     .update(changedFields);
   await syncReceiptProfit(trx, receipt.id);
-  scheduleMonthlyFinanceDeltaInTrx(trx, {
+  if(!isNewReceipt) scheduleMonthlyFinanceDeltaInTrx(trx, {
     unlistedAmountDelta: -allocAmount,
     unlistedCountDelta: newUnallocated <= 0 ? -1 : 0,
     forceNotify: true,
@@ -83,6 +83,11 @@ async function allocateReceipt(receiptId, payload) {
 }
 
 async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = false) {
+  if(payload?.allocation_type === ALLOCATION_TYPE.REFUND_CREDIT) {
+    return require('@/domains/credits/services/creditRefundService').refundInTrx(trx,{code:payload.target_code},{
+      mode:'RECEIPT',receiptId,amount:payload.amount,note:payload.note,idempotencyKey:payload.idempotencyKey,
+    },payload.created_by||ALLOCATION_CREATOR.ADMIN);
+  }
   const { allocation_type, target_code, amount, note, created_by, idempotencyKey, referenceCode } = payload || {};
   const id = Number(receiptId);
 

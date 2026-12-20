@@ -88,6 +88,7 @@ async function payOrderWithCredit(id, creditNoteId) {
       applied_amount: appliedAmount,
       note: `Thanh toán đơn #${order.id_order} bằng credit ${creditNote.credit_code}`,
       applied_by: 'ADMIN',
+      applied_at: trx.raw('clock_timestamp()'),
     });
 
     const newAvailable = availableAmount - appliedAmount;

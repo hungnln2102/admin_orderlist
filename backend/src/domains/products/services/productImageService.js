@@ -44,23 +44,23 @@ function validateImage(file) {
 
 async function findImageReferences(key, storage, trx) {
   // Ngăn ghi đồng thời vào các trường tham chiếu trong lúc xóa ở R2.
-  await trx.raw("LOCK TABLE ??, ?? IN SHARE MODE", [TABLES.PRODUCT, TABLES.VARIANT]);
+  await trx.raw("LOCK TABLE ??, ?? IN SHARE MODE", [TABLES.PRODUCT, TABLES.PACKAGE_TERM]);
   const url = storage.urlFor(key);
-  const variant = COLS.VARIANT;
+  const variant = COLS.PACKAGE_TERM;
   const product = COLS.PRODUCT;
-  const revision = COLS.VARIANT_DESCRIPTION_REVISION;
+  const revision = COLS.TERM_DESCRIPTION_REVISION;
   const hasImageUrl = (query, column) => query.whereRaw(
     "split_part(split_part(BTRIM(??), '?', 1), '#', 1) = ?", [column, url]
   );
 
   const productReference = await hasImageUrl(trx(TABLES.PRODUCT), product.IMAGE_URL).first(product.ID);
   if (productReference) return true;
-  const variantReference = await hasImageUrl(trx(TABLES.VARIANT), variant.IMAGE_URL)
+  const variantReference = await hasImageUrl(trx(TABLES.PACKAGE_TERM), variant.IMAGE_URL)
     .orWhereRaw("strpos(??, ?) > 0", [variant.DESCRIPTION, url])
     .orWhereRaw("strpos(??, ?) > 0", [variant.EDITORIAL_HTML, url])
     .first(variant.ID);
   if (variantReference) return true;
-  const historyReference = await trx(TABLES.VARIANT_DESCRIPTION_REVISION)
+  const historyReference = await trx(TABLES.TERM_DESCRIPTION_REVISION)
     .whereRaw("strpos(??, ?) > 0", [revision.HTML, url])
     .first(revision.ID);
   return Boolean(historyReference);

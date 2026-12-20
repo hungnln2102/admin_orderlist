@@ -1,4 +1,27 @@
 services:
+  warehouse-browser:
+    hostname: warehouse-browser
+    build:
+      context: ./tools/warehouse-browser
+    restart: unless-stopped
+    init: true
+    shm_size: '1gb'
+    tmpfs:
+      - /tmp
+    environment:
+      WAREHOUSE_BROWSER_TOKEN: ${WAREHOUSE_BROWSER_TOKEN:?Set WAREHOUSE_BROWSER_TOKEN}
+      MAX_BROWSER_SESSIONS: ${MAX_BROWSER_SESSIONS:-1}
+    volumes:
+      - warehouse_browser_profiles:/profiles
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
   # ==========================================
   # 1. DATABASE SERVICE (PostgreSQL 16)
   # ==========================================
@@ -79,6 +102,9 @@ services:
       APP_ENV: docker
       TRUST_PROXY: "1"
       NODE_ENV: production
+      WAREHOUSE_BROWSER_URL: http://warehouse-browser:6081
+      WAREHOUSE_BROWSER_TOKEN: ${WAREHOUSE_BROWSER_TOKEN:?Set WAREHOUSE_BROWSER_TOKEN}
+      GOOGLE_ONE_STORAGE_CRON_ENABLED: ${GOOGLE_ONE_STORAGE_CRON_ENABLED:-false}
       TZ: Asia/Ho_Chi_Minh
     ports:
       - "127.0.0.1:3001:3001" # Main API
@@ -134,5 +160,6 @@ networks:
     driver: bridge
 
 volumes:
+  warehouse_browser_profiles:
   postgres_data:
   redis_data:

@@ -1,6 +1,7 @@
+import { WarehouseTagEditor } from "./WarehouseTagEditor";
 import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
 import { SlotProviderControls } from "./SlotProviderControls";
-import { CopyButton, DateInputVN, QuickDateAddButtons, ToggleSwitch } from "@/shared/components";
+import { CopyButton, DateInputVN, QuickDateAddButtons } from "@/shared/components";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Pencil,
@@ -26,7 +27,7 @@ import {
   WarehouseSlotEditFormData,
 } from "../types";
 import { AVAILABLE_OTP_PROVIDERS } from "../providerConstants";
-import { format2FAChunks, getServiceBrandStyle } from "./warehouseRowUtils";
+import { format2FAChunks, getServiceBrandStyle,  } from "./warehouseRowUtils";
 
 interface WarehouseEditSlotModalProps {
   open: boolean;
@@ -129,45 +130,6 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
 
   // Tìm sản phẩm hệ thống tương ứng nếu có
   // Tổng hợp danh sách tag có sẵn của sản phẩm này
-  const availableServiceTags = useMemo(() => {
-    const set = new Set<string>();
-
-    if (matchingCatalog?.availableTags) {
-      matchingCatalog.availableTags.forEach((t) => {
-        const trimmed = String(t || "").trim();
-        if (trimmed) set.add(trimmed);
-      });
-    }
-
-    if (matchingCatalog?.variants) {
-      matchingCatalog.variants.forEach((v) => {
-        const trimmed = String(v.tag || "").trim();
-        if (trimmed) set.add(trimmed);
-      });
-    }
-
-    if (matchingCatalog?.category) {
-      const trimmed = String(matchingCatalog.category || "").trim();
-      if (trimmed) set.add(trimmed);
-    }
-
-    if (slot?.variant_tag) {
-      const trimmed = String(slot.variant_tag || "").trim();
-      if (trimmed) set.add(trimmed);
-    }
-
-    return Array.from(set);
-  }, [matchingCatalog, slot]);
-
-  // Kiểm tra tag đang gõ có phải là tag mới chưa từng có hay không
-  const trimmedCurrentTag = formData.variantTag.trim();
-  const isCustomNewTag = useMemo(() => {
-    if (!trimmedCurrentTag) return false;
-    return !availableServiceTags.some(
-      (t) => t.toLowerCase() === trimmedCurrentTag.toLowerCase()
-    );
-  }, [trimmedCurrentTag, availableServiceTags]);
-
   const availableOtpApis = useMemo(() => {
     if (!apiMapping || !slot) return [];
     const name = String(slot.display_name || slot.category || "").trim().toLowerCase();
@@ -487,136 +449,8 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
 
             {/* CỘT PHẢI (6/12): TAG GÓI, TRẠNG THÁI, HẠN DÙNG & GHI CHÚ */}
             <div className="lg:col-span-6 space-y-4">
-              {/* KHỐI 3: QUẢN LÝ TAG BIẾN THỂ GÓI & TỰ ĐỘNG TẠO TAG MỚI */}
-              <div className="rounded-2xl border border-amber-500/25 bg-slate-950/60 p-4 space-y-3.5 shadow-inner">
-                {/* Header của khối Tag */}
-                <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/20">
-                      <Tag className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-xs font-bold text-amber-200 tracking-wide uppercase">
-                      Tag Biến Thể Gói (Phân Loại Dịch Vụ)
-                    </span>
-                  </div>
-                  {formData.variantTag && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300">
-                        [{formData.variantTag}]
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFormData({ ...formData, variantTag: "" });
-                          setSaveTagToCatalog(false);
-                        }}
-                        className="text-[11px] text-slate-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer transition-colors px-1.5 py-0.5 rounded hover:bg-rose-500/10"
-                        title="Gỡ tag riêng của slot để dùng tag mặc định"
-                      >
-                        <X className="w-3 h-3" />
-                        <span>Gỡ tag</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Input điền hoặc tạo tag mới */}
-                <div>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={formData.variantTag}
-                      onChange={(e) =>
-                        setFormData({ ...formData, variantTag: e.target.value })
-                      }
-                      placeholder="Chọn tag có sẵn bên dưới hoặc gõ để tạo tag mới..."
-                      className="w-full pl-3.5 pr-20 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-500 focus:outline-none focus:border-amber-500 transition-colors"
-                    />
-                    {formData.variantTag && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFormData({ ...formData, variantTag: "" });
-                          setSaveTagToCatalog(false);
-                        }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[10px] text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded cursor-pointer transition-colors"
-                      >
-                        Xóa trống
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Danh sách Tag có sẵn của sản phẩm này */}
-                {availableServiceTags.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span className="flex items-center gap-1 font-medium text-slate-300">
-                        <Sparkles className="w-3 h-3 text-amber-400" />
-                        Tag có sẵn của sản phẩm này:
-                      </span>
-                      <span className="text-[10px] text-slate-500">(Bấm vào tag để chọn)</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
-                      {availableServiceTags.map((tag) => {
-                        const isSelected =
-                          formData.variantTag.trim().toLowerCase() === tag.trim().toLowerCase();
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() => {
-                              setFormData({ ...formData, variantTag: tag });
-                              setSaveTagToCatalog(false);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 ${
-                              isSelected
-                                ? "bg-amber-500/25 border-amber-500 text-amber-200 shadow-sm shadow-amber-500/20 font-semibold"
-                                : "bg-slate-900/90 border-slate-700/80 text-slate-300 hover:bg-slate-800 hover:text-white hover:border-slate-600"
-                            }`}
-                          >
-                            {isSelected && <Check className="w-3 h-3 text-amber-400 shrink-0" />}
-                            <span>{tag}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Banner hiển thị khi tạo Tag mới */}
-                {isCustomNewTag && (
-                  <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-start gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                      <div className="text-xs">
-                        <p className="font-semibold text-amber-300">
-                          Tự động tạo tag mới:{" "}
-                          <span className="underline decoration-amber-400 font-bold font-mono">
-                            {formData.variantTag.trim()}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Tag này sẽ được gán cho slot này và tự động lưu vào danh mục biến thể sản phẩm trong hệ thống kho!
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-amber-500/20 text-xs text-slate-300">
-                      <span>
-                        Đồng bộ đặt làm Tag phân loại mặc định cho dịch vụ{" "}
-                        <strong className="text-amber-300">{formData.serviceName}</strong> trong Danh Mục Kho
-                      </span>
-                      <ToggleSwitch
-                        checked={saveTagToCatalog}
-                        onChange={setSaveTagToCatalog}
-                        variant="amber"
-                        size="sm"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
+              {/* KHỐI 3: QUẢN LÝ TAG BIẾN THỂ GÓI (CHỌN NHIỀU TAG + MỚI+) */}
+              <WarehouseTagEditor sourceId={slot.id} productId={matchingCatalog?.productId} onChange={(tagIds) => setFormData((prev) => ({ ...prev, tagIds }))} />
 
               {/* KHỐI 4: TRẠNG THÁI SLOT & HẠN DÙNG */}
               <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-3.5">

@@ -8,13 +8,11 @@ import { getDefaultAdminRoute, isMobileAdminRoute, isMobileWebView } from "./mob
 const DashboardPage = React.lazy(routeLoaders["/dashboard"]);
 const OrdersPage = React.lazy(routeLoaders["/orders"]);
 const PricingPage = React.lazy(routeLoaders["/pricing"]);
-const ActivationKeysPage = React.lazy(routeLoaders["/activation-keys"]);
 const SuppliersPage = React.lazy(routeLoaders["/sources"]);
 const CreditPage = React.lazy(routeLoaders["/credit"]);
 const PaymentWalletsPage = React.lazy(routeLoaders["/shop-bank-accounts"]);
-const PackageManagementPage = React.lazy(routeLoaders["/package-products"]);
 const LoginPage = React.lazy(() => import("@/features/auth/pages/LoginPage").then(m => ({ default: m.LoginPage })));
-const WarehousePage = React.lazy(routeLoaders["/warehouse"]);
+const WarehousePackagesHubPage = React.lazy(routeLoaders["/warehouse"]);
 const ReceiptsPage = React.lazy(routeLoaders["/invoices"]);
 const SystemPage = React.lazy(routeLoaders["/system-config"]);
 const FinanceHubPage = React.lazy(routeLoaders["/finance"]);
@@ -96,15 +94,14 @@ export const AppRoutes: React.FC = () => {
           <Route path="/credit" element={<CreditPage />} />
           <Route path="/invoices" element={<ReceiptsPage />} />
 
-          {/* 3. Danh mục Sản phẩm & Giá */}
-          <Route path="/package-products" element={<PackageManagementPage />} />
+          {/* 3. Sản phẩm, Nguồn hàng & Kho */}
+          <Route path="/package-products" element={<Navigate to="/warehouse?tab=packages" replace />} />
           <Route path="/pricing" element={<PricingPage />} />
-          <Route path="/activation-keys" element={<ActivationKeysPage />} />
+          <Route path="/activation-keys" element={<Navigate to="/warehouse?tab=keys" replace />} />
 
-          {/* 4. Nguồn hàng & Kho */}
           <Route path="/sources" element={<SuppliersPage />} />
           <Route path="/external-imports" element={<ExternalImportsPage />} />
-          <Route path="/warehouse" element={<WarehousePage />} />
+          <Route path="/warehouse" element={<WarehousePackagesHubPage />} />
 
           {/* 5. Quản lý Website */}
           <Route path="/website-urls" element={<WebsiteUrlConfigPage />} />

@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { fetchCachedJson, invalidateApiCache } from "@/shared/api/apiCache";
 import { isMobileWebView } from "@/routes/mobileWebView";
+import { useWarehouseBrowserSessions } from './useWarehouseBrowserSessions';
 import {
   WarehouseAccountItem,
   WarehouseServiceSlot,
@@ -54,7 +55,6 @@ export function useWarehouseData() {
   const [expandedAccountIds, setExpandedAccountIds] = useState<number[]>([]);
   const [showPasswordMap, setShowPasswordMap] = useState<Record<number, boolean>>({});
   const [copiedKeyMap, setCopiedKeyMap] = useState<Record<string, boolean>>({});
-  const [openingSlotId, setOpeningSlotId] = useState<number | null>(null);
   const [updatingSessionSlotIds, setUpdatingSessionSlotIds] = useState<Record<number, boolean>>({});
 
   const [accounts, setAccounts] = useState<WarehouseAccountItem[]>([]);
@@ -63,7 +63,6 @@ export function useWarehouseData() {
   const [loading, setLoading] = useState(false);
 
   const systemProductsLoadedRef = useRef(false);
-  const localBrowserOpeningRef = useRef(false);
 
   // Lazy-fetch /api/warehouse/system-products chỉ khi cần (mở tab Danh mục hoặc mở modal liên quan)
   const ensureSystemProducts = useCallback(async (forceRefresh = false) => {
@@ -394,59 +393,6 @@ export function useWarehouseData() {
     [notification, invalidateAndReload]
   );
 
-  const openLocalBrowser = useCallback(
-    async (accountId: number, slotId: number) => {
-      if (isMobileWebView()) {
-        notification.info("Mở phiên đăng nhập tự động cần Mavryk Warehouse Browser Helper trên máy Windows.");
-        return;
-      }
-      if (localBrowserOpeningRef.current) return;
-      localBrowserOpeningRef.current = true;
-      setOpeningSlotId(slotId);
-      const errorMessage = "Không thể tạo yêu cầu mở trình duyệt cục bộ.";
-
-      try {
-        const res = await fetch(`/api/warehouse/accounts/${accountId}/slots/${slotId}/launch-ticket`, {
-          method: "POST",
-          credentials: "include",
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          notification.error(data?.error || errorMessage);
-          return;
-        }
-        if (typeof data?.ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(data.ticket)) {
-          notification.error(errorMessage);
-          return;
-        }
-
-        const launchUrl = `mavryk-warehouse://open/${data.ticket}`;
-        const setupMessage =
-          "Hãy cho phép trình duyệt mở ứng dụng. Nếu ứng dụng không mở, hãy cài Mavryk Warehouse Browser Helper trên máy Windows rồi thử lại.";
-        const launch = () => {
-          window.location.assign(launchUrl);
-          notification.info(setupMessage);
-        };
-        if (navigator.userActivation?.isActive === false) {
-          notification.confirm({
-            title: "Mở trình duyệt cục bộ",
-            message: setupMessage,
-            confirmText: "Mở trình duyệt",
-            onConfirm: launch,
-          });
-        } else {
-          launch();
-        }
-      } catch {
-        notification.error(errorMessage);
-      } finally {
-        localBrowserOpeningRef.current = false;
-        setOpeningSlotId(null);
-      }
-    },
-    [notification]
-  );
-
   const openBrowserForCatalog = useCallback(
     (item: ServiceNameCategoryItem) => {
       const loginUrl = item.loginUrl?.trim() || "";
@@ -479,11 +425,12 @@ export function useWarehouseData() {
     [notification]
   );
 
+  const serverBrowser = useWarehouseBrowserSessions(accounts, expandedAccountIds);
   const openBrowserForSlot = useCallback(
     (account: WarehouseAccountItem, service: WarehouseServiceSlot) => {
-      void openLocalBrowser(account.id, service.id);
+      void serverBrowser.open(account, service);
     },
-    [openLocalBrowser]
+    [serverBrowser.open]
   );
 
   const updateSlotSessionState = useCallback(
@@ -541,7 +488,7 @@ export function useWarehouseData() {
   );
 
   return {
-    accounts,
+    accounts: accounts.map(a=>({...a,browser_state:serverBrowser.states[a.id]})),
     catalog,
     systemProducts,
     loading,
@@ -554,9 +501,9 @@ export function useWarehouseData() {
     expandedAccountIds,
     showPasswordMap,
     copiedKeyMap,
-    openingSlotId,
+    openingSlotId: serverBrowser.openingSlotId,
     updatingSessionSlotIds,
-    filteredAccounts,
+    filteredAccounts: filteredAccounts.map(a=>({...a,browser_state:serverBrowser.states[a.id]})),
     availableCategories,
     stats,
     loadWarehouseData,

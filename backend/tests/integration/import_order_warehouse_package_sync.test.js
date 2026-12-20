@@ -1,3 +1,4 @@
+const { createTermFixture, deleteProductTerms } = require("../helpers/catalogTermFixture");
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 require("module-alias/register");
@@ -11,7 +12,7 @@ const PN = COLS.PRODUCT_NAMES;
 const PP = COLS.PACKAGE_PRODUCT;
 const S = COLS.SUPPLIER;
 const PRD = COLS.PRODUCT;
-const V = COLS.VARIANT;
+const V = COLS.PACKAGE_TERM;
 const P = COLS.PURCHASE_ORDERS;
 const LOG = COLS.SUPPLIER_ORDER_COST_LOG;
 const EVT = COLS.DOMAIN_EVENT_STORE;
@@ -51,12 +52,12 @@ async function runTest() {
     }).returning(PRD.ID);
     productId = prod[PRD.ID] || prod;
 
-    const [variant] = await db(TABLES.VARIANT).insert({
-      [V.PRODUCT_ID]: productId,
-      [V.VARIANT_NAME]: productName,
-      [V.DISPLAY_NAME]: productName,
+    const variant = await createTermFixture(db, {
+      product_id: productId,
+      variant_name: productName,
+      display_name: productName,
       [V.IS_ACTIVE]: true,
-    }).returning(V.ID);
+    });
     variantId = variant[V.ID] || variant;
 
     const [pn] = await db(TABLES.PRODUCT_NAMES).insert({
@@ -186,7 +187,8 @@ async function runTest() {
         if (slotId != null) await trx(TABLES.ACCOUNT_SLOTS).where(AS.ID, slotId).del();
         if (accountId != null) await trx(TABLES.ACCOUNTS).where(A.ID, accountId).del();
         if (productNameId != null) await trx(TABLES.PRODUCT_NAMES).where(PN.ID, productNameId).del();
-        if (variantId != null) await trx(TABLES.VARIANT).where(V.ID, variantId).del();
+        if (variantId != null) await trx(TABLES.PACKAGE_TERM).where(V.ID, variantId).del();
+        if (productId != null) await deleteProductTerms(trx, [productId]);
         if (productId != null) await trx(TABLES.PRODUCT).where(PRD.ID, productId).del();
         const supIds = [supplier1Id, supplier2Id, supplier3Id].filter(Boolean);
         if (supIds.length > 0) await trx(TABLES.SUPPLIER).whereIn(S.ID, supIds).del();

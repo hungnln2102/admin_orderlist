@@ -56,23 +56,14 @@ export const NAVIGATION_GROUPS: MenuGroup[] = [
     ],
   },
   {
-    groupName: "Danh mục Sản phẩm & Giá",
-    shortLabel: "Sản phẩm",
+    groupName: "Sản phẩm, Nguồn hàng & Kho",
+    shortLabel: "Sản phẩm & Kho",
     accent: "amber",
     items: [
-      { name: "Gói sản phẩm", path: "/package-products", icon: Package },
       { name: "Bảng giá Niêm yết", path: "/pricing", icon: Tag },
-      { name: "Quản lý Mã Kích Hoạt", path: "/activation-keys", icon: KeyRound },
-    ],
-  },
-  {
-    groupName: "Nguồn hàng & Kho",
-    shortLabel: "Kho",
-    accent: "purple",
-    items: [
       { name: "Nhà cung cấp", path: "/sources", icon: Building2 },
       { name: "Chi phí & Nhập ngoài luồng", path: "/external-imports", icon: PackagePlus },
-      { name: "Kho Hàng", path: "/warehouse", icon: Warehouse },
+      { name: "Kho", path: "/warehouse", icon: Warehouse },
     ],
   },
   {

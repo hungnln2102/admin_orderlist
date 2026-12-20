@@ -117,6 +117,9 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                             <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0" />
                           ))}
                           <PackageNameBadge item={item} />
+                          {item.resources?.map((resource) => <p key={`${resource.key}:${resource.unit}`} className="mt-1 text-[11px] text-cyan-200">
+                            {resource.key}: {resource.used.toLocaleString("vi-VN")} / {resource.total.toLocaleString("vi-VN")} {resource.unit}
+                          </p>)}
                         </div>
                       </td>
 
@@ -127,7 +130,7 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-sans font-bold tracking-wider">
                               GỐC
                             </span>
-                            <span className="min-w-0 truncate" title={item.accountInfo}>{item.accountInfo}</span>
+                            <span className="min-w-0 truncate" title={`Tài khoản đối chiếu slot: ${item.accountInfo}`}>{item.accountInfo}</span>
                           </div>
                           {item.storageAccountInfo && (
                             <div className="flex items-center gap-1.5 text-xs text-amber-300/90">
@@ -179,10 +182,10 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                                 <div className="space-y-0.5 pt-0.5">
                                   <div className="flex items-center justify-between text-[10px] font-mono">
                                     <span className="text-purple-300 font-bold">
-                                      {item.capacityUsed || 0} / {item.capacityLimit} GB
+                                      {item.capacityIncomplete ? "Chưa đủ cấu hình" : (item.capacityUsed || 0)} / {item.capacityLimit} GB
                                     </span>
                                     <span className="text-slate-400 text-[9px]">
-                                      Trống: {item.remainingCapacity || 0} GB
+                                      Trống: {item.capacityIncomplete ? "Chưa xác định" : (item.remainingCapacity || 0)} GB
                                     </span>
                                   </div>
                                   <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
@@ -278,11 +281,11 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                                   <div className="text-xs">
                                     <span className="text-slate-400">Tiến độ Dung Lượng: </span>
                                     <strong className="text-purple-300 font-mono font-bold text-sm">
-                                      {item.capacityUsed || 0}
+                                      {item.capacityIncomplete ? "Chưa đủ cấu hình" : (item.capacityUsed || 0)}
                                     </strong>
                                     <span className="text-slate-500 font-mono"> / {item.capacityLimit} GB</span>
                                     <span className="ml-2.5 text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-mono">
-                                      Còn trống: {item.remainingCapacity || 0} GB
+                                      Còn trống: {item.capacityIncomplete ? "Chưa xác định" : (item.remainingCapacity || 0)} GB
                                     </span>
                                   </div>
                                 </div>
@@ -364,11 +367,12 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                                     )}
 
                                     {/* Hiển thị số GB mỗi slot đang mua */}
-                                    {assignment?.capacity && (
+                                    {assignment?.capacity != null && (
                                       <span className="mt-1 px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[9.5px] font-mono font-bold tracking-wide">
                                         {assignment.capacity} GB
                                       </span>
                                     )}
+                                    {assignment?.capacityMissing && <span className="text-xs text-amber-300">Chưa cấu hình dung lượng</span>}
                                   </div>
                                 );
                               })}
@@ -408,6 +412,9 @@ export const PackageTable: React.FC<PackageTableProps> = ({
 
             return (
               <div key={item.id} className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-3 shadow-md mt-3 first:mt-0 relative overflow-hidden">
+                {item.capacityLimit != null && <p className={`text-xs ${item.capacityIncomplete ? "text-amber-300" : "text-purple-300"}`}>
+                  {item.capacityIncomplete ? "Chưa đủ cấu hình dung lượng" : `${item.capacityUsed || 0} / ${item.capacityLimit} GB`}
+                </p>}
                 <div className="flex items-center justify-between">
                   <div className="min-w-0 overflow-x-auto">
                     <PackageNameBadge item={item} />

@@ -121,6 +121,18 @@ function createOrdersRouter(purchase = false) {
       }
     });
 
+    // POST /api/orders/:id/issue-activation-key - Tự động cấp mã kích hoạt cho đơn thỏa điều kiện
+    router.post("/:id/issue-activation-key", async (req, res) => {
+      try {
+        const { issueKeyForOrder } = require("@/domains/products/services/activationKeyService");
+        const key = await issueKeyForOrder(req.params.id, req.user || null);
+        res.json({ success: true, data: key });
+      } catch (err) {
+        console.error("[Orders API] Lỗi cấp key tự động:", err);
+        res.status(400).json({ error: getClientErrorMessage(err, "Không thể cấp mã kích hoạt cho đơn hàng.") });
+      }
+    });
+
     // POST /api/orders/:id/usdt-quote - Quy đổi USDT định danh (binance_Provider)
     router.post("/:id/usdt-quote", async (req, res) => {
       try {

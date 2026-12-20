@@ -8,11 +8,10 @@
 const crypto = require("crypto");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { parseVpbankEmail } = require("./vpbankEmailParser");
-const { resolveVpbankProductMappingInTrx } = require("./vpbankAppProductService");
+const { resolveVpbankProductMappingInTrx, resolveVpbankAppProductInTrx } = require("./vpbankAppProductService");
 const { recordPrincipalInTrx, recordPaymentInTrx } = require("../credit/creditLedgerService");
-const { recordPersonalDebitTransactionInTrx } = require("./personalDebitTransactionService");
 const { applyVpbankBankMovementInTrx, reconcileVpbankTransferEmailInTrx, validateAndNormalizePayload } = require("./vpbankAppNotificationService");
-const { usesVpbankNotificationBalance } = require("./vpbankBalanceSource");
+const { usesVpbankNotificationBalance, isVpbankAccountRow } = require("./vpbankBalanceSource");
 const { recordVpbankCreditObservationInTrx } = require("./vpbankAppProductService");
 const { borrowPersonalAssetInTrx } = require("./financeHubService");
 const { recordVpbankCreditEmail } = require("./vpbankCreditProvider");
@@ -166,9 +165,10 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
 
   const canReprocessManualReview = options.reprocessManualReview
     && existingReceipt?.status === "MANUAL_REVIEW"
-    && (existingReceipt.failure_code === "UNMAPPED_BANK_INSTRUMENT"
+    && (["UNMAPPED_BANK_INSTRUMENT", "BASELINE_REQUIRED", "AMBIGUOUS_BANK_INSTRUMENT", "INVALID_BANK_ACCOUNT"].includes(existingReceipt.failure_code)
       || existingReceipt[C_REC.DOCUMENT_KIND] === OVERDRAFT_COLLECTION);
   const canReprocessVpbankCredit = options.reprocessVpbankCredit
+    && existingReceipt?.[C_REC.DOCUMENT_KIND] !== OVERDRAFT_COLLECTION
     && (existingReceipt?.status !== "REJECTED" || existingReceipt?.failure_code === "NON_FINANCIAL_DOCUMENT")
     && !existingReceipt?.metadata?.financeProvider
     && !existingReceipt?.metadata?.duplicateOf;
@@ -244,16 +244,17 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
     await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
       [C_REC.METADATA]: { ...existingReceipt?.[C_REC.METADATA], ...transferMetadata },
     });
-    await reconcileVpbankTransferEmailInTrx(trx, parsed.transferDetails);
   }
 
   if (parsed.documentKind === OVERDRAFT_COLLECTION) {
-    const { mapping, ambiguous } = await resolveInstrumentMappingInTrx(trx, {
-      ...parsed, instrumentKind: "BANK_ACCOUNT",
-    });
-    const result = ambiguous
+    const digits = normalizeAccountNumber(parsed.sourceAccountNumber);
+    const resolved = digits
+      ? await resolveVpbankAppProductInTrx(trx, { instrumentKind: "BANK_ACCOUNT", parsedMask: { kind: "EXACT", digits } })
+      : await resolveInstrumentMappingInTrx(trx, { ...parsed, instrumentKind: "BANK_ACCOUNT" });
+    const { mapping } = resolved;
+    const result = resolved.ambiguous || ["AMBIGUOUS", "INVALID_TARGET"].includes(resolved.status)
       ? { failureCode: "AMBIGUOUS_BANK_INSTRUMENT" }
-      : await recordVpbankOverdraftEmail(trx, parsed, mapping?.[C_MAP.LINKED_CREDIT_ACCOUNT_ID], receiptId);
+      : await recordVpbankOverdraftEmail(trx, parsed, resolved, receiptId);
     const status = result.failureCode ? "MANUAL_REVIEW" : "APPLIED";
     await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
       [C_REC.STATUS]: status,
@@ -261,6 +262,8 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       [C_REC.TRANSACTION_KIND]: OVERDRAFT_COLLECTION,
       [C_REC.INSTRUMENT_MAPPING_ID]: mapping?.[C_MAP.ID] ?? null,
       [C_REC.BUSINESS_KEY]: result.businessKey ?? null,
+      [C_REC.AMOUNT]: parsed.amount ?? null,
+      [C_REC.METADATA]: { ...existingReceipt?.[C_REC.METADATA], ...transferMetadata, ...result.metadata },
       [C_REC.LEDGER_ID]: result.ledgerId ?? null,
       [C_REC.FAILURE_CODE]: result.failureCode ?? null,
       [C_REC.FAILURE_MESSAGE]: null,
@@ -371,6 +374,19 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
   const { mapping: configuredMapping, ambiguous: ambiguousMapping } = configured;
   let mapping = configuredMapping;
   let failureCode = ambiguousDebtAsset || ambiguousMapping ? "AMBIGUOUS_BANK_INSTRUMENT" : null;
+  const debitNumber = normalizeAccountNumber(parsed.sourceAccountNumber);
+  if (debitNumber && parsed.instrumentKind !== "CREDIT_CARD") {
+    const directAccounts = (await trx(TABLES.FINANCIAL_ACCOUNTS)
+      .where(C_FA.ACCOUNT_TYPE, "bank").where(C_FA.IS_ACTIVE, true).where(C_FA.IS_DELETED, false)
+      .where(C_FA.ACCOUNT_NUMBER, debitNumber)).filter(isVpbankAccountRow);
+    if (directAccounts.length > 1) failureCode = "AMBIGUOUS_BANK_INSTRUMENT";
+    if (directAccounts.length === 1) {
+      const accountId = directAccounts[0][C_FA.ID];
+      if ((mapping && String(mapping[C_MAP.LINKED_FINANCIAL_ACCOUNT_ID]) !== String(accountId))
+          || resolvedDebtAsset || configured.personalDebt) failureCode = "AMBIGUOUS_BANK_INSTRUMENT";
+      else if (!mapping) mapping = { [C_MAP.LINKED_FINANCIAL_ACCOUNT_ID]: accountId };
+    }
+  }
   if (resolvedDebtAsset && !personalDebtAsset) {
     const linkedCreditAccount = await trx(TABLES.CREDIT_ACCOUNTS)
       .where((qb) => {
@@ -418,6 +434,9 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
   }
   if (!failureCode && !mapping && !personalDebtAsset && !configured.personalDebt) failureCode = "UNMAPPED_BANK_INSTRUMENT";
   if (failureCode) {
+    if (failureCode === "UNMAPPED_BANK_INSTRUMENT" && parsed.transferDetails?.referenceCode) {
+      await reconcileVpbankTransferEmailInTrx(trx, parsed.transferDetails, { destinationOnly: true });
+    }
     await trx(TABLES.EMAIL_INGESTION_RECEIPTS)
       .where("id", receiptId)
       .update({
@@ -537,8 +556,7 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
   } else if (mapping?.linked_financial_account_id) {
     const financialAccountId = Number(mapping.linked_financial_account_id);
     const account = await trx(TABLES.FINANCIAL_ACCOUNTS).where(C_FA.ID, financialAccountId).first();
-    if (account && await usesVpbankNotificationBalance(trx, account)
-      && Number.isSafeInteger(parsed.observedBalanceAfter)) {
+    if (account && await usesVpbankNotificationBalance(trx, account)) {
       const normalized = validateAndNormalizePayload({
         accountMask: parsed.sourceAccountNumber || `*${parsed.maskedSuffix}`,
         direction: parsed.direction,
@@ -547,9 +565,9 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
         occurredAt: parsed.occurredAt,
         bankReference: parsed.referenceCode,
         content: parsed.merchantNormalized,
-      });
+      }, { optionalBalance: true });
       const result = await applyVpbankBankMovementInTrx(trx, financialAccountId, { ...normalized, fromEmail: true });
-      if (!result.applied) {
+      if (!result.applied && result.reason !== "SECONDARY_SOURCE") {
         await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
           [C_REC.STATUS]: "MANUAL_REVIEW",
           [C_REC.INSTRUMENT_MAPPING_ID]: mapping?.[C_MAP.ID] ?? null,
@@ -567,23 +585,18 @@ async function processEmailMessageInTrx(trx, emailData, options = {}) {
       }
       personalDebitLogId = result.transactionId ?? null;
       bankMovementReceiptId = result.receiptId ?? null;
+      if (result.applied && parsed.transferDetails) await reconcileVpbankTransferEmailInTrx(trx, parsed.transferDetails);
     } else {
-      const res = await recordPersonalDebitTransactionInTrx(trx, {
-        financialAccountId,
-        direction: parsed.direction,
-        amount: parsed.amount,
-        merchantNormalized: parsed.merchantNormalized,
-        occurredAt: parsed.occurredAt,
-        observedBalanceAfter: parsed.observedBalanceAfter,
-        businessKey,
-        source: "VPBANK_EMAIL_SYNC",
-        instrumentMask: parsed.sourceAccountNumber ? `VPBank ${parsed.sourceAccountNumber}` : `VPBank *${parsed.maskedSuffix}`,
-        note: parsed.referenceCode ? `Ref: ${parsed.referenceCode}` : null,
+      const failureCode = "INVALID_BANK_ACCOUNT";
+      await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where(C_REC.ID, receiptId).update({
+        [C_REC.STATUS]: "MANUAL_REVIEW", [C_REC.FAILURE_CODE]: failureCode, [C_REC.TERMINAL_AT]: trx.fn.now(),
       });
-      personalDebitLogId = res.transaction?.id ?? null;
-      if (personalDebitLogId && parsed.transferDetails) {
-        await reconcileVpbankTransferEmailInTrx(trx, parsed.transferDetails);
+      if (emailUid > Number(checkpoint[C_CHK.LAST_TERMINAL_UID])) {
+        await trx(TABLES.EMAIL_SYNC_CHECKPOINTS).where(C_CHK.ID, checkpoint[C_CHK.ID]).update({
+          [C_CHK.LAST_TERMINAL_UID]: emailUid, [C_CHK.UPDATED_AT]: trx.fn.now(),
+        });
       }
+      return { status: "MANUAL_REVIEW", failureCode, receiptId };
     }
   } else {
     throw new Error("Mapped bank instrument has no valid target");

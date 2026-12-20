@@ -83,18 +83,21 @@ test("monthly finance notification starts with profit reduced by all monthly obl
     const message = messages[0].text;
     assert.doesNotMatch(message, /Tiền thuế/);
     assert.match(message, /<b>📊 BIẾN ĐỘNG THÁNG 2026-12<\/b>/);
+    assert.ok(message.includes("<blockquote><b>KINH DOANH &amp; NGHĨA VỤ</b>"));
+    assert.ok(message.includes("<blockquote><b>TÀI SẢN &amp; QUỸ</b>"));
+    assert.ok(message.includes("<blockquote><b>BIÊN LAI CHỜ GÁN</b>"));
     assert.ok(message.includes("-15.000.000"));
-    assert.ok(message.includes("<code>4.000.000 / 15.000.000</code>"));
-    assert.ok(message.includes("Cố định <code>5.000.000</code> + Nợ <code>10.000.000</code>"));
-    assert.ok(message.includes("📦 Nhập: <code>0</code> | 🔄 Hoàn: <code>0</code>"));
-    assert.ok(message.includes("🧾 Vận hành: <code>35.153</code> → <code>225.153</code> (<code>+190.000</code>)"));
-    assert.ok(message.includes("💵 Ngoài luồng: <code>0</code>"));
-    assert.ok(message.includes("<code>6.951.555</code> → <code>7.251.558</code> (<code>+300.003</code>)"));
-    assert.ok(message.includes("💎 Tài sản cá nhân: <code>50.000.000</code>"));
-    assert.ok(message.includes("🐷 Quỹ cá nhân: <code>10.000.000</code>"));
-    assert.ok(message.includes("📋 Tổng tiền chưa liệt kê: <code>0</code> → <code>190.000</code> (<code>+190.000</code>)"));
-    assert.ok(message.includes("🧾 Số biên lai chờ gán: <code>0</code> → <code>1</code> (<code>+1</code>)"));
-    assert.ok(message.includes("📌 Nguồn: <code>month opening</code>"));
+    assert.ok(message.includes("▸ Nghĩa vụ: <b>4.000.000 / 15.000.000</b> (26,7%)"));
+    assert.ok(message.includes("<i>Cố định 5.000.000 + Nợ 10.000.000</i>"));
+    assert.ok(message.includes("▸ Nhập: <b>0</b> · Hoàn: <b>0</b>"));
+    assert.ok(message.includes("🔸 <b>Vận hành</b>: 35.153 → <b>225.153</b> (<code>+190.000</code>)"));
+    assert.ok(message.includes("▸ Ngoài luồng: <b>0</b>"));
+    assert.ok(message.includes("🔸 <b>Bank shop</b>: 6.951.555 → <b>7.251.558</b> (<code>+300.003</code>)"));
+    assert.ok(message.includes("▸ Tài sản cá nhân: <b>50.000.000</b>"));
+    assert.ok(message.includes("▸ Quỹ cá nhân: <b>10.000.000</b> (Chưa có mục tiêu)"));
+    assert.ok(message.includes("🔸 <b>Chưa liệt kê</b>: 0 → <b>190.000</b> (<code>+190.000</code>)"));
+    assert.ok(message.includes("🔸 <b>Số biên lai</b>: 0 → <b>1</b> (<code>+1</code>)"));
+    assert.ok(message.includes("📌 <code>month opening</code>"));
     assert.deepEqual(filters, [
       ["account_type", "bank"],
       ["account_scope", "SHOP"],
@@ -149,7 +152,7 @@ test("monthly finance notification starts with profit reduced by all monthly obl
     savingGoals.currentFund = 0;
     savingGoals.activeGoals = [{ name: "MT03", targetAmount: 80000000, isNextFocus: true }];
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
-    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>0 / 80.000.000</code> · 0%"));
+    assert.ok(messages.at(-1).text.includes("▸ Quỹ cá nhân: <b>0 / 80.000.000</b> (0%)"));
 
     savingGoals.currentFund = 500000;
     savingGoals.activeGoals = [
@@ -157,29 +160,29 @@ test("monthly finance notification starts with profit reduced by all monthly obl
       { name: "MT <03> & mục tiêu", targetAmount: 80000000, isNextFocus: true },
     ];
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12", personalFundDelta: 500000 });
-    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>0 / 100.000.000</code> → <code>500.000 / 100.000.000</code> (<code>+500.000</code>) · 0,5%"));
+    assert.ok(messages.at(-1).text.includes("🔸 <b>Quỹ cá nhân</b>: 0 / 100.000.000 → <b>500.000 / 100.000.000</b> (<code>+500.000</code>) · 0,5%"));
     assert.ok(!messages.at(-1).text.includes("MT &lt;03&gt;"));
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12", personalFundDelta: -250000 });
-    assert.ok(messages.at(-1).text.includes("<code>750.000 / 100.000.000</code> → <code>500.000 / 100.000.000</code> (<code>-250.000</code>) · 0,5%"));
+    assert.ok(messages.at(-1).text.includes("750.000 / 100.000.000 → <b>500.000 / 100.000.000</b> (<code>-250.000</code>) · 0,5%"));
 
     savingGoals.currentFund = 25000000;
     savingGoals.completedGoals = [{ name: "Completed", targetAmount: 900000000 }];
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
-    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>25.000.000 / 100.000.000</code> · 25%"));
+    assert.ok(messages.at(-1).text.includes("▸ Quỹ cá nhân: <b>25.000.000 / 100.000.000</b> (25%)"));
     savingGoals.currentFund = 1234567;
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
-    assert.ok(messages.at(-1).text.includes("· 1,23%"));
+    assert.ok(messages.at(-1).text.includes("(1,23%)"));
     savingGoals.currentFund = 500000;
 
     savingGoals.activeGoals = [{ name: "Reached", targetAmount: 100000, isReached: true }];
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
-    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>500.000 / 100.000</code> · 500%"));
+    assert.ok(messages.at(-1).text.includes("▸ Quỹ cá nhân: <b>500.000 / 100.000</b> (500%)"));
     savingGoals.activeGoals = [];
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
-    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>500.000</code> · Chưa có mục tiêu"));
+    assert.ok(messages.at(-1).text.includes("▸ Quỹ cá nhân: <b>500.000</b> (Chưa có mục tiêu)"));
     savingGoals.activeGoals = [{ name: "Zero", targetAmount: 0 }];
     await notifyFinanceMonthlyDelta({ monthKey: "2026-12" });
-    assert.ok(messages.at(-1).text.includes("🐷 Quỹ cá nhân: <code>500.000</code> · Chưa có mục tiêu"));
+    assert.ok(messages.at(-1).text.includes("▸ Quỹ cá nhân: <b>500.000</b> (Chưa có mục tiêu)"));
   } finally {
     Module._load = originalLoad;
     delete require.cache[notifierPath];
@@ -357,7 +360,7 @@ test("recordVpbankNotificationReceiptInTrx emits WEBHOOK_MONEY_IN/OUT once for n
   try {
     delete require.cache[servicePath];
     const { recordVpbankNotificationReceiptInTrx } = require(servicePath);
-    const account = { id: 1004, account_number: "0378304963" };
+    const account = { id: 1004, account_number: "0378304963", account_scope: "SHOP" };
     const notification = {
       direction: "OUTFLOW",
       amount: 35000,
@@ -368,6 +371,11 @@ test("recordVpbankNotificationReceiptInTrx emits WEBHOOK_MONEY_IN/OUT once for n
       occurredAt: new Date("2026-12-07T05:17:21.870Z"),
     };
 
+    await assert.rejects(
+      recordVpbankNotificationReceiptInTrx(makeTrx, { ...account, account_scope: "PERSONAL" }, notification),
+      /requires a SHOP account/
+    );
+    assert.equal(publishedEvents.length, 0);
     const receiptId = await recordVpbankNotificationReceiptInTrx(makeTrx, account, notification);
     assert.equal(receiptId, 301);
     assert.equal(publishedEvents.length, 2);

@@ -1,4 +1,5 @@
 const cron = require("node-cron");
+const { refreshTrafficTask } = require("./tasks/refreshTrafficTask");
 const { updateOrderStatusTask } = require("./tasks/updateOrderStatusTask");
 const { notifyZeroDaysTask } = require("./tasks/notifyZeroDaysTask");
 const { notifyFourDaysTask } = require("./tasks/notifyFourDaysTask");
@@ -6,14 +7,25 @@ const { finalizeDailySummaryTask } = require("./tasks/finalizeDailySummaryTask")
 const { creditSavingsProfitTask } = require("./tasks/creditSavingsProfitTask");
 const { autoBackupDatabaseTask } = require("./tasks/autoBackupDatabaseTask");
 const { calculateDailySlotCostTask } = require("./tasks/calculateDailySlotCostTask");
-const { accrueCreditOverdraftInterestTask, closeCreditOverdraftStatementsTask, evaluateCreditCardDueStatementsTask } = require("./tasks/creditLedgerTask");
 const cronJobService = require("@/domains/system/services/cronJobService");
-const { db, TABLES } = require("@/db");
+const { db, TABLES, COLS } = require("@/db");
 
 const TIMEZONE = "Asia/Ho_Chi_Minh";
 const scheduledTasks = new Map();
 let initialized = false;
 let watchdogInterval = null;
+let trafficSchedule;
+let googleOneSchedule;
+
+function startGoogleOneSchedule() {
+  if (googleOneSchedule || process.env.GOOGLE_ONE_STORAGE_CRON_ENABLED !== 'true') return;
+  const expression = process.env.GOOGLE_ONE_STORAGE_CRON || '0 */6 * * *';
+  if (!cron.validate(expression)) throw new Error('GOOGLE_ONE_STORAGE_CRON không hợp lệ.');
+  googleOneSchedule = cron.schedule(expression, () => require('./tasks/checkGoogleOneStorageTask').checkGoogleOneStorageTask()
+    .catch(error => console.error('[GoogleOneCron]', error.code || error.name)), {
+    timezone: TIMEZONE, name: 'check_google_one_storage', noOverlap: true,
+  });
+}
 
 const handlers = {
   order_status_0h: () => updateOrderStatusTask("cron_schedule"),
@@ -22,15 +34,13 @@ const handlers = {
   credit_savings_profit: () => creditSavingsProfitTask("cron_schedule"),
   finalize_daily_summary: () => finalizeDailySummaryTask("cron_schedule"),
   auto_backup_database: () => autoBackupDatabaseTask("cron_schedule"),
-  credit_overdraft_accrual: () => accrueCreditOverdraftInterestTask("cron_schedule"),
-  credit_overdraft_statement_close: () => closeCreditOverdraftStatementsTask("cron_schedule"),
-  credit_card_due_evaluation: () => evaluateCreditCardDueStatementsTask("cron_schedule"),
   calculate_daily_slot_costs: () => calculateDailySlotCostTask("cron_schedule"),
 };
 
 const serializeResult = (result) => JSON.stringify(result ?? { success: true });
 
 async function executeJob(job, triggeredBy = "cron_schedule") {
+  if (job[COLS.CRON_JOBS.RETIRED_AT]) throw new Error("Tác vụ đã ngừng hoạt động.");
   const handler = handlers[job.handler_key];
   if (!handler) throw new Error("Tác vụ chưa được gắn handler chạy nền.");
   const startedAt = new Date();
@@ -63,8 +73,9 @@ function stopJob(id) {
 }
 
 function scheduleJob(job) {
+  const J = COLS.CRON_JOBS;
   stopJob(job.id);
-  if (!job.enabled || !job.handler_key) return;
+  if (job[J.RETIRED_AT] || !job[J.ENABLED] || !job[J.HANDLER_KEY]) return;
 
   const expression = cronJobService.buildCronExpression({
     time: job.time,
@@ -135,7 +146,9 @@ async function checkAndRunMissedJobs() {
     const todayStartVn = new Date(Date.UTC(nowVn.getUTCFullYear(), nowVn.getUTCMonth(), nowVn.getUTCDate(), 0, 0, 0, 0));
     const todayStartUtc = new Date(todayStartVn.getTime() - 7 * 60 * 60 * 1000);
 
-    const jobs = await db(TABLES.CRON_JOBS).where("enabled", true).whereNotNull("handler_key");
+    const J = COLS.CRON_JOBS;
+    const jobs = await db(TABLES.CRON_JOBS)
+      .whereNull(J.RETIRED_AT).where(J.ENABLED, true).whereNotNull(J.HANDLER_KEY);
 
     for (const job of jobs) {
       if (job.frequency !== "daily" && job.frequency !== "weekdays") continue;
@@ -183,8 +196,23 @@ function stopWatchdog() {
   }
 }
 
+function startTrafficSchedule() {
+  if (trafficSchedule) return;
+  const refreshTraffic = (startup) => refreshTrafficTask({ startup }).catch((error) => {
+    console.error("[Scheduler] Traffic refresh failed:", error.code || error.name);
+  });
+  trafficSchedule = cron.schedule("*/15 * * * *", () => refreshTraffic(false), {
+    timezone: TIMEZONE,
+    name: "refresh_traffic",
+    noOverlap: true,
+  });
+  void refreshTraffic(true);
+}
+
 async function initScheduler() {
   if (initialized) return;
+  startTrafficSchedule();
+  startGoogleOneSchedule();
   const jobs = await cronJobService.listJobs();
   const rawJobs = await Promise.all(jobs.map((job) => cronJobService.getJob(job.id)));
   rawJobs.forEach(scheduleJob);

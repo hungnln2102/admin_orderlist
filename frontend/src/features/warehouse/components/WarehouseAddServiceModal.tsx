@@ -1,3 +1,4 @@
+import { WarehouseTagEditor } from "./WarehouseTagEditor";
 import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
 import React, { useState, useEffect } from "react";
 import { CustomSelect, DateInputVN } from "@/shared/components";
@@ -264,16 +265,7 @@ export const WarehouseAddServiceModal: React.FC<WarehouseAddServiceModalProps> =
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Tag biến thể</label>
-            <input
-              type="text"
-              value={formData.variantTag}
-              onChange={(e) => setFormData({ ...formData, variantTag: e.target.value })}
-              placeholder="Ví dụ: 12M, Family, Premium"
-              className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
-            />
-          </div>
+          <WarehouseTagEditor key={formData.serviceName} productId={catalogItems.find((c) => c.name === formData.serviceName)?.productId} onChange={(tagIds) => setFormData((prev) => ({ ...prev, tagIds }))} />
 
           {/* CỔNG GIẢI OTP / PROVIDER */}
           <div>

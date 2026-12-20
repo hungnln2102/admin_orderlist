@@ -7,7 +7,8 @@ if (!url || !/(^|[_-])test([_-]|$)/i.test(new URL(url).pathname)) {
   process.env.DATABASE_URL = url;
   require("module-alias/register");
   const { db, TABLES, withTransaction } = require("@/db");
-  const { recordPersonalDebitTransactionInTrx } = require("@/domains/finance/services/personalDebitTransactionService");
+  const { activateVpbankBaselineInTrx } = require("@/domains/finance/services/vpbankBalanceSource");
+  const { applyVpbankBankMovementInTrx } = require("@/domains/finance/services/vpbankAppNotificationService");
   const { processEmailMessageInTrx } = require("@/domains/finance/services/vpbankEmailIngestionService");
   const { payPersonalDebtFromVerifiedVpbankMovementInTrx } = require("@/domains/finance/services/personalAssetService");
   test.after(() => db.destroy());
@@ -21,12 +22,18 @@ if (!url || !/(^|[_-])test([_-]|$)/i.test(new URL(url).pathname)) {
       const [account] = await trx(TABLES.FINANCIAL_ACCOUNTS).insert({ label: "Verified repayment test", account_type: "bank", account_scope: "PERSONAL", account_number: source, bank_short_code: "VPB", bank_bin: "970432", balance: 300000, is_active: true, is_deleted: false }).returning("*");
       await trx(TABLES.BANK_INSTRUMENT_MAPPINGS).insert({ provider: "VPBANK", instrument_kind: "BANK_ACCOUNT", account_number: source, linked_financial_account_id: account.id, status: "ACTIVE" });
       const [debt] = await trx(TABLES.PERSONAL_DEBTS).insert({ name: "Verified debt test", debt_kind: "OVERDRAFT", bank_name: "VPBank", debt_account_number: destination, amount: 200000 }).returning("*");
-      const result = await recordPersonalDebitTransactionInTrx(trx, { financialAccountId: account.id, direction: "OUTFLOW", amount: 100000, merchantNormalized: "VPBank repayment", occurredAt, observedBalanceAfter: 200000, businessKey: reference, source: "VPBANK_APP_NOTIFICATION", instrumentMask: source });
+      await activateVpbankBaselineInTrx(trx, account.id, {
+        balance: 300000, observedAt: "2026-12-12T00:00:00Z", evidenceId: reference, verifiedBy: "integration",
+      });
+      const result = await applyVpbankBankMovementInTrx(trx, account.id, {
+        direction: "OUTFLOW", amount: 100000, content: "VPBank repayment", occurredAt, balance: 200000,
+        businessKey: reference, bankReference: reference, source: "VPBANK_APP_NOTIFICATION", accountMask: source,
+      });
       await processEmailMessageInTrx(trx, {
         uid: 1, subject: "Transfer successful", from: "vpbankonline@vpb.com.vn", authenticationResults: "mx.google.com; dkim=pass header.d=vpb.com.vn;",
         text: [`Ma giao dich: ${reference}`, "Ngay, gio giao dich: 13/12/2026 14:48:13", `Tai khoan trich no: ${source}`, "So tien trich no: 100,000 VND", `Tai khoan ghi co: ${destination}`, "So tien ghi co: 100,000 VND", "Ten nguoi huong: TEST"].join("\n"),
       }, { mailboxAlias: `repayment-${reference}@example.test`, folderName: "INBOX", uidValidity: 1 });
-      const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("id", result.transaction.id).first();
+      const log = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("id", result.transactionId).first();
       const receipt = await trx(TABLES.EMAIL_INGESTION_RECEIPTS).where("id", log.metadata.vpbankTransfer.emailReceiptId).first();
       assert.equal(receipt.status, "APPLIED", JSON.stringify({ status: receipt.status, failureCode: receipt.failure_code, transfer: receipt.metadata.vpbankTransfer, logTransfer: log.metadata.vpbankTransfer }));
       const options = { transactionId: log.id, emailReceiptId: log.metadata.vpbankTransfer.emailReceiptId, bankReference: reference, amount: 100000 };

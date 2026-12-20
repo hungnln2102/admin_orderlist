@@ -1,69 +1,35 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Info, RefreshCw } from "lucide-react";
 import { GlassCard } from "@/shared/components/GlassCard";
-import { TablePagination } from "@/shared/components/TablePagination";
-import { StatCard } from "@/shared/components/StatCard";
 import { useTrafficData } from "./hooks/useTrafficData";
 import { TrafficHeader } from "./components/TrafficHeader";
 import { TrafficKpiGrid } from "./components/TrafficKpiGrid";
 import { TrafficChart } from "./components/TrafficChart";
-import { TrafficGeography } from "./components/TrafficGeography";
+import { preloadTrafficMap, TrafficGeography } from "./components/TrafficGeography";
 import { TrafficDataTable, type TrafficTab } from "./components/TrafficDataTable";
-import {
-  Eye,
-  Users,
-  Activity,
-  Clock,
-  Percent,
-  UserCheck,
-  RefreshCw,
-  Search,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Download,
-  Globe,
-  Smartphone,
-  Monitor,
-  Tablet,
-  ExternalLink,
-  Calendar,
-  Share2,
-  FileText,
-  MapPin,
-  CheckCircle2,
-  Info,
-  BarChart3,
-  Layers,
-} from "lucide-react";
 
-import { DailyTrafficItem, DeviceItem, LocationItem, SourceItem, TopPageItem, TrafficApiResponse } from "./types";
 export const TrafficPage: React.FC = () => {
   const [days, setDays] = useState<number>(30);
   const [selectedIp, setSelectedIp] = useState<string | null>(null);
-  useEffect(() => { setSelectedIp(null); }, [days]);
+  useEffect(() => {
+    setSelectedIp(null);
+    setCurrentPage(1);
+  }, [days]);
+
   const { data, loading, errorMsg, refresh: fetchTrafficData } = useTrafficData(days);
+  const pending = data?.cacheStatus === "pending";
+  useEffect(() => {
+    void preloadTrafficMap().catch((error) => console.warn("Không thể tải trước bản đồ Traffic", error));
+  }, []);
 
-  // Active Tab cho 5 bảng stat
   const [activeTab, setActiveTab] = useState<TrafficTab>("daily");
-
-  // Search filter trong bảng
   const [searchTerm, setSearchTerm] = useState<string>("");
-
-  // Sắp xếp bảng
-  const [sortField, setSortField] = useState<string>("views");
+  const [sortField, setSortField] = useState<string>("date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-
-  // Phân trang
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
-  // Hover index trên biểu đồ SVG
-  const [hoveredChartIdx, setHoveredChartIdx] = useState<number | null>(null);
-
-  // Fetch dữ liệu Traffic
-
-
-  // Reset trang và search khi đổi tab
+  // Reset trang và trường sort mặc định khi đổi tab
   useEffect(() => {
     setCurrentPage(1);
     setSearchTerm("");
@@ -72,7 +38,11 @@ export const TrafficPage: React.FC = () => {
     else if (activeTab === "pages") setSortField("views");
   }, [activeTab]);
 
-  // Dữ liệu bảng theo Tab hiện tại kèm Search & Sort
+  // Reset về trang 1 khi thay đổi từ khóa tìm kiếm
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
+
   const processedTableData = useMemo(() => {
     if (!data) return [];
 
@@ -96,7 +66,9 @@ export const TrafficPage: React.FC = () => {
     } else if (activeTab === "sources") {
       list = [...(data.sourceData || [])];
       if (term) {
-        list = list.filter((item) => item.name.toLowerCase().includes(term) || (item.channel && item.channel.toLowerCase().includes(term)));
+        list = list.filter(
+          (item) => item.name.toLowerCase().includes(term) || (item.channel && item.channel.toLowerCase().includes(term))
+        );
       }
       list.sort((a, b) => {
         const valA = a[sortField] ?? 0;
@@ -116,7 +88,12 @@ export const TrafficPage: React.FC = () => {
     } else if (activeTab === "devices") {
       list = [...(data.deviceData || [])];
       if (term) {
-        list = list.filter((item) => item.device.toLowerCase().includes(term) || item.os.toLowerCase().includes(term) || item.browser.toLowerCase().includes(term));
+        list = list.filter(
+          (item) =>
+            item.device.toLowerCase().includes(term) ||
+            item.os.toLowerCase().includes(term) ||
+            item.browser.toLowerCase().includes(term)
+        );
       }
       list.sort((a, b) => {
         const valA = a[sortField] ?? 0;
@@ -138,12 +115,18 @@ export const TrafficPage: React.FC = () => {
     return list;
   }, [data, activeTab, searchTerm, sortField, sortDirection]);
 
-  // Phân trang dữ liệu
   const totalPages = Math.max(1, Math.ceil(processedTableData.length / pageSize));
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
   const paginatedData = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return processedTableData.slice(start, start + pageSize);
-  }, [processedTableData, currentPage]);
+  }, [processedTableData, currentPage, pageSize]);
 
   const handleSort = (field: string) => {
     if (sortField === field) {
@@ -152,9 +135,9 @@ export const TrafficPage: React.FC = () => {
       setSortField(field);
       setSortDirection("desc");
     }
+    setCurrentPage(1);
   };
 
-  // Xuất file CSV cho tab hiện tại
   const handleExportCSV = () => {
     if (data?.available === false || !processedTableData.length) return;
     let headers: string[] = [];
@@ -187,70 +170,68 @@ export const TrafficPage: React.FC = () => {
     document.body.removeChild(link);
   };
 
-  // Helper tính tọa độ SVG cho biểu đồ đường cong
-  const chartPoints = data?.trafficData || [];
-  const maxVal = useMemo(() => {
-    if (!chartPoints.length) return 5;
-    const max = Math.max(...chartPoints.map((d) => Math.max(d.pageviews, d.visitors)));
-    return max > 0 ? Math.max(5, Math.ceil(max * 1.25)) : 5;
-  }, [chartPoints]);
-
-  const svgWidth = 1000;
-  const svgHeight = 260;
-  const paddingX = 40;
-  const paddingBottom = 40;
-  const paddingTop = 20;
-  const usableW = svgWidth - paddingX * 2;
-  const usableH = svgHeight - paddingTop - paddingBottom;
-
-  const getPtX = (idx: number) => {
-    if (chartPoints.length <= 1) return svgWidth / 2;
-    return paddingX + (idx / (chartPoints.length - 1)) * usableW;
-  };
-
-  const getPtY = (val: number) => {
-    return paddingTop + usableH - (val / maxVal) * usableH;
-  };
-
-  const getBezierPath = (pts: { x: number; y: number }[]) => {
-    if (!pts.length) return "";
-    if (pts.length === 1) return `M ${pts[0].x},${pts[0].y}`;
-    let p = `M ${pts[0].x},${pts[0].y}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i];
-      const p1 = pts[i + 1];
-      const cpX = (p0.x + p1.x) / 2;
-      p += ` C ${cpX},${p0.y} ${cpX},${p1.y} ${p1.x},${p1.y}`;
-    }
-    return p;
-  };
-
-  const pageviewPoints = chartPoints.map((d, i) => ({ x: getPtX(i), y: getPtY(d.pageviews) }));
-  const visitorPoints = chartPoints.map((d, i) => ({ x: getPtX(i), y: getPtY(d.visitors) }));
-
-  const pageviewLine = getBezierPath(pageviewPoints);
-  const visitorLine = getBezierPath(visitorPoints);
-
-  const baselineY = paddingTop + usableH;
-
-  const pageviewArea = pageviewPoints.length
-    ? `${pageviewLine} L ${pageviewPoints[pageviewPoints.length - 1].x},${baselineY} L ${pageviewPoints[0].x},${baselineY} Z`
-    : "";
-  const visitorArea = visitorPoints.length
-    ? `${visitorLine} L ${visitorPoints[visitorPoints.length - 1].x},${baselineY} L ${visitorPoints[0].x},${baselineY} Z`
-    : "";
+  const dailyMaxPageviews = useMemo(() => {
+    const list = data?.trafficData || [];
+    if (!list.length) return 1;
+    return Math.max(1, ...list.map((d) => d.pageviews));
+  }, [data?.trafficData]);
 
   return (
-    <div className="space-y-6 pb-12 font-sans animate-fade-in text-slate-100">
-      <TrafficHeader days={days} setDays={setDays} fetchTrafficData={fetchTrafficData} loading={loading} />
-      {data?.available === false ? (
-        <GlassCard className="border-amber-500/40 bg-amber-500/10">
+    <div className="space-y-6 pb-12 font-sans text-slate-100">
+      <TrafficHeader
+        days={days}
+        setDays={setDays}
+        fetchTrafficData={fetchTrafficData}
+        loading={loading}
+        domain={data?.domain}
+        lastUpdated={data?.lastUpdated ?? undefined}
+        available={data?.available ?? Boolean(data)}
+        stale={data?.stale || data?.cacheStatus === "stale"}
+        pending={pending}
+      />
+
+      {!errorMsg && data?.stale && data.reason && (
+        <p role="status" className="text-sm text-amber-200">{data.reason}</p>
+      )}
+
+      {errorMsg && (
+        <GlassCard role="alert" className="border-rose-500/40 bg-rose-500/10 hover:!transform-none">
+          <div className="flex flex-wrap items-center justify-between gap-4 p-4 text-rose-100">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" aria-hidden="true" />
+              <div>
+                <h2 className="text-sm font-bold">Không thể tải dữ liệu Traffic</h2>
+                <p className="mt-0.5 text-xs text-rose-100/80">{errorMsg}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchTrafficData(days)}
+              disabled={loading}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              <span>{loading ? "Đang tải..." : "Thử lại"}</span>
+            </button>
+          </div>
+        </GlassCard>
+      )}
+
+      {data && (pending || data.available === false) ? (
+        <GlassCard role="status" className="border-amber-500/40 bg-amber-500/10 hover:!transform-none">
           <div className="flex items-start gap-3 p-5 text-amber-100">
-            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
             <div>
-              <h1 className="font-bold">Google Analytics chưa khả dụng</h1>
-              <p className="mt-1 text-sm text-amber-100/80">{data.reason || "Hệ thống chưa có dữ liệu đo lường đã xác minh."}</p>
-              <button onClick={() => fetchTrafficData(days)} disabled={loading} className="mt-4 rounded-lg border border-amber-300/40 px-3 py-2 text-sm font-semibold hover:bg-amber-100/10 disabled:opacity-50">
+              <h2 className="font-bold">{pending ? "Đang chuẩn bị dữ liệu Traffic" : "Dữ liệu Traffic chưa khả dụng"}</h2>
+              <p className="mt-1 text-sm text-amber-100/80">
+                {pending ? "Trang sẽ tự cập nhật khi có dữ liệu." : data.reason || "Vui lòng thử lại sau."}
+              </p>
+              <button
+                type="button"
+                onClick={() => fetchTrafficData(days)}
+                disabled={loading}
+                className="mt-4 cursor-pointer rounded-lg border border-amber-300/40 px-3 py-2 text-sm font-semibold hover:bg-amber-100/10 disabled:opacity-50"
+              >
                 {loading ? "Đang tải..." : "Thử lại"}
               </button>
             </div>
@@ -258,12 +239,47 @@ export const TrafficPage: React.FC = () => {
         </GlassCard>
       ) : (
         <>
-          <TrafficKpiGrid data={data} />
-          {data && data.days === days && <TrafficGeography data={data} days={days} selectedIp={selectedIp} onSelectIp={setSelectedIp} />}
-          <TrafficChart data={data} days={days} chartPoints={chartPoints} hoveredChartIdx={hoveredChartIdx} setHoveredChartIdx={setHoveredChartIdx} maxVal={maxVal} getPtX={getPtX} getPtY={getPtY} pageviewLine={pageviewLine} visitorLine={visitorLine} baselineY={baselineY} pageviewArea={pageviewArea} visitorArea={visitorArea} />
+          <TrafficKpiGrid data={data} loading={loading} />
+          {data && (
+            <TrafficGeography
+              data={data}
+              days={days}
+              selectedIp={selectedIp}
+              onSelectIp={setSelectedIp}
+              loading={loading}
+            />
+          )}
+          <TrafficChart
+            data={data}
+            days={days}
+            loading={loading}
+            onOpenSourcesTab={() => setActiveTab("sources")}
+          />
         </>
       )}
-      <TrafficDataTable selectedIp={selectedIp} onSelectIp={setSelectedIp} days={days} data={data} activeTab={activeTab} setActiveTab={setActiveTab} searchTerm={searchTerm} setSearchTerm={setSearchTerm} handleExportCSV={handleExportCSV} handleSort={handleSort} paginatedData={paginatedData} loading={loading} totalPages={totalPages} currentPage={currentPage} pageSize={pageSize} setCurrentPage={setCurrentPage} setPageSize={setPageSize} maxVal={maxVal} />
+
+      <TrafficDataTable
+        days={days}
+        selectedIp={selectedIp}
+        onSelectIp={setSelectedIp}
+        data={data}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        searchTerm={searchTerm}
+        setSearchTerm={setSearchTerm}
+        sortField={sortField}
+        sortDirection={sortDirection}
+        handleExportCSV={handleExportCSV}
+        handleSort={handleSort}
+        paginatedData={paginatedData}
+        loading={loading}
+        totalPages={totalPages}
+        currentPage={currentPage}
+        pageSize={pageSize}
+        setCurrentPage={setCurrentPage}
+        setPageSize={setPageSize}
+        maxVal={dailyMaxPageviews}
+      />
     </div>
   );
 };

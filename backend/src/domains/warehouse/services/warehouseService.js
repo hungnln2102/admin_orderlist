@@ -7,6 +7,7 @@ const warehouseSlotService = require("./warehouseSlotService");
 const { slotProviderSettings, effectiveSlotStatus, isAdobeManualProfileAvailable } = require("./slotProviderSettings");
 const { renameWarehouseAccountInTrx } = require("./warehouseAssignmentSyncService");
 const { getPackageProducts } = require("@/domains/products/services/packageProductService");
+const { parseVariantTags, formatVariantTags, hasVariantTag } = require("../utils/variantTags");
 const publishWarehouseEvent = (trx, eventName, payload) => publishEventInTrx(trx, {
   eventName,
   aggregateType: "WAREHOUSE",
@@ -68,16 +69,18 @@ const listWarehouseAccounts = async () => {
   for (const pkg of await getPackageProducts({ usageOnly: true })) {
     const usage = usageBySlot.get(pkg.warehouseSlotId) || { used: 0, total: 0 };
     usage.used += pkg.usedSlots;
-    usage.total += pkg.totalSlots;
+    usage.total = Math.max(usage.total, pkg.totalSlots);
     usageBySlot.set(pkg.warehouseSlotId, usage);
   }
   const servicesByStock = new Map();
+  const structured = await require("./warehouseResourceService").sourceState(db);
   services.forEach((srv) => {
     const sId = Number(srv.account_id);
     if (!servicesByStock.has(sId)) {
       servicesByStock.set(sId, []);
     }
-    const resolvedTag = srv.variant_tag || "";
+    const tags = structured.links.filter((tag) => String(tag.slot_id) === String(srv.id));
+    const resolvedTag = tags.map((tag) => tag.name).join(", ");
     const packageUsage = usageBySlot.get(Number(srv.id));
     const hasLinkedPackage = linkedSlotIds.has(Number(srv.id));
     let status = effectiveSlotStatus(srv, srv.display_name);
@@ -178,7 +181,8 @@ const createWarehouseAccount = async (payload) => {
         two_fa: twoFa,
         expires_at: expiresAt,
         note,
-        variant_tag: variantTag ? String(variantTag).trim() : null,
+        variant_tag: formatVariantTags(variantTag),
+        tagIds: payload.tagIds,
         status: "AVAILABLE",
         otpEnabled: payload.otpEnabled,
         statusCheckEnabled: payload.statusCheckEnabled,
@@ -211,7 +215,7 @@ const createWarehouseAccount = async (payload) => {
         nameId = insertedP.id || insertedP;
       }
 
-      const variantTag = String(slot.variantTag ?? slot.variant_tag ?? "").trim();
+      const variantTag = formatVariantTags(slot.variantTag ?? slot.variant_tag) || "";
       const existingService = await trx(TABLES.STOCK_SERVICES)
         .where({ account_id: stockId, name_id: nameId })
         .whereRaw("COALESCE(variant_tag, '') = ?", [variantTag])
@@ -231,8 +235,10 @@ const createWarehouseAccount = async (payload) => {
             ...providerSettings,
             updated_at: now,
           });
+        if (slot.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, existingService.id, slot.tagIds);
+        else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, existingService.id, variantTag);
       } else {
-        await trx(TABLES.STOCK_SERVICES).insert({
+        const [insertedService] = await trx(TABLES.STOCK_SERVICES).insert({
           account_id: stockId,
           name_id: nameId,
           password: slot.password || null,
@@ -245,7 +251,9 @@ const createWarehouseAccount = async (payload) => {
           ...providerSettings,
           created_at: now,
           updated_at: now,
-        });
+        }).returning(SS.ID);
+        if (slot.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, insertedService[SS.ID], slot.tagIds);
+        else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, insertedService[SS.ID], variantTag);
       }
     }
 
@@ -287,10 +295,9 @@ const createWarehouseAccount = async (payload) => {
         }
       }
 
-      const lowerName = String(slotName).toLowerCase();
-      const defaultSlots = lowerName.includes("youtube") ? 5 : lowerName.includes("adobe") ? 2 : lowerName.includes("netflix") ? 5 : 2;
+      const defaultSlots = 1;
       const packageSlots = await trx(TABLES.ACCOUNT_SLOTS)
-        .where({ [SS.ACCOUNT_ID]: resolvedMainAccountId, [SS.NAME_ID]: pnRecord.id })
+        .where({ [SS.ACCOUNT_ID]: pnRecord.requires_storage ? resolvedStorageAccountId : resolvedMainAccountId, [SS.NAME_ID]: pnRecord.id })
         .modify((query) => { if (variantTag) query.where(SS.VARIANT_TAG, variantTag.trim()); })
         .forUpdate().limit(2);
       if (packageSlots.length !== 1) throw new Error("Gói phải liên kết với đúng một dịch vụ trong Kho Hàng.");
@@ -301,7 +308,7 @@ const createWarehouseAccount = async (payload) => {
         account_id: resolvedMainAccountId,
         [COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]: packageSlots[0][SS.ID],
         storage_account_id: resolvedStorageAccountId,
-        storage_total: storageTotal ? String(storageTotal).trim() : null,
+        storage_total: null,
         supplier: "Mavryk",
         cost: 0,
         slot: defaultSlots,
@@ -411,9 +418,21 @@ const listCatalogItems = async () => {
   });
   const variantMap = new Map();
   variantStats.forEach((variant) => {
-    const variants = variantMap.get(variant.name_id) || [];
-    variants.push({ tag: variant.variant_tag || "Chưa gắn tag", accountCount: Number(variant.account_count || 0) });
-    variantMap.set(variant.name_id, variants);
+    const rawTags = parseVariantTags(variant.variant_tag);
+    const count = Number(variant.account_count || 0);
+    const list = variantMap.get(variant.name_id) || [];
+    if (rawTags.length === 0) {
+      const existing = list.find((v) => v.tag === "Chưa gắn tag");
+      if (existing) existing.accountCount += count;
+      else list.push({ tag: "Chưa gắn tag", accountCount: count });
+    } else {
+      for (const singleTag of rawTags) {
+        const existing = list.find((v) => v.tag.toLowerCase() === singleTag.toLowerCase());
+        if (existing) existing.accountCount += count;
+        else list.push({ tag: singleTag, accountCount: count });
+      }
+    }
+    variantMap.set(variant.name_id, list);
   });
   return pNames.map((p) => {
     const stats = statMap.get(p.id) || { total: 0, inStock: 0, reserved: 0 };
@@ -422,9 +441,7 @@ const listCatalogItems = async () => {
     else if (stats.inStock <= 3) status = "LOW_STOCK";
 
     const existingTagsSet = new Set();
-    if (p.category && String(p.category).trim()) {
-      existingTagsSet.add(String(p.category).trim());
-    }
+    parseVariantTags(p.category).forEach((t) => existingTagsSet.add(t));
     (variantMap.get(p.id) || []).forEach((v) => {
       if (v.tag && v.tag !== "Chưa gắn tag" && String(v.tag).trim()) {
         existingTagsSet.add(String(v.tag).trim());
@@ -517,6 +534,8 @@ const createCatalogItem = async ({ name, category, productId = null, loginUrl = 
       name: title,
       updated_at: now,
     };
+    if (payload.isPackage !== undefined) updateData[COLS.PRODUCT_NAMES.IS_PACKAGE] = Boolean(payload.isPackage);
+    if (payload.requiresStorage !== undefined) updateData[COLS.PRODUCT_NAMES.REQUIRES_STORAGE] = Boolean(payload.requiresStorage);
     if (category !== undefined) {
       updateData.category = category ? String(category).trim() : null;
     }
@@ -530,15 +549,7 @@ const createCatalogItem = async ({ name, category, productId = null, loginUrl = 
     await trx(TABLES.PRODUCT_NAMES).where("id", numericId).update(updateData);
 
     // Đồng bộ tag cho toàn bộ slot kho của dịch vụ này nếu Master tick chọn
-    if (syncSlotsTag && category !== undefined) {
-      const newSlotTag = category && String(category).trim() ? String(category).trim() : null;
-      await trx(TABLES.STOCK_SERVICES)
-        .where("name_id", numericId)
-        .update({
-          variant_tag: newSlotTag,
-          updated_at: now,
-        });
-    }
+    if (syncSlotsTag) throw new Error("Gắn tag bằng ID tại từng dịch vụ trong Kho Hàng.");
 
     const updated = await trx(`${TABLES.PRODUCT_NAMES} as pn`)
       .leftJoin(`${TABLES.PRODUCT} as p`, "p.id", "pn.product_id")
@@ -658,10 +669,13 @@ async function updateCatalogTag(catalogId, tag, replacement) {
       }
     } else {
       const target = replacement.toLowerCase();
+      const slotsForCatalog = await trx(TABLES.ACCOUNT_SLOTS)
+        .where(S.NAME_ID, id)
+        .whereNotNull(S.VARIANT_TAG)
+        .select(S.ID, S.VARIANT_TAG);
       if (target !== normalized &&
-          (String(catalog[P.CATEGORY] || "").trim().toLowerCase() === target ||
-           await trx(TABLES.ACCOUNT_SLOTS).where(S.NAME_ID, id)
-             .whereRaw("LOWER(TRIM(??)) = ?", [S.VARIANT_TAG, target]).first(S.ID))) {
+          (hasVariantTag(catalog[P.CATEGORY], target) ||
+           slotsForCatalog.some((s) => hasVariantTag(s[S.VARIANT_TAG], target)))) {
         throw new Error("Tên tag đã tồn tại trong dịch vụ kho.");
       }
       await rules.update({ [R.TARGET_VARIANT_TAG]: replacement, [R.UPDATED_AT]: trx.fn.now() });
@@ -670,9 +684,20 @@ async function updateCatalogTag(catalogId, tag, replacement) {
     await trx(TABLES.PRODUCT_NAMES).where(P.ID, id)
       .whereRaw("LOWER(TRIM(??)) = ?", [P.CATEGORY, normalized])
       .update({ [P.CATEGORY]: replacement, [P.UPDATED_AT]: trx.fn.now() });
-    await trx(TABLES.ACCOUNT_SLOTS).where(S.NAME_ID, id)
-      .whereRaw("LOWER(TRIM(??)) = ?", [S.VARIANT_TAG, normalized])
-      .update({ [S.VARIANT_TAG]: replacement, [S.UPDATED_AT]: trx.fn.now() });
+    const taggedSlots = await trx(TABLES.ACCOUNT_SLOTS)
+      .where(S.NAME_ID, id)
+      .whereNotNull(S.VARIANT_TAG)
+      .select(S.ID, S.VARIANT_TAG);
+    for (const slotRow of taggedSlots) {
+      if (!hasVariantTag(slotRow[S.VARIANT_TAG], normalized)) continue;
+      const updatedTags = parseVariantTags(slotRow[S.VARIANT_TAG]).flatMap((t) => {
+        if (t.toLowerCase() !== normalized) return [t];
+        return replacement === null ? [] : [replacement];
+      });
+      await trx(TABLES.ACCOUNT_SLOTS)
+        .where(S.ID, slotRow[S.ID])
+        .update({ [S.VARIANT_TAG]: formatVariantTags(updatedTags), [S.UPDATED_AT]: trx.fn.now() });
+    }
     await publishWarehouseEvent(trx, EVENTS.WAREHOUSE_CATALOG_UPDATED, { id });
   });
 }

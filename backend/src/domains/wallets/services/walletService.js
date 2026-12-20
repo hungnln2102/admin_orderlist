@@ -578,7 +578,7 @@ async function getUsdtExchangeRate() {
  * @param {object} account - Bản ghi financial_accounts (chứa bank_short_code, label, bank_display_name)
  * @returns {boolean}
  */
-function matchBankGateway(gateway, account) {
+function matchBankGateway(gateway, account, { strict = false } = {}) {
   if (!gateway || !account) return false;
   const normalize = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]/g, "");
   const cleanGateway = normalize(gateway);
@@ -606,6 +606,13 @@ function matchBankGateway(gateway, account) {
   const shortCode = normalize(account.bank_short_code);
   const displayName = normalize(account.bank_display_name);
   const label = normalize(account.label);
+  if (strict) {
+    const exact = aliases.find(({ alias }) => alias === cleanGateway)?.code;
+    const registered = resolveCode(shortCode || displayName);
+    if (exact && registered) return exact === registered;
+    return Boolean(shortCode && shortCode === cleanGateway || displayName && displayName === cleanGateway
+      || account.bank_bin && String(account.bank_bin) === cleanGateway);
+  }
   const accountCode = resolveCode(shortCode) || resolveCode(displayName) || resolveCode(label);
   if (gatewayCode && accountCode) return gatewayCode === accountCode;
   return [shortCode, displayName, label].some((value) => value && value === cleanGateway);

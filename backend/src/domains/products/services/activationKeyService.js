@@ -1,14 +1,15 @@
+const { termLabelSql } = require("@/domains/products/services/catalogTermQuery");
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const crypto = require("crypto");
 const { db, withTransaction } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
-const { getPackageProducts, deletePackageProduct } = require("./packageProductService");
+const { getPackageProducts } = require("./packageProductService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { orderTable } = require("@/domains/orders/services/orderStorage");
 const { findAdobeStatusProvider, findDirectAdobeSource } = require("@/domains/system/services/adobeOrderSourceService");
 const { isAdobeManualProfileAvailable } = require("@/domains/warehouse/services/slotProviderSettings");
-const PROFILE_TRIM_CHARACTERS = " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const { hasVariantTag } = require("@/domains/warehouse/utils/variantTags");
 
 function matchesPackageTag(pack, targetTag) {
   return pack.variantTags?.includes(targetTag);
@@ -171,17 +172,17 @@ const listEligibleOrders = async ({ rule_id, search } = {}) => {
   const R = COLS.ACTIVATION_KEY_RULES;
   const O = COLS.ORDER_LIST;
   const selection = await db(TABLES.ACTIVATION_KEY_RULES).where(R.ID, ruleId)
-    .first(R.VARIANT_ID, R.SUPPLIER_ID);
+    .first(R.PACKAGE_TERM_ID, R.SUPPLIER_ID);
   if (!selection) return [];
 
   const { rule } = await resolveOrderActivationRule({
-    variantId: selection[R.VARIANT_ID], supplierId: selection[R.SUPPLIER_ID],
+    variantId: selection[R.PACKAGE_TERM_ID], supplierId: selection[R.SUPPLIER_ID],
   });
   if (Number(rule?.[R.ID]) !== ruleId) return [];
 
   const term = typeof search === "string" ? search.trim().toLowerCase() : "";
   return eligibleOrderQuery(db)
-    .where({ [`o.${O.ID_PRODUCT}`]: rule[R.VARIANT_ID], [`o.${O.SUPPLY_ID}`]: rule[R.SUPPLIER_ID] })
+    .where({ [`o.${O.ID_PRODUCT}`]: rule[R.PACKAGE_TERM_ID], [`o.${O.SUPPLY_ID}`]: rule[R.SUPPLIER_ID] })
     .modify((query) => {
       if (term) query.where((filter) => filter
         .whereRaw("STRPOS(LOWER(??), ?) > 0", [`o.${O.ID_ORDER}`, term])
@@ -250,6 +251,122 @@ const createActivationKeys = async (payload, user = null) => {
   });
 };
 
+const issueKeyForOrder = async (orderId, user = null) => {
+  const numericOrderId = Number(orderId);
+  if (!Number.isSafeInteger(numericOrderId) || numericOrderId < 1) {
+    throw new Error("Mã đơn hàng không hợp lệ.");
+  }
+
+  return withTransaction(async (trx) => {
+    const K = COLS.ACTIVATION_KEYS;
+    const R = COLS.ACTIVATION_KEY_RULES;
+    const O = COLS.ORDER_LIST;
+    const order = await eligibleOrderQuery(trx)
+      .where(`o.${O.ID}`, numericOrderId)
+      .forUpdate("o")
+      .first();
+    if (!order) {
+      throw new Error("Đơn hàng không đủ điều kiện cấp key hoặc đã được cấp key.");
+    }
+
+    const { rule } = await resolveOrderActivationRule(
+      { variantId: order[O.ID_PRODUCT], supplierId: order[O.SUPPLY_ID] },
+      trx
+    );
+    if (!rule) {
+      throw new Error("Sản phẩm hoặc nguồn hàng của đơn chưa bật quy tắc cấp key tự động.");
+    }
+
+    let key;
+    for (let attempt = 0; attempt < 5 && !key; attempt++) {
+      [key] = await trx(TABLES.ACTIVATION_KEYS)
+        .insert({
+          [K.KEY_CODE]: generateOrderActivationKey(),
+          [K.ID_ORDER]: order[O.ID_ORDER],
+          [K.PRODUCT_NAME_ID]: rule[R.PRODUCT_NAME_ID],
+          [K.TARGET_VARIANT_TAG]: rule[R.TARGET_VARIANT_TAG],
+          [K.PRODUCT_ID]: rule.parent_product_id || null,
+          [K.CREATED_BY]: user?.username || user?.email || "Admin",
+        })
+        .onConflict(K.KEY_CODE)
+        .ignore()
+        .returning("*");
+    }
+    if (!key) throw new Error("Không thể tạo mã kích hoạt.");
+
+    await orderTable(trx).where(O.ID, order[O.ID]).update({
+      [O.INFORMATION_ORDER]: key[K.KEY_CODE],
+      [O.UPDATED_AT]: trx.fn.now(),
+    });
+    await publishEventInTrx(trx, {
+      eventName: EVENTS.ORDER_UPDATED,
+      aggregateType: "ORDER",
+      aggregateId: order[O.ID],
+      action: "UPDATE",
+      source: "ACTIVATION_KEY",
+      changedFields: [O.INFORMATION_ORDER],
+      payload: {
+        orderId: order[O.ID],
+        id_order: order[O.ID_ORDER],
+        changed_fields: [O.INFORMATION_ORDER],
+      },
+    });
+    return key;
+  });
+};
+
+const getEligibleKeyOrderIds = async (orders, connection = db) => {
+  if (!Array.isArray(orders) || orders.length === 0) return new Set();
+  const K = COLS.ACTIVATION_KEYS;
+  const keyPattern = /^MAVKEY[A-Z0-9]{6}$/i;
+  const candidates = orders.filter((order) => {
+    if (!order || order.order_kind === "purchase") return false;
+    const code = String(order.id_order || "").trim().toUpperCase();
+    if (!code || code.startsWith("MAVN") || code.startsWith("MAVNH")) return false;
+    const status = String(order.status || "").trim();
+    if ([ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED, "ĐÃ HỦY", "HẾT HẠN"].includes(status)) {
+      return false;
+    }
+    const info = String(order.information_order || "").trim();
+    if (keyPattern.test(info)) return false;
+    return Boolean(order.id_product);
+  });
+  if (candidates.length === 0) return new Set();
+
+  const orderCodes = candidates.map((o) => String(o.id_order).trim().toUpperCase());
+  const existingKeys = await connection(TABLES.ACTIVATION_KEYS)
+    .whereRaw(`UPPER(BTRIM(??)) = ANY(?)`, [K.ID_ORDER, orderCodes])
+    .select(K.ID_ORDER);
+  const existingOrderCodeSet = new Set(
+    existingKeys.map((row) => String(row[K.ID_ORDER] || "").trim().toUpperCase())
+  );
+
+  const pairRuleCache = new Map();
+  const eligibleIds = new Set();
+  for (const order of candidates) {
+    const code = String(order.id_order).trim().toUpperCase();
+    if (existingOrderCodeSet.has(code)) continue;
+    const variantId = Number(order.id_product);
+    const supplierId = Number(order.supply_id || 0);
+    const pairKey = `${variantId}:${supplierId}`;
+    if (!pairRuleCache.has(pairKey)) {
+      try {
+        const { rule } = await resolveOrderActivationRule(
+          { variantId, supplierId: supplierId || null },
+          connection
+        );
+        pairRuleCache.set(pairKey, Boolean(rule));
+      } catch {
+        pairRuleCache.set(pairKey, false);
+      }
+    }
+    if (pairRuleCache.get(pairKey)) {
+      eligibleIds.add(order.id);
+    }
+  }
+  return eligibleIds;
+};
+
 /**
  * Thu hồi mã key
  */
@@ -257,7 +374,12 @@ const revokeActivationKey = async (id, reason = "") => {
   const keyId = Number(id);
   if (!keyId) throw new Error("ID mã key không hợp lệ!");
 
-  const updated = await db(TABLES.ACTIVATION_KEYS)
+  return withTransaction(async (trx) => {
+  const key = await trx(TABLES.ACTIVATION_KEYS).where(COLS.ACTIVATION_KEYS.ID, keyId).forUpdate().first();
+  if (!key) throw new Error(`Không tìm thấy mã key #${keyId}`);
+  await trx(TABLES.WAREHOUSE_ALLOCATIONS).where(COLS.WAREHOUSE_ALLOCATIONS.KEY_ID, keyId)
+    .whereNull(COLS.WAREHOUSE_ALLOCATIONS.RELEASED_AT).update({ [COLS.WAREHOUSE_ALLOCATIONS.RELEASED_AT]: trx.fn.now() });
+  const updated = await trx(TABLES.ACTIVATION_KEYS)
     .where("id", keyId)
     .update({
       status: "REVOKED",
@@ -269,7 +391,10 @@ const revokeActivationKey = async (id, reason = "") => {
   if (!updated || updated.length === 0) {
     throw new Error(`Không tìm thấy mã key #${keyId}`);
   }
+  await publishEventInTrx(trx, { eventName: EVENTS.WAREHOUSE_STOCK_UPDATED, aggregateType: "WAREHOUSE", aggregateId: key.account_slot_id || keyId,
+    source: "ACTIVATION_KEY_REVOKED", payload: { keyId } });
   return updated[0];
+  });
 };
 
 /**
@@ -296,29 +421,23 @@ const deleteActivationKey = async (id) => {
 };
 
 /**
- * CẤP PHÁT SLOT TỰ ĐỘNG KHI KHÁCH NHẬP MÃ KEY (Transaction ACID)
- * - Khóa dòng Key và Slot (FOR UPDATE) chống race condition.
- * - Tìm slot AVAILABLE trong warehouse.account_slots của Sản phẩm đó.
- * - Chuyển slot sang IN_USE.
- * - Cập nhật orders.order_list.slot = account_username (nếu có id_order).
- * - Cập nhật activation_keys sang ACTIVATED.
- * - Trả về tài khoản cho khách.
+ * Nhận tài khoản nguồn đã được chỉ định trên đơn (Transaction ACID).
+ * Giữ nguyên phân bổ hiện có; đơn chưa có nguồn phải chờ chỉ định slot.
+ * Không tự chọn hoặc tự thay thế nguồn khi khách nhập mã key.
  */
 const isGptWarehouse = (name) => /^(?:chat\s*)?gpt\b/i.test(String(name || "").trim());
 
-const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery, orderContact, rejectedSlot, validateReplacement, gptPortal = false }) => {
+const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery, orderContact, rejectedSlot, gptPortal = false }) => {
   const code = String(keyCode || "").trim().toUpperCase();
   if (!code) {
     throw new Error("Vui lòng nhập mã key kích hoạt!");
   }
 
-  const validations = new Map();
   const runAllocation = async (trx) => {
     const keyCols = COLS.ACTIVATION_KEYS;
     const O = COLS.ORDER_LIST;
     const S = COLS.ACCOUNT_SLOTS;
     const A = COLS.ACCOUNTS;
-    const pack = COLS.PACKAGE_PRODUCT;
     const findKey = (column) => trx(TABLES.ACTIVATION_KEYS)
       .whereRaw("UPPER(TRIM(??)) = ?", [column, code])
       .orderBy(keyCols.ID, "desc")
@@ -389,69 +508,8 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       throw new Error("Mã kích hoạt này đã hết hạn sử dụng!");
     }
 
-    let targetTag = key[keyCols.TARGET_VARIANT_TAG];
-    const previousPackageId = key[keyCols.PACKAGE_PRODUCT_ID];
-    const lockPackages = () => trx(TABLES.PACKAGE_PRODUCT)
-      .where(pack.PRODUCT_NAME_ID, key[keyCols.PRODUCT_NAME_ID])
-      .orderBy(pack.ID, "asc")
-      .forUpdate()
-      .select(pack.ID, pack.ACCOUNT_SLOT_ID, pack.PROVIDER_BY_SLOT);
-
-    const updateOrderAccount = async (assignedAccount) => {
-      if (!order || order[O.SLOT] === assignedAccount) return;
-      await orderTable(trx).where(O.ID, order[O.ID]).update({
-        [O.SLOT]: assignedAccount,
-        [O.UPDATED_AT]: trx.fn.now(),
-      });
-    };
-    const publishOrderUpdated = () => publishEventInTrx(trx, {
-      eventName: EVENTS.ORDER_UPDATED,
-      aggregateType: "ORDER",
-      aggregateId: order[O.ID],
-      action: "UPDATE",
-      source: recovery ? "ADOBE_ACCOUNT_RECOVERY" : "ACTIVATION_KEY",
-      payload: { id: order[O.ID], id_order: orderCode },
-    });
-
-    const orderSlot = String(order?.[O.SLOT] || "").trim().toLowerCase();
-    const packageManaged = Boolean(targetTag || previousPackageId);
-    let missingSubscription;
-    let rejectedPackageId;
-    const enqueueMissingSubscription = async (replaced) => {
-      if (!missingSubscription) return;
-      const { enqueueAdobeMissingSubscription } = require("@/domains/notifications/telegram/dispatchers/adobeRecoveryNotifier");
-      await enqueueAdobeMissingSubscription({ trx, orderCode, ...missingSubscription, replaced });
-    };
-    const quarantinePackage = async (packageId, slotId) => {
-      await trx(TABLES.ACCOUNT_SLOTS).where(S.ID, slotId).update({
-        [S.STATUS]: "UNAVAILABLE",
-        [S.UPDATED_AT]: trx.fn.now(),
-      });
-      // The tag survives the FK reset and gives subsequent requests the same allocation scope.
-      await trx(TABLES.ACTIVATION_KEYS).where(keyCols.PACKAGE_PRODUCT_ID, packageId).update({
-        [keyCols.TARGET_VARIANT_TAG]: trx.raw("COALESCE(NULLIF(BTRIM(??), ''), ?)", [keyCols.TARGET_VARIANT_TAG, targetTag || null]),
-        [keyCols.ACCOUNT_SLOT_ID]: slotId,
-        [keyCols.UPDATED_AT]: trx.fn.now(),
-      });
-      await deletePackageProduct(packageId, trx);
-    };
-    const quarantineRejectedPackage = async (replaced) => {
-      if (!missingSubscription) return;
-      // Legacy keys can be linked through the order slot instead of the package FK.
-      if (targetTag && !previousPackageId && !replaced) {
-        await trx(TABLES.ACTIVATION_KEYS).where(keyCols.ID, key[keyCols.ID]).update({
-          [keyCols.TARGET_VARIANT_TAG]: targetTag,
-          [keyCols.ACCOUNT_SLOT_ID]: missingSubscription.slotId,
-          [keyCols.UPDATED_AT]: trx.fn.now(),
-        });
-      }
-      await quarantinePackage(rejectedPackageId, missingSubscription.slotId);
-      await enqueueMissingSubscription(replaced);
-    };
-    const outOfStock = async () => {
-      await quarantineRejectedPackage(false);
-      return { replacementRequired: wasAssigned, outOfStock: true };
-    };
+    const resourceService = require("@/domains/warehouse/services/warehouseResourceService");
+    const dynamicRule = order?.[O.ID_PRODUCT] ? await resourceService.getRuleForTerm(trx, order[O.ID_PRODUCT]) : null;
     const resolveStatusProvider = (slot, providerBySlot) => {
       if (slot[S.STATUS_CHECK_ENABLED] === false) return null;
       const configured = providerBySlot?.adobe_check;
@@ -465,113 +523,9 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
       }
       return findAdobeStatusProvider({ variantId: order[O.ID_PRODUCT], supplierId: order[O.SUPPLY_ID] }, trx);
     };
-    const lockedPackages = recovery === "replace" || (recovery && recovery !== "lookup" && targetTag)
-      ? await lockPackages() : null;
-    if (recovery) {
-      let currentPackage = lockedPackages && previousPackageId
-        ? lockedPackages.find((entry) => String(entry[pack.ID]) === String(previousPackageId))
-        : previousPackageId
-        ? await trx(TABLES.PACKAGE_PRODUCT)
-          .where({ [pack.ID]: previousPackageId, [pack.PRODUCT_NAME_ID]: key[keyCols.PRODUCT_NAME_ID] })
-          .forShare()
-          .first(pack.ID, pack.ACCOUNT_SLOT_ID, pack.PROVIDER_BY_SLOT)
-        : null;
-      if (!currentPackage && !previousPackageId && (orderSlot || key[keyCols.ACCOUNT_SLOT_ID])) {
-        const matches = await trx({ p: TABLES.PACKAGE_PRODUCT })
-          .join({ ss: TABLES.ACCOUNT_SLOTS }, `ss.${S.ID}`, `p.${pack.ACCOUNT_SLOT_ID}`)
-          .join({ a: TABLES.ACCOUNTS }, `a.${A.ID}`, `ss.${S.ACCOUNT_ID}`)
-          .where(`p.${pack.PRODUCT_NAME_ID}`, key[keyCols.PRODUCT_NAME_ID])
-          .where(`ss.${S.NAME_ID}`, key[keyCols.PRODUCT_NAME_ID])
-          .modify((query) => {
-            if (targetTag) query.whereRaw("BTRIM(??) = ?", [`ss.${S.VARIANT_TAG}`, targetTag]);
-          })
-          .modify((query) => {
-            if (key[keyCols.ACCOUNT_SLOT_ID]) query.where(`ss.${S.ID}`, key[keyCols.ACCOUNT_SLOT_ID]);
-            else query.whereRaw("LOWER(TRIM(??)) = ?", [`a.${A.ACCOUNT_USERNAME}`, orderSlot]);
-          })
-          .limit(2)
-          .forShare("p")
-          .select(`p.${pack.ID}`, `p.${pack.ACCOUNT_SLOT_ID}`, `p.${pack.PROVIDER_BY_SLOT}`);
-        if (matches.length > 1) throw new Error("Ambiguous Adobe package for order slot.");
-        [currentPackage] = matches;
-      }
-      if (!currentPackage && !targetTag && (previousPackageId || orderSlot)) {
-        const R = COLS.ACTIVATION_KEY_RULES;
-        const rule = await findMatchingKeyRule({
-          variantId: order[O.ID_PRODUCT],
-          supplierId: order[O.SUPPLY_ID],
-        }, trx);
-        if (String(rule?.[R.PRODUCT_NAME_ID]) === String(key[keyCols.PRODUCT_NAME_ID])) {
-          targetTag = rule[R.TARGET_VARIANT_TAG];
-        }
-      }
-      const slotId = currentPackage?.[pack.ACCOUNT_SLOT_ID] ||
-        (!packageManaged && !targetTag && key[keyCols.ACCOUNT_SLOT_ID]);
-      const assignedSlot = slotId && await trx({ slot: TABLES.ACCOUNT_SLOTS })
-        .join({ account: TABLES.ACCOUNTS }, `account.${A.ID}`, `slot.${S.ACCOUNT_ID}`)
-        .where(`slot.${S.ID}`, slotId)
-        .where(`slot.${S.NAME_ID}`, key[keyCols.PRODUCT_NAME_ID])
-        .modify((query) => {
-          if (recovery === "replace") query.forUpdate("slot");
-          else query.forShare();
-        })
-        .first(`slot.${S.PASSWORD}`, `slot.${S.STATUS_CHECK_ENABLED}`,
-          `slot.${S.STATUS_PROVIDER_KEY}`, `slot.${S.PROFILE_NAME}`, `slot.${S.VARIANT_TAG}`, `slot.${S.STATUS}`, `account.${A.ACCOUNT_USERNAME}`);
-      if (assignedSlot && (String(assignedSlot[S.STATUS] || "").toUpperCase() !== "UNAVAILABLE" ||
-          isAdobeManualProfileAvailable(assignedSlot, warehouseName))) {
-        const assignedAccount = assignedSlot[A.ACCOUNT_USERNAME];
-        const normalizedAccount = String(assignedAccount || "").trim().toLowerCase();
-        const statusProviderKey = await resolveStatusProvider(assignedSlot, currentPackage?.[pack.PROVIDER_BY_SLOT]);
-        if (recovery === "replace" && currentPackage && statusProviderKey === "fix_ades_status" && normalizedAccount &&
-            ["expired", "not_found"].includes(rejectedSlot?.reason) &&
-            String(rejectedSlot?.id) === String(slotId) &&
-            String(rejectedSlot?.account || "").trim().toLowerCase() === normalizedAccount) {
-          targetTag ||= String(assignedSlot[S.VARIANT_TAG] || "").trim();
-          if (!targetTag) {
-            const R = COLS.ACTIVATION_KEY_RULES;
-            const rule = await findMatchingKeyRule({ variantId: order[O.ID_PRODUCT], supplierId: order[O.SUPPLY_ID] }, trx);
-            if (String(rule?.[R.PRODUCT_NAME_ID]) === String(key[keyCols.PRODUCT_NAME_ID])) {
-              targetTag = rule[R.TARGET_VARIANT_TAG];
-            }
-          }
-          missingSubscription = { slotId, account: assignedAccount, reason: rejectedSlot.reason };
-          rejectedPackageId = currentPackage[pack.ID];
-        } else if (recovery !== "lookup" && recovery !== "replace") {
-          const keyChanged = String(key[keyCols.ACCOUNT_SLOT_ID]) !== String(slotId) ||
-            key[keyCols.ASSIGNED_ACCOUNT] !== assignedAccount ||
-            Boolean(currentPackage && String(previousPackageId) !== String(currentPackage[pack.ID]));
-          const orderChanged = order[O.SLOT] !== assignedAccount;
-          if (keyChanged) {
-            await trx(TABLES.ACTIVATION_KEYS).where(keyCols.ID, key[keyCols.ID]).update({
-              [keyCols.ACCOUNT_SLOT_ID]: slotId,
-              [keyCols.ASSIGNED_ACCOUNT]: assignedAccount,
-              ...(currentPackage ? { [keyCols.PACKAGE_PRODUCT_ID]: currentPackage[pack.ID] } : {}),
-              [keyCols.UPDATED_AT]: trx.fn.now(),
-            });
-          }
-          if (orderChanged) await updateOrderAccount(assignedAccount);
-          if (keyChanged || orderChanged) await publishOrderUpdated();
-        }
-        if (!missingSubscription) {
-          return {
-            account: assignedAccount,
-            password: assignedSlot[S.PASSWORD] || "",
-            profile_name: assignedSlot[S.PROFILE_NAME] || null,
-            statusCheckEnabled: assignedSlot[S.STATUS_CHECK_ENABLED],
-            statusProviderKey,
-            slotId,
-            packageBacked: Boolean(currentPackage),
-            otpKeyAccepted: checkKey,
-          };
-        }
-      }
-      if (recovery === "lookup" || (recovery === "replace" && !missingSubscription && !targetTag) ||
-          (recovery === "check" && wasAssigned && !packageManaged && !targetTag)) {
-        return { replacementRequired: true };
-      }
-      if ((packageManaged || missingSubscription) && !targetTag) return outOfStock();
-    }
-
+    if (order) return require("@/domains/warehouse/services/manualSourceKeyService").activateAssignedSourceInTrx(trx, {
+      key, order, rule: dynamicRule, recovery, rejectedSlot, resolveStatusProvider, checkKey,
+    });
     if (!recovery && key.status === "ACTIVATED" && wasAssigned) {
       // Key đã dùng vẫn phải trả đủ thông tin để khách tra cứu lại tài khoản đã cấp.
       const assignedSlot = key.account_slot_id
@@ -601,227 +555,9 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         message: `Mã key này đã được kích hoạt trước đó cho tài khoản ${key.assigned_account}.`,
       };
     }
-
-    if (key.status === "REVOKED") {
-      throw new Error("Mã kích hoạt này đã bị thu hồi hoặc vô hiệu hóa!");
-    }
-
-    if (key.status !== "ACTIVATED") {
-      throw new Error("Mã kích hoạt này chưa được thanh toán.");
-    }
-
-    // 2. Tìm 1 slot trống (AVAILABLE) trong kho thuộc sản phẩm này
-    let availablePackages = [];
-    if (targetTag && key.product_name_id) {
-      if (!lockedPackages) await lockPackages();
-      const packages = await getPackageProducts({ connection: trx, productNameId: key.product_name_id });
-      availablePackages = packages.filter((item) =>
-        matchesPackageTag(item, targetTag) && item.usedSlots < item.totalSlots &&
-        (!wasAssigned || String(item.id) !== String(previousPackageId)) &&
-        String(item.id) !== String(rejectedPackageId)
-      );
-    }
-
-    const needsValidation = Boolean(recovery && targetTag);
-    if (needsValidation && typeof validateReplacement !== "function") {
-      throw new Error("Thiếu bước xác minh tài khoản Adobe thay thế.");
-    }
-    const availableSlots = (targetTag && !availablePackages.length) ? [] : await trx(`${TABLES.ACCOUNT_SLOTS} as ss`)
-      .join(`${TABLES.PRODUCT_KEYS} as acc`, "acc.id", "ss.account_id")
-      .select(
-        "ss.id as slot_id",
-        "ss.account_id",
-        "ss.slot_index",
-        "ss.password as slot_password",
-        "ss.key_hint",
-        "ss.backup_email",
-        "ss.two_fa",
-        "ss.status",
-        "ss.expired_at",
-        "ss." + COLS.ACCOUNT_SLOTS.STATUS_CHECK_ENABLED,
-        "ss." + S.PROFILE_NAME,
-        "ss." + COLS.ACCOUNT_SLOTS.STATUS_PROVIDER_KEY,
-        "acc.account_username"
-      )
-      .where("ss.name_id", key.product_name_id)
-      .modify((builder) => {
-        if (gptPortal) {
-          builder.where((expiry) => expiry.whereNull(`ss.${S.EXPIRED_AT}`).orWhere(`ss.${S.EXPIRED_AT}`, ">", trx.fn.now()));
-        }
-        if (recovery) {
-          if (missingSubscription) {
-            builder.whereNot(`ss.${S.ID}`, missingSubscription.slotId)
-              .whereRaw("LOWER(BTRIM(??)) <> ?", [`acc.${A.ACCOUNT_USERNAME}`, missingSubscription.account.trim().toLowerCase()]);
-          } else if (wasAssigned) {
-            builder.whereRaw("LOWER(BTRIM(??)) <> ?", [`acc.${A.ACCOUNT_USERNAME}`,
-              String(key[keyCols.ASSIGNED_ACCOUNT] || orderSlot).trim().toLowerCase()]);
-          }
-          builder.where((expiry) => expiry.whereNull(`ss.${S.EXPIRED_AT}`).orWhere(`ss.${S.EXPIRED_AT}`, ">", trx.fn.now()));
-        }
-      })
-      .modify((builder) => {
-        if (targetTag) {
-          builder.where((availability) => {
-            availability.whereRaw("UPPER(??) IS DISTINCT FROM ?", [`ss.${S.STATUS}`, "UNAVAILABLE"]);
-            if (/^adobe\b/i.test(warehouseName)) availability.orWhere((manual) => manual
-              .where(`ss.${S.STATUS_CHECK_ENABLED}`, false)
-              .whereRaw("NULLIF(BTRIM(??, ?), '') IS NOT NULL", [`ss.${S.PROFILE_NAME}`, PROFILE_TRIM_CHARACTERS]));
-          });
-          builder.whereRaw(`BTRIM(ss.${COLS.ACCOUNT_SLOTS.VARIANT_TAG}) = ?`, [targetTag]);
-          const slotIds = availablePackages.map((item) => item.warehouseSlotId);
-          builder.whereIn(`ss.${S.ID}`, slotIds);
-          builder.orderByRaw(`array_position(ARRAY[${slotIds.map(() => "?").join(", ")}]::bigint[], ??)`, [
-            ...slotIds, `ss.${S.ID}`,
-          ]);
-        } else {
-          builder.where((availability) => {
-            availability.whereIn(`ss.${S.STATUS}`, ["AVAILABLE", "available"]);
-            if (/^adobe\b/i.test(warehouseName)) availability.orWhere((manual) => manual
-              .whereRaw("UPPER(??) = ?", [`ss.${S.STATUS}`, "UNAVAILABLE"])
-              .where(`ss.${S.STATUS_CHECK_ENABLED}`, false)
-              .whereRaw("NULLIF(BTRIM(??, ?), '') IS NOT NULL", [`ss.${S.PROFILE_NAME}`, PROFILE_TRIM_CHARACTERS]));
-          });
-        }
-      })
-      .orderBy("ss.id", "asc")
-      .forUpdate()
-      .modify((builder) => {
-        if (!needsValidation) builder.limit(1);
-      });
-
-    let validatedStatus;
-    let [slot] = availableSlots;
-    let verificationUnavailable = false;
-    if (needsValidation) {
-      slot = null;
-      let fallbackInactive = null;
-      const rejectedPackages = [];
-      for (const candidate of availableSlots) {
-        const candidatePackage = availablePackages.find((entry) => String(entry.warehouseSlotId) === String(candidate.slot_id));
-        const statusProviderKey = await resolveStatusProvider(candidate, candidatePackage?.providerBySlot);
-        if (statusProviderKey !== "fix_ades_status") {
-          if (candidate[S.STATUS_CHECK_ENABLED] !== false && (wasAssigned || missingSubscription)) continue;
-          slot = candidate;
-          break;
-        }
-        const validationKey = JSON.stringify([candidatePackage?.id, candidate.slot_id, candidate.account_username, statusProviderKey]);
-        if (!validations.has(validationKey)) {
-          return { candidate: { validationKey, account: candidate.account_username, statusProviderKey } };
-        }
-        const status = validations.get(validationKey);
-        if (status?.status_type === "unknown") {
-          verificationUnavailable = true;
-          continue;
-        }
-        if (["expired", "not_found"].includes(status?.status_type)) {
-          rejectedPackages.push({ packageId: candidatePackage.id, slotId: candidate.slot_id });
-        }
-        if (status?.status_type === "inactive") {
-          fallbackInactive ??= { slot: candidate, validatedStatus: status };
-          continue;
-        }
-        if (status?.status_type !== "active") continue;
-        slot = candidate;
-        validatedStatus = status;
-        break;
-      }
-      if (!slot && fallbackInactive) {
-        slot = fallbackInactive.slot;
-        validatedStatus = fallbackInactive.validatedStatus;
-      }
-      for (const rejected of rejectedPackages) {
-        await quarantinePackage(rejected.packageId, rejected.slotId);
-      }
-    }
-
-    if (!slot) {
-      if (verificationUnavailable) {
-        await quarantineRejectedPackage(false);
-        return { verificationUnavailable: true };
-      }
-      if (recovery) return outOfStock();
-      throw new Error(
-        "Hiện tại kho đã hết slot trống cho sản phẩm này. Vui lòng liên hệ Admin qua kênh hỗ trợ để được nạp thêm tài khoản!"
-      );
-    }
-
-    const selectedPackage = availablePackages.find((item) => String(item.warehouseSlotId) === String(slot.slot_id));
-    const packageId = selectedPackage?.id ?? null;
-    const assignedAccount = slot.account_username;
-    const orderCustomer = order
-      ? [order[O.CUSTOMER], order[O.CONTACT] && `(${order[O.CONTACT]})`].filter(Boolean).join(" ")
-      : null;
-    const finalCustomer = String(order ? orderCustomer : (customerInfo || key.customer_info || "")).trim();
-
-    // 3. Cập nhật slot trong Kho thành IN_USE
-    if (!packageId) await trx(TABLES.ACCOUNT_SLOTS)
-      .where("id", slot.slot_id)
-      .update({
-        status: "IN_USE",
-        id_order: key.id_order || null,
-        customer: finalCustomer || null,
-        updated_at: trx.fn.now(),
-      });
-
-    // 4. Nếu có id_order: Cập nhật tài khoản vào cột `slot` của đơn hàng khách
-    await updateOrderAccount(assignedAccount);
-
-    // 5. Cập nhật trạng thái mã Key thành ACTIVATED
-    await trx(TABLES.ACTIVATION_KEYS)
-      .where("id", key.id)
-      .update({
-        status: "ACTIVATED",
-        account_slot_id: slot.slot_id,
-        ...(packageId ? {
-          [keyCols.PACKAGE_PRODUCT_ID]: packageId,
-          [keyCols.TARGET_VARIANT_TAG]: targetTag,
-        } : {}),
-        assigned_account: assignedAccount,
-        ...(!orderCode ? { [keyCols.CUSTOMER_INFO]: finalCustomer || null } : {}),
-        [keyCols.ACTIVATED_AT]: key[keyCols.ACTIVATED_AT] || trx.fn.now(),
-        updated_at: trx.fn.now(),
-      });
-
-    if (order) await publishOrderUpdated();
-    if (recovery) {
-      await quarantineRejectedPackage(true);
-      const statusProviderKey = await resolveStatusProvider(slot, selectedPackage?.providerBySlot);
-      return {
-        account: assignedAccount,
-        password: slot.slot_password || "",
-        profile_name: slot[S.PROFILE_NAME] || null,
-        statusCheckEnabled: slot[S.STATUS_CHECK_ENABLED],
-        replaced: wasAssigned,
-        statusProviderKey,
-        slotId: slot.slot_id,
-        packageBacked: Boolean(packageId),
-        otpKeyAccepted: checkKey,
-        ...(validatedStatus ? { validatedStatus } : {}),
-      };
-    }
-
-    return {
-      success: true,
-      account: assignedAccount,
-      password: slot.slot_password || "",
-      profile_name: slot[S.PROFILE_NAME] || null,
-      status_check_enabled: slot[S.STATUS_CHECK_ENABLED],
-      backup_email: slot.backup_email || "",
-      two_fa: slot.two_fa || "",
-      slot_index: slot.slot_index,
-      expired_at: slot.expired_at,
-      id_order: key.id_order,
-      message: `Kích hoạt thành công! Bạn đã được cấp tài khoản: ${assignedAccount}`,
-    };
+    throw new Error("Key chưa có tài khoản nguồn; cần gắn đơn và chỉ định slot trước.");
   };
-
-  while (true) {
-    const result = await withTransaction(runAllocation);
-    if (!result.candidate) return result;
-    const { validationKey, account, statusProviderKey } = result.candidate;
-    const status = await validateReplacement({ account, statusProviderKey });
-    validations.set(validationKey, status);
-  }
+  return withTransaction(runAllocation);
 };
 
 /**
@@ -829,15 +565,16 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
  */
 const listActivationKeyRules = async () => {
   const rules = await db(`${TABLES.ACTIVATION_KEY_RULES} as akr`)
-    .join(`${TABLES.VARIANT} as v`, "v.id", "akr.variant_id")
-    .leftJoin(`${TABLES.PRODUCT} as p`, "p.id", "v.product_id")
+    .join(`${TABLES.PACKAGE_TERM} as v`, "v.id", `akr.${COLS.ACTIVATION_KEY_RULES.PACKAGE_TERM_ID}`)
+    .join(`${TABLES.PRODUCT_PACKAGE} as pkg`, `pkg.${COLS.PRODUCT_PACKAGE.ID}`, `v.${COLS.PACKAGE_TERM.PACKAGE_ID}`)
+    .leftJoin(`${TABLES.PRODUCT} as p`, "p.id", `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
     .join(`${TABLES.SUPPLIER} as s`, "s.id", "akr.supplier_id")
     .join(`${TABLES.PRODUCT_NAMES} as pn`, "pn.id", "akr.product_name_id")
     .select(
       "akr.id",
-      "akr.variant_id",
-      "v.variant_name",
-      "v.display_name as variant_display_name",
+      `akr.${COLS.ACTIVATION_KEY_RULES.PACKAGE_TERM_ID} as variant_id`,
+      `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`,
+      db.raw(`${termLabelSql()} as variant_display_name`),
       "p.package_name as product_name",
       "akr.supplier_id",
       "s.supplier_name",
@@ -892,7 +629,7 @@ const saveActivationKeyRule = async ({ variant_id, supplier_id, product_name_id,
   }
 
   const [variant, supplier, pName] = await Promise.all([
-    db(TABLES.VARIANT).where("id", vId).first(),
+    db(TABLES.PACKAGE_TERM).where("id", vId).first(),
     db(TABLES.SUPPLIER).where("id", sId).first(),
     db(TABLES.PRODUCT_NAMES).where("id", pnId).first(),
   ]);
@@ -901,10 +638,13 @@ const saveActivationKeyRule = async ({ variant_id, supplier_id, product_name_id,
   if (!supplier) throw new Error(`Không tìm thấy Nhà cung cấp #${sId}`);
   if (!pName) throw new Error(`Không tìm thấy Kho slot #${pnId}`);
 
-  const targetTagExists = await db(TABLES.ACCOUNT_SLOTS)
+  const slotTagRows = await db(TABLES.ACCOUNT_SLOTS)
     .where(COLS.ACCOUNT_SLOTS.NAME_ID, pnId)
-    .whereRaw("BTRIM(??) = ?", [COLS.ACCOUNT_SLOTS.VARIANT_TAG, targetVariantTag])
-    .first(COLS.ACCOUNT_SLOTS.ID);
+    .whereNotNull(COLS.ACCOUNT_SLOTS.VARIANT_TAG)
+    .select(COLS.ACCOUNT_SLOTS.ID, COLS.ACCOUNT_SLOTS.VARIANT_TAG);
+  const targetTagExists = slotTagRows.find((s) =>
+    hasVariantTag(s[COLS.ACCOUNT_SLOTS.VARIANT_TAG], targetVariantTag)
+  );
   if (!targetTagExists) {
     throw new Error(`Tag "${targetVariantTag}" không thuộc sản phẩm kho đã chọn.`);
   }
@@ -915,7 +655,7 @@ const saveActivationKeyRule = async ({ variant_id, supplier_id, product_name_id,
     const cols = COLS.ACTIVATION_KEY_RULES;
     try {
       const [updated] = await db(TABLES.ACTIVATION_KEY_RULES).where(cols.ID, ruleId).update({
-        [cols.VARIANT_ID]: vId,
+        [cols.PACKAGE_TERM_ID]: vId,
         [cols.SUPPLIER_ID]: sId,
         [cols.PRODUCT_NAME_ID]: pnId,
         [cols.TARGET_VARIANT_TAG]: targetVariantTag,
@@ -933,7 +673,7 @@ const saveActivationKeyRule = async ({ variant_id, supplier_id, product_name_id,
 
   const [saved] = await db(TABLES.ACTIVATION_KEY_RULES)
     .insert({
-      variant_id: vId,
+      [COLS.ACTIVATION_KEY_RULES.PACKAGE_TERM_ID]: vId,
       supplier_id: sId,
       product_name_id: pnId,
       [COLS.ACTIVATION_KEY_RULES.TARGET_VARIANT_TAG]: targetVariantTag,
@@ -942,7 +682,7 @@ const saveActivationKeyRule = async ({ variant_id, supplier_id, product_name_id,
       created_at: db.fn.now(),
       updated_at: db.fn.now(),
     })
-    .onConflict(["variant_id", "supplier_id"])
+    .onConflict([COLS.ACTIVATION_KEY_RULES.PACKAGE_TERM_ID, COLS.ACTIVATION_KEY_RULES.SUPPLIER_ID])
     .merge({
       product_name_id: pnId,
       [COLS.ACTIVATION_KEY_RULES.TARGET_VARIANT_TAG]: targetVariantTag,
@@ -999,20 +739,21 @@ const deleteActivationKeyRule = async (id) => {
 const findMatchingKeyRule = async ({ variantId, supplierId }, connection = db) => {
   if (!variantId || !supplierId) return null;
   const R = COLS.ACTIVATION_KEY_RULES;
-  const V = COLS.VARIANT;
+  const V = COLS.PACKAGE_TERM;
   const P = COLS.PRODUCT;
 
   const query = connection(`${TABLES.ACTIVATION_KEY_RULES} as akr`)
-    .join(`${TABLES.VARIANT} as v`, `v.${V.ID}`, `akr.${R.VARIANT_ID}`)
-    .leftJoin(`${TABLES.PRODUCT} as p`, `p.${P.ID}`, `v.${V.PRODUCT_ID}`)
+    .join(`${TABLES.PACKAGE_TERM} as v`, `v.${V.ID}`, `akr.${R.PACKAGE_TERM_ID}`)
+    .join(`${TABLES.PRODUCT_PACKAGE} as pkg`, `pkg.${COLS.PRODUCT_PACKAGE.ID}`, `v.${V.PACKAGE_ID}`)
+    .leftJoin(`${TABLES.PRODUCT} as p`, `p.${P.ID}`, `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
     .select(
       "akr.*",
-      `v.${V.VARIANT_NAME}`,
-      `v.${V.DISPLAY_NAME} as variant_display_name`,
+      `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`,
+      db.raw(`${termLabelSql()} as variant_display_name`),
       `p.${P.ID} as parent_product_id`,
       `p.${P.PACKAGE_NAME} as product_name`
     )
-    .where(`akr.${R.VARIANT_ID}`, Number(variantId))
+    .where(`akr.${R.PACKAGE_TERM_ID}`, Number(variantId))
     .where(`akr.${R.SUPPLIER_ID}`, Number(supplierId))
     .where(`akr.${R.IS_ACTIVE}`, true)
     .whereNotNull(`akr.${R.TARGET_VARIANT_TAG}`);
@@ -1022,6 +763,24 @@ const findMatchingKeyRule = async ({ variantId, supplierId }, connection = db) =
 
 const resolveOrderActivationRule = async (selection, connection = db) => {
   const adobeSource = await findDirectAdobeSource(selection, connection);
+  if (!adobeSource && selection.variantId) {
+    const resources = require("@/domains/warehouse/services/warehouseResourceService");
+    const dynamic = await resources.getRuleForTerm(connection, selection.variantId);
+    if (dynamic) {
+      const config = COLS.WAREHOUSE_PACKAGE_RULES;
+      if (!dynamic[config.ENABLED] || !dynamic[config.AUTO_CREATE_KEY]) return { adobeSource: null, rule: null };
+      const group = await connection(TABLES.PRODUCT_PACKAGE).where(COLS.PRODUCT_PACKAGE.ID, dynamic.package_id).first();
+      const tag = dynamic.tag_id == null ? null : await connection(TABLES.WAREHOUSE_TAGS).where(COLS.WAREHOUSE_TAGS.ID, dynamic.tag_id).first();
+      const names = await connection(TABLES.PRODUCT_NAMES).where(COLS.PRODUCT_NAMES.PRODUCT_ID, group[COLS.PRODUCT_PACKAGE.PRODUCT_ID])
+        .where(COLS.PRODUCT_NAMES.IS_PACKAGE, true).orderBy(COLS.PRODUCT_NAMES.ID);
+      if (names.length !== 1) throw new Error("Sản phẩm cần liên kết đúng một loại gói kho đang bật.");
+      const R = COLS.ACTIVATION_KEY_RULES;
+      return { adobeSource: null, rule: { [R.ID]: null, dynamicPackageId: dynamic.package_id,
+        [R.PACKAGE_TERM_ID]: Number(selection.variantId), [R.SUPPLIER_ID]: Number(selection.supplierId) || null,
+        [R.PRODUCT_NAME_ID]: names[0][COLS.PRODUCT_NAMES.ID], [R.TARGET_VARIANT_TAG]: tag?.[COLS.WAREHOUSE_TAGS.NAME] || null,
+        parent_product_id: group[COLS.PRODUCT_PACKAGE.PRODUCT_ID], is_active: true } };
+    }
+  }
   const rule = adobeSource ? null : await findMatchingKeyRule(selection, connection);
   return { adobeSource, rule };
 };
@@ -1031,6 +790,8 @@ module.exports = {
   listActivationKeys,
   listEligibleOrders,
   createActivationKeys,
+  issueKeyForOrder,
+  getEligibleKeyOrderIds,
   revokeActivationKey,
   deleteActivationKey,
   activateKeyWithTransaction,

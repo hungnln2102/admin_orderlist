@@ -33,6 +33,7 @@
     "multer": "^2.5.0",
     "node-cron": "^4.6.0",
     "pg": "^8.23.1",
+    "redis": "^4.7.1",
     "sanitize-html": "^2.18.2"
   },
   "devDependencies": {

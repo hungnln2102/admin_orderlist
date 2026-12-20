@@ -27,6 +27,7 @@ const ALLOCATION_TYPE = Object.freeze({
   PERSONAL_DEBT: "PERSONAL_DEBT",     // Gán vào Khoản nợ cá nhân
   INSTALLMENT: "INSTALLMENT",         // Gán vào Khoản trả góp
   CREDIT: "CREDIT",                   // Gán vào ví credit hoàn tiền
+  REFUND_CREDIT: "REFUND_CREDIT",     // Chi tất toán credit đã phát hành
   OTHER: "OTHER",                     // Khác
 });
 

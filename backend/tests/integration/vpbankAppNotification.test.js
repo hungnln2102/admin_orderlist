@@ -14,6 +14,14 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
   const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
   const { processEmailMessageInTrx } = require("@/domains/finance/services/vpbankEmailIngestionService");
 
+  const { activateVpbankBaselineInTrx } = require("@/domains/finance/services/vpbankBalanceSource");
+
+  function activate(trx, accountId, balance) {
+    return activateVpbankBaselineInTrx(trx, accountId, {
+      balance, observedAt: "2026-12-01T00:00:00Z", evidenceId: "bank-fixture", verifiedBy: "integration",
+    });
+  }
+
   test.after(() => db.destroy());
 
   test("transfer email enriches an App log in either arrival order without changing its ledger", async () => {
@@ -25,6 +33,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         account_number: number, bank_bin: "970432", bank_short_code: "VPB",
         bank_display_name: "VPBank", balance: 200000, is_active: true, is_deleted: false,
       }))).returning("id");
+      await activate(trx, account.id, 200000);
+      let expectedBalance = 200000;
       const [learned, keyword, manual, archived] = await trx(TABLES.PERSONAL_SPENDING_CATEGORIES)
         .insert(["learned", "keyword", "manual", "archived"].map((name) => ({
           name: `VPBank fixture ${name}`, code: `vpbank_fixture_${name}`, is_active: name !== "archived",
@@ -82,7 +92,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           accountMask: accountNumber, direction, amount: 10000, content: "fixturekeyword",
           balance: 190000 + index * 10000 - offset,
           occurredAt: new Date(new Date(time).getTime() + 3000 + offset).toISOString(),
-          ...(scenario.incoming ? { bankReference: reference } : {}),
+          ...(!scenario.ambiguous ? { bankReference: reference } : {}),
         }));
         if (scenario.incoming) await email();
         const result = await app();
@@ -103,7 +113,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         const transfers = await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", account.id);
         assert.equal(transfers.length, index + (index >= 2 ? 2 : 1));
         const current = await trx(TABLES.FINANCIAL_ACCOUNTS).where("id", account.id).first();
-        assert.equal(Number(current.balance), 190000 + index * 10000 - (scenario.ambiguous ? 1000 : 0), scenario.name);
+        expectedBalance += (isOutgoing ? -10000 : 10000) * (scenario.ambiguous ? 2 : 1);
+        assert.equal(Number(current.balance), expectedBalance, scenario.name);
       }
       throw rollback;
     }), (error) => {
@@ -158,9 +169,14 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       }).returning("id");
       const shopId = Number(shopAcc.id || shopAcc);
       createdAccountIds.push(shopId);
+      await withTransaction(async (trx) => {
+        await activate(trx, personalId, 1250000);
+        await activate(trx, shopId, 500000);
+      });
 
       // 1. Biến động trừ tiền trên tài khoản cá nhân: dùng số dư từ thông báo làm nguồn sự thật
       const fp1 = crypto.randomBytes(16).toString("hex");
+      const firstReference = "VPB" + fp1;
       const t1 = new Date("2026-12-03T08:44:08+07:00").getTime();
       const firstResult = await processVpbankAppNotification({
         accountMask: personalMask,
@@ -170,16 +186,17 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         content: "GrabFood an trua test",
         receivedAt: t1,
         fingerprint: fp1,
+        bankReference: firstReference,
       });
 
       assert.equal(firstResult.applied, true);
       assert.equal(firstResult.duplicate, false);
       assert.equal(firstResult.financialAccountId, personalId);
-      assert.equal(firstResult.balanceAfter, 1180000);
+      assert.equal(firstResult.balanceAfter, 1200000);
       assert.equal(firstResult.receiptId, null);
 
       const personalAfter1 = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
-      assert.equal(Number(personalAfter1.balance), 1180000);
+      assert.equal(Number(personalAfter1.balance), 1200000);
       assert.equal(Number(personalAfter1.total_withdrawn), 50000);
 
       const log1 = await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
@@ -199,7 +216,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         amount: 50000,
         balance: 1180000,
         occurredAt: new Date(t1 - 1000).toISOString(),
-        bankReference: "VPBEMAIL123",
+        bankReference: firstReference,
       });
       const emailMatch = await withTransaction((trx) =>
         applyVpbankBankMovementInTrx(trx, personalId, { ...emailEvidence, fromEmail: true }));
@@ -216,6 +233,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         content: "GrabFood an trua test",
         receivedAt: t1,
         fingerprint: fp1,
+        bankReference: firstReference,
       });
       assert.equal(dupResult.applied, true);
       assert.equal(dupResult.duplicate, true);
@@ -235,10 +253,9 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         fingerprint: fpLate,
       });
       assert.equal(lateResult.applied, true);
-      assert.equal(lateResult.lateAlreadyCovered, true);
-      assert.equal(lateResult.balanceAfter, 1180000);
+      assert.equal(lateResult.balanceAfter, 1300000);
       const personalAfterLate = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
-      assert.equal(Number(personalAfterLate.balance), 1180000);
+      assert.equal(Number(personalAfterLate.balance), 1300000);
 
       await Promise.all([
         processVpbankAppNotification({
@@ -251,14 +268,14 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       const personalAfterConcurrent = await db(TABLES.FINANCIAL_ACCOUNTS)
         .where(COLS.FINANCIAL_ACCOUNTS.ID, personalId)
         .first();
-      assert.equal(Number(personalAfterConcurrent.balance), 1190000);
+      assert.equal(Number(personalAfterConcurrent.balance), 1310000);
       assert.equal(Number(personalAfterConcurrent.total_received), 120000);
       assert.equal(Number(personalAfterConcurrent.total_withdrawn), 60000);
 
       for (const [index, fromEmail] of [false, true].entries()) {
         const interest = validateAndNormalizePayload({
           accountMask: personalAccNum,
-          direction: "in",
+          direction: fromEmail ? "out" : "in",
           amount: 8063,
           balance: 1190000 + (index + 1) * 8063,
           content: "VPBank daily interest",
@@ -312,9 +329,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         });
       const earlyShop = await notifyShop(t1 - 120000, 600000);
       const middleShop = await notifyShop(t1 - 60000, 650000);
-      assert.equal(earlyShop.lateAlreadyCovered, true);
-      assert.equal(middleShop.lateAlreadyCovered, true);
-      assert.equal(middleShop.balanceAfter, 700000);
+      assert.equal(earlyShop.balanceAfter, 710000);
+      assert.equal(middleShop.balanceAfter, 720000);
 
       const concurrentFingerprint = crypto.randomBytes(16).toString("hex");
       const concurrent = await Promise.all([
@@ -323,7 +339,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       ]);
       assert.equal(concurrent.filter((result) => result.duplicate).length, 1);
       const shopAfter = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, shopId).first();
-      assert.equal(Number(shopAfter.balance), 710000);
+      assert.equal(Number(shopAfter.balance), 730000);
       assert.equal(Number(shopAfter.total_received), 230000);
 
       for (const [index, appFirst] of [true, false].entries()) {
@@ -334,7 +350,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         });
         const sepay = () => processPaymentWebhook({
           id: reference, gateway: "VPBank", accountNumber: shopAccNum, referenceCode: reference,
-          transferAmount: 10001, transferType: "in", transactionDate: "2026-12-03",
+          transferAmount: 10001, transferType: "in", transactionDate: new Date(t1 + (index + 3) * 60000).toISOString(),
         });
         const first = await (appFirst ? notify() : sepay());
         const second = await (appFirst ? sepay() : notify());
@@ -344,7 +360,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         const ledgers = await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where({ receipt_id: first.receiptId });
         assert.equal(ledgers.length, 1);
         const account = await db(TABLES.FINANCIAL_ACCOUNTS).where({ id: shopId }).first();
-        assert.equal(Number(account.balance), 730000 + index);
+        assert.equal(Number(account.balance), 730000 + 10001 * (index + 1));
         assert.equal(Number(account.total_received), 230000 + 10001 * (index + 1));
       }
 

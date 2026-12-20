@@ -64,8 +64,17 @@ async function processInboundReceiptInTrx({
   noteContent,
   bankTransactionId,
   referenceCode,
+  account,
+  movement,
 }) {
-  const creditRes = await creditFinancialAccount(trx, {
+  account ??= await resolveWebhookAccount(trx, payload.accountNumber, gateway);
+  const linkedAccountId = receipt[COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID];
+  if (account?.[COLS.FINANCIAL_ACCOUNTS.ACCOUNT_SCOPE] !== "SHOP"
+    || (linkedAccountId != null && String(linkedAccountId) !== String(account.id))) {
+    return { success: true, matched: false, receiptId, reason: "ACCOUNT_NOT_RESOLVED" };
+  }
+  const creditRes = movement ? { accountId: account.id, skipped: !movement.applied || movement.duplicate } : await creditFinancialAccount(trx, {
+    accountId: account.id,
     accountNumber: payload.accountNumber || payload.receiver || null,
     gateway,
     accountScope: "SHOP",
@@ -101,9 +110,7 @@ async function processInboundReceiptInTrx({
   else batchQuery.where(batchColumns.TOTAL_AMOUNT, transferAmount);
 
   const batchCandidates = await batchQuery.orderBy(batchColumns.ID).forUpdate();
-  const verifiedAccount = batchCandidates.length && receivingAccountId != null
-    ? await resolveWebhookAccount(trx, payload.accountNumber || payload.receiver, gateway)
-    : null;
+  const verifiedAccount = account;
   const eligibleBatches = batchCandidates.filter((batch) =>
     verifiedAccount?.is_active && String(verifiedAccount.id) === String(receivingAccountId) &&
     Number(batch[batchColumns.TOTAL_AMOUNT]) === transferAmount &&

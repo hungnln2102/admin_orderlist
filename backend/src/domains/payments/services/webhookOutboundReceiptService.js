@@ -20,7 +20,9 @@ async function processOutboundReceiptInTrx({
   isReplay = false,
 }) {
   const outgoingAccount = await resolveWebhookAccount(trx, payload.accountNumber, gateway);
-  if (!outgoingAccount || (isReplay && !outgoingAccount[COLS.FINANCIAL_ACCOUNTS.IS_ACTIVE])) {
+  const linkedAccountId = receipt[COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID];
+  if (outgoingAccount?.[COLS.FINANCIAL_ACCOUNTS.ACCOUNT_SCOPE] !== "SHOP"
+    || (linkedAccountId != null && String(linkedAccountId) !== String(outgoingAccount.id))) {
     return { success: true, matched: false, receiptId, transferType: TRANSFER_TYPE.OUT, amount: transferAmount, reason: "ACCOUNT_NOT_RESOLVED" };
   }
   const debit = await debitFinancialAccount(trx, {

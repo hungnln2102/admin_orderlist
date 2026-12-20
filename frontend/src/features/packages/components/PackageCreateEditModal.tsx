@@ -19,6 +19,7 @@ import { externalApiClient } from "@/features/external-api/api/externalApiClient
 import type { Provider } from "@/features/external-api/hooks/useExternalApiConfig";
 import type { PortalSlotItem } from "@/features/external-api/types";
 import { PackageItem, PackageFormData, PackageCategory } from "../types";
+import { warehouseRequest, WarehouseTag } from "@/features/warehouse/api/warehouseResources";
 
 interface PackageCreateEditModalProps {
   open: boolean;
@@ -44,6 +45,12 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
   onSubmit,
 }) => {
   const [currentCategory, setCurrentCategory] = useState<string>("");
+  const [sources, setSources] = useState<Array<{ id: string; account: string; productName: string; tags: WarehouseTag[] }>>([]);
+  const [sourceError, setSourceError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    warehouseRequest<typeof sources>("/resource-sources").then(setSources).catch((e) => setSourceError(e.message));
+  }, [open]);
   const [hasStorageAccount, setHasStorageAccount] = useState<boolean>(false);
   const [otpSlots, setOtpSlots] = useState<PortalSlotItem[]>([]);
   const [otpProviders, setOtpProviders] = useState<Provider[]>([]);
@@ -78,7 +85,7 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
       const matchedCat = categoriesList.find(
         (c) => c.name.toLowerCase() === initialCat.toLowerCase()
       );
-      const isReq = Boolean(matchedCat?.requiresStorage || formData.storageAccountInfo);
+      const isReq = Boolean(matchedCat?.requiresStorage || formData.storageAccountInfo || formData.storageTotal);
       setHasStorageAccount(isReq);
     }
   }, [open, selectedCategory, categoriesList, formData.category, formData.storageAccountInfo]);
@@ -93,6 +100,7 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
     onFormChange({
       ...formData,
       category: catName,
+      accountSlotId: undefined,
       name: formData.name ? formData.name : catName,
     });
   };
@@ -143,6 +151,20 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          <p className="rounded-lg bg-cyan-500/10 p-2 text-cyan-200">Tài khoản gốc của gói kho là tài khoản dùng để đối chiếu với cột slot trên đơn. Tài khoản liên kết chỉ cung cấp dịch vụ/tài nguyên nguồn.</p>
+          <div className="space-y-2 rounded-xl border border-cyan-500/30 bg-slate-950/50 p-3">
+            <label className="block font-semibold text-cyan-200">Dịch vụ nguồn trong Kho Hàng</label>
+            <CustomSelect ariaLabel="Dịch vụ nguồn trong Kho Hàng" value={formData.accountSlotId || String(editingItem?.warehouseSlotId || "")}
+              onChange={(accountSlotId) => {
+                const source = sources.find((s) => String(s.id) === accountSlotId); if (!source) return;
+                const linked = Boolean(categoriesList.find((c) => c.name === currentCategory)?.requiresStorage);
+                onFormChange({ ...formData, accountSlotId, ...(linked ? { storageAccountInfo: source.account } : { accountInfo: source.account }) });
+              }}
+              options={sources.filter((s) => s.productName === currentCategory).map((s) => ({ value: String(s.id),
+                label: `${s.account} · ${s.tags.map((t) => t.kind === "resource" ? `${t.value} ${t.unit}` : t.name).join(", ") || "Chưa có tag"}` }))}
+              placeholder="Chọn dịch vụ nguồn để tự nhận tài nguyên" searchable />
+            <p className="text-slate-400">Tổng tài nguyên kế thừa từ nguồn. Đổi nguồn giữ nguyên định mức của các gói bán.</p>
+          </div>
           {/* ════ BỐ CỤC 2 CỘT NGANG (HORIZONTAL FORM LAYOUT) ════ */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4.5">
             {/* ══════ CỘT TRÁI: THÔNG TIN GÓI & TÀI KHOẢN GỐC & PROVIDER ══════ */}
@@ -205,7 +227,7 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
                   </label>
                   <SearchableCombobox
                     value={formData.accountInfo}
-                    onChange={(val) => onFormChange({ ...formData, accountInfo: val })}
+                    onChange={(val) => onFormChange({ ...formData, accountInfo: val, accountSlotId: undefined })}
                     options={warehouseAccounts}
                     placeholder="Chọn hoặc nhập username/email kho (VD: stock_canva@gmail.com)"
                     required
@@ -447,7 +469,7 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
                         </label>
                         <SearchableCombobox
                           value={formData.storageAccountInfo || ""}
-                          onChange={(val) => onFormChange({ ...formData, storageAccountInfo: val })}
+                          onChange={(val) => onFormChange({ ...formData, storageAccountInfo: val, accountSlotId: undefined })}
                           options={warehouseAccounts}
                           placeholder="Chọn/nhập tài khoản (VD: storage@gmail.com)"
                           required
@@ -463,13 +485,11 @@ export const PackageCreateEditModal: React.FC<PackageCreateEditModalProps> = ({
                         <label className="block text-slate-300 mb-1 font-medium">
                           Tổng Dung Lượng
                         </label>
-                        <input
-                          type="text"
-                          placeholder="Ví dụ: 2000 GB, 2 TB..."
-                          value={formData.storageTotal || ""}
-                          onChange={(e) => onFormChange({ ...formData, storageTotal: e.target.value })}
-                          className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-3 py-2 text-amber-300 font-bold font-mono focus:outline-none focus:border-amber-400"
-                        />
+                        <p className="rounded-xl border border-amber-500/40 bg-slate-950 p-3 text-amber-200">
+                          {sources.filter((s) => s.account.toLowerCase() === (formData.storageAccountInfo || "").trim().toLowerCase() && s.productName === currentCategory)
+                            .flatMap((s) => s.tags.filter((t) => t.kind === "resource").map((t) => `${t.resource_key}: ${Number(t.value).toLocaleString("vi-VN")} ${t.unit}`)).join(" · ") || "Chưa có tag tài nguyên trên nguồn đã chọn"}
+                        </p>
+                        {sourceError && <p className="text-rose-300">{sourceError}</p>}
                       </div>
                     </div>
                   </div>

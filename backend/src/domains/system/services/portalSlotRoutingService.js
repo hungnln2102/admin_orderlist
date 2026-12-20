@@ -1,3 +1,4 @@
+const { termLabelSql } = require("@/domains/products/services/catalogTermQuery");
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
@@ -5,7 +6,7 @@ const { getProviderConfig } = require("../providers/registry");
 
 const PN = COLS.PRODUCT_NAMES;
 const PRD = COLS.PRODUCT;
-const V = COLS.VARIANT;
+const V = COLS.PACKAGE_TERM;
 const SS = COLS.ACCOUNT_SLOTS;
 const ACC = COLS.ACCOUNTS;
 const RR = COLS.PORTAL_SLOT_ROUTING_RULES;
@@ -21,23 +22,24 @@ async function listRoutingRules() {
     db(TABLES.PORTAL_SLOT_ROUTING_RULES + " as r")
       .leftJoin(TABLES.PRODUCT_NAMES + " as pn", "pn." + PN.ID, "r." + RR.PRODUCT_NAME_ID)
       .leftJoin(TABLES.SUPPLIER + " as s", "s." + SUP.ID, "r." + RR.SUPPLIER_ID)
-      .leftJoin(TABLES.VARIANT + " as v", "v." + V.ID, "r." + RR.VARIANT_ID)
+      .leftJoin(TABLES.PACKAGE_TERM + " as v", "v." + V.ID, "r." + RR.PACKAGE_TERM_ID)
+      .leftJoin(TABLES.PRODUCT_PACKAGE + " as pkg", `pkg.${COLS.PRODUCT_PACKAGE.ID}`, `v.${V.PACKAGE_ID}`)
       .select(
         "r." + RR.ID + " as id",
         "r." + RR.SLOT_KEY + " as slot_key",
         "r." + RR.PRODUCT_NAME_ID + " as product_name_id",
         "r." + RR.SUPPLIER_ID + " as supplier_id",
-        "r." + RR.VARIANT_ID + " as variant_id",
+        "r." + RR.PACKAGE_TERM_ID + " as variant_id",
         "r." + RR.PROVIDER_KEY + " as provider_key",
         "r." + RR.IS_ACTIVE + " as is_active",
         "r." + RR.CREATED_AT + " as created_at",
         "r." + RR.UPDATED_AT + " as updated_at",
         "pn." + PN.NAME + " as product_name",
         "s." + SUP.SUPPLIER_NAME + " as supplier_name",
-        "v." + V.VARIANT_NAME + " as variant_name",
-        "v." + V.DISPLAY_NAME + " as variant_display_name"
+        `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`,
+        db.raw(`${termLabelSql()} as variant_display_name`)
       )
-      .whereNotNull("r." + RR.VARIANT_ID)
+      .whereNotNull("r." + RR.PACKAGE_TERM_ID)
       .orderBy("r." + RR.ID, "asc")
       .catch((err) => {
         console.warn("[ProductApi Service] Lỗi query portal_slot_routing_rules:", err.message);
@@ -52,21 +54,22 @@ async function listRoutingRules() {
         return [];
       }),
     db(TABLES.SUPPLIER_COST + " as sc")
-      .join(TABLES.VARIANT + " as v", "v." + V.ID, "sc." + SC.VARIANT_ID)
+      .join(TABLES.PACKAGE_TERM + " as v", "v." + V.ID, "sc." + SC.PACKAGE_TERM_ID)
       .join(TABLES.SUPPLIER + " as s", "s." + SUP.ID, "sc." + SC.SUPPLIER_ID)
-      .leftJoin(TABLES.PRODUCT + " as p", "p." + PRD.ID, "v." + V.PRODUCT_ID)
+      .join(TABLES.PRODUCT_PACKAGE + " as pkg", `pkg.${COLS.PRODUCT_PACKAGE.ID}`, "v." + V.PACKAGE_ID)
+      .leftJoin(TABLES.PRODUCT + " as p", "p." + PRD.ID, `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
       .where("s." + SUP.ACTIVE_SUPPLY, true)
       .select(
         "sc." + SC.ID + " as supplier_cost_id",
         "sc." + SC.SUPPLIER_ID + " as supplier_id",
         "v." + V.ID + " as variant_id",
-        "v." + V.PRODUCT_ID + " as product_id",
+        `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID} as product_id`,
         "p." + PRD.PACKAGE_NAME + " as product_name",
-        "v." + V.VARIANT_NAME + " as variant_name",
-        "v." + V.DISPLAY_NAME + " as variant_display_name",
+        `pkg.${COLS.PRODUCT_PACKAGE.NAME} as variant_name`,
+        db.raw(`${termLabelSql()} as variant_display_name`),
         "v." + V.IS_ACTIVE + " as is_active"
       )
-      .orderBy("v." + V.DISPLAY_NAME, "asc")
+      .orderByRaw(termLabelSql())
       .catch((err) => {
         console.warn("[ProductApi Service] Lỗi query supplierVariants:", err.message);
         return [];
@@ -128,10 +131,10 @@ async function saveRoutingRuleVariants({ slotKey, supplierId, providerKey, varia
 
   return withTransaction(async (trx) => {
     const validVariants = await trx(TABLES.SUPPLIER_COST + " as sc")
-      .join(TABLES.VARIANT + " as v", "v." + V.ID, "sc." + SC.VARIANT_ID)
+      .join(TABLES.PACKAGE_TERM + " as v", "v." + V.ID, "sc." + SC.PACKAGE_TERM_ID)
       .where("sc." + SC.SUPPLIER_ID, suppId)
-      .whereIn("sc." + SC.VARIANT_ID, uniqueVariantIds)
-      .select("sc." + SC.VARIANT_ID + " as variant_id");
+      .whereIn("sc." + SC.PACKAGE_TERM_ID, uniqueVariantIds)
+      .select("sc." + SC.PACKAGE_TERM_ID + " as variant_id");
     const validIds = new Set(validVariants.map((variant) => Number(variant.variant_id)));
     if (validIds.size !== uniqueVariantIds.length) {
       throw new Error("Có variant không thuộc NCC đã chọn hoặc đã ngừng hoạt động.");
@@ -143,12 +146,12 @@ async function saveRoutingRuleVariants({ slotKey, supplierId, providerKey, varia
         [RR.SUPPLIER_ID]: suppId,
         [RR.PROVIDER_KEY]: provKey,
       })
-      .whereNotNull(RR.VARIANT_ID)
+      .whereNotNull(RR.PACKAGE_TERM_ID)
       .forUpdate();
-    const existingByVariantId = new Map(existing.map((rule) => [Number(rule[RR.VARIANT_ID]), rule]));
+    const existingByVariantId = new Map(existing.map((rule) => [Number(rule[RR.PACKAGE_TERM_ID]), rule]));
 
     const idsToDelete = existing
-      .filter((rule) => !validIds.has(Number(rule[RR.VARIANT_ID])))
+      .filter((rule) => !validIds.has(Number(rule[RR.PACKAGE_TERM_ID])))
       .map((rule) => Number(rule[RR.ID]));
     if (idsToDelete.length > 0) {
       await trx(TABLES.PORTAL_SLOT_ROUTING_RULES).whereIn(RR.ID, idsToDelete).delete();
@@ -165,7 +168,7 @@ async function saveRoutingRuleVariants({ slotKey, supplierId, providerKey, varia
       await trx(TABLES.PORTAL_SLOT_ROUTING_RULES).insert({
         [RR.SLOT_KEY]: cleanSlotKey,
         [RR.SUPPLIER_ID]: suppId,
-        [RR.VARIANT_ID]: variantId,
+        [RR.PACKAGE_TERM_ID]: variantId,
         [RR.PROVIDER_KEY]: provKey,
         [RR.IS_ACTIVE]: isActive !== false,
         [RR.CREATED_AT]: trx.fn.now(),
@@ -188,7 +191,7 @@ async function updateRoutingRule(ruleId, { isActive } = {}) {
 
   return withTransaction(async (trx) => {
     const existing = await trx(TABLES.PORTAL_SLOT_ROUTING_RULES).where(RR.ID, id).first();
-    if (!existing || !existing[RR.VARIANT_ID]) throw new Error("Không tìm thấy quy tắc variant #" + id + ".");
+    if (!existing || !existing[RR.PACKAGE_TERM_ID]) throw new Error("Không tìm thấy quy tắc variant #" + id + ".");
     await trx(TABLES.PORTAL_SLOT_ROUTING_RULES)
       .where(RR.ID, id)
       .update({ [RR.IS_ACTIVE]: isActive, [RR.UPDATED_AT]: trx.fn.now() });
@@ -202,7 +205,7 @@ async function deleteRoutingRule(ruleId) {
 
   return withTransaction(async (trx) => {
     const existing = await trx(TABLES.PORTAL_SLOT_ROUTING_RULES).where(RR.ID, id).first();
-    if (!existing || !existing[RR.VARIANT_ID]) throw new Error("Không tìm thấy quy tắc variant #" + id + ".");
+    if (!existing || !existing[RR.PACKAGE_TERM_ID]) throw new Error("Không tìm thấy quy tắc variant #" + id + ".");
     await trx(TABLES.PORTAL_SLOT_ROUTING_RULES).where(RR.ID, id).delete();
     return { success: true, message: "Đã xóa liên kết variant." };
   });
@@ -220,7 +223,7 @@ async function deleteSupplierVariant({ supplierCostId, supplierId, variantId }) 
       const found = await trx(TABLES.SUPPLIER_COST)
         .where({
           [SC.SUPPLIER_ID]: targetSupplierId,
-          [SC.VARIANT_ID]: targetVariantId,
+          [SC.PACKAGE_TERM_ID]: targetVariantId,
         })
         .first();
       if (found) {
@@ -238,7 +241,7 @@ async function deleteSupplierVariant({ supplierCostId, supplierId, variantId }) 
     }
 
     targetSupplierId = Number(scRow[SC.SUPPLIER_ID]);
-    targetVariantId = Number(scRow[SC.VARIANT_ID]);
+    targetVariantId = Number(scRow[SC.PACKAGE_TERM_ID]);
 
     // Xóa trong supplier_cost qua productService để phát Domain Events đầy đủ
     await deleteSupplierCost(targetScId);
@@ -247,7 +250,7 @@ async function deleteSupplierVariant({ supplierCostId, supplierId, variantId }) 
     await trx(TABLES.PORTAL_SLOT_ROUTING_RULES)
       .where({
         [RR.SUPPLIER_ID]: targetSupplierId,
-        [RR.VARIANT_ID]: targetVariantId,
+        [RR.PACKAGE_TERM_ID]: targetVariantId,
       })
       .delete();
 
@@ -458,7 +461,7 @@ async function findRoutingProviderForInput({ slotKey, input }) {
     .where({
       [RR.SLOT_KEY]: slotKey,
       [RR.SUPPLIER_ID]: supplierId,
-      [RR.VARIANT_ID]: variantId,
+      [RR.PACKAGE_TERM_ID]: variantId,
       [RR.IS_ACTIVE]: true,
     })
     .orderBy(RR.ID, "asc");

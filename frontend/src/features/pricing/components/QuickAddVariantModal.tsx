@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Clock, AlertCircle } from "lucide-react";
-import { BaseModal, CurrencyInputVN } from "@/shared/components";
+import { BaseModal, CurrencyInputVN, CustomSelect } from "@/shared/components";
 import { PricingGroup, QuickAddVariantPayload } from "../types";
-import { composeVariantNamesForGroup } from "../utils/variantGroup";
+
 
 interface QuickAddVariantModalProps {
   group: PricingGroup | null;
@@ -21,6 +21,7 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
   submitting,
 }) => {
   const [monthsInput, setMonthsInput] = useState<string>("1");
+  const [unit, setUnit] = useState<"day" | "month">("month");
   const [basePrice, setBasePrice] = useState<number>(0);
   const [ctvPrice, setCtvPrice] = useState<number>(0);
   const [retailPrice, setRetailPrice] = useState<number>(0);
@@ -31,6 +32,7 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
     if (!group) return;
     const nextMonth = SUGGESTED_MONTHS.find((m) => !group.existingMonths.includes(m)) ?? 1;
     setMonthsInput(String(nextMonth));
+    setUnit("month");
     setBasePrice(0);
     setCtvPrice(0);
     setRetailPrice(0);
@@ -39,35 +41,34 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
   }, [group?.groupKey]);
 
   const parsedMonths = useMemo(() => {
-    const n = parseInt(monthsInput, 10);
-    return Number.isFinite(n) && n > 0 ? n : 0;
+    const n = Number(monthsInput);
+    return /^[1-9]\d*$/.test(monthsInput) && Number.isSafeInteger(n) && n <= 2147483647 ? n : 0;
   }, [monthsInput]);
 
   const isDuplicateMonth = Boolean(
-    group && parsedMonths > 0 && group.existingMonths.includes(parsedMonths)
+    group && parsedMonths > 0 && group.variants.some((v) => v.duration_unit === unit && v.duration_value === parsedMonths)
   );
 
   const composed = useMemo(() => {
     if (!group || parsedMonths <= 0) return null;
-    return composeVariantNamesForGroup(group, parsedMonths);
-  }, [group, parsedMonths]);
+    return { variant_name: group.groupLabel, display_name: `${group.groupLabel} · ${parsedMonths} ${unit === "month" ? "tháng" : "ngày"}` };
+  }, [group, parsedMonths, unit]);
 
   const hasAnyPrice = retailPrice > 0 || ctvPrice > 0 || basePrice > 0;
-  const canSubmit = Boolean(group && !submitting && parsedMonths > 0 && hasAnyPrice);
+  const canSubmit = Boolean(group && !submitting && parsedMonths > 0 && !isDuplicateMonth && hasAnyPrice);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!group || !composed || parsedMonths <= 0) return;
     onSubmit({
       group,
-      months: parsedMonths,
+      duration_value: parsedMonths,
+      duration_unit: unit,
       base_price: basePrice,
       ctv_price: ctvPrice,
       retail_price: retailPrice,
       student_price: studentPrice,
       promo_price: promoPrice,
-      variant_name: composed.variant_name,
-      display_name: composed.display_name,
     });
   };
 
@@ -86,7 +87,7 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
       title={group ? `Thêm Mốc Thời Hạn · ${group.groupLabel}` : "Thêm Mốc Thời Hạn"}
       subtitle={
         group
-          ? `Chỉ cần nhập số tháng và giá tiền — tên mã tự ghép theo nhóm ${group.groupPrefix}`
+          ? `Nhập thời hạn và giá tiền cho gói ${group.groupPrefix}`
           : undefined
       }
       footer={
@@ -115,11 +116,11 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-slate-200 font-bold flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Số tháng *</span>
+              <span>Thời hạn *</span>
             </label>
             <div className="flex flex-wrap items-center gap-1.5">
-              {SUGGESTED_MONTHS.map((m) => {
-                const exists = group?.existingMonths.includes(m);
+              {(unit === "month" ? SUGGESTED_MONTHS : [7, 15, 30, 60, 90]).map((m) => {
+                const exists = group?.variants.some((v) => v.duration_unit === unit && v.duration_value === m);
                 const selected = parsedMonths === m;
                 return (
                   <button
@@ -135,7 +136,7 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
                     }`}
                     title={exists ? `Mốc ${m} tháng đã có trong nhóm` : `Chọn nhanh ${m} tháng`}
                   >
-                    {m}T{exists ? " ✓" : ""}
+                    {m}{unit === "month" ? "T" : "N"}{exists ? " ✓" : ""}
                   </button>
                 );
               })}
@@ -146,7 +147,7 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
             <input
               type="number"
               min={1}
-              max={120}
+              max={2147483647}
               step={1}
               required
               value={monthsInput}
@@ -154,21 +155,20 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
               placeholder="VD: 1, 3, 6, 12, 24..."
               className="w-36 bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-slate-100 font-mono font-bold focus:outline-none focus:border-cyan-500"
             />
-            <span className="text-slate-400">
-              {parsedMonths > 0 ? `Quy đổi: ${parsedMonths} tháng (--${parsedMonths}m)` : "Nhập số tháng > 0"}
-            </span>
+            <CustomSelect value={unit} onChange={(value) => setUnit(value as "day" | "month")}
+              options={[{ value: "month", label: "Tháng" }, { value: "day", label: "Ngày" }]} size="sm" />
           </div>
 
           {isDuplicateMonth && (
             <div className="flex items-center gap-1.5 text-amber-300 text-xs">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>Nhóm này đã có mốc {parsedMonths} tháng (vẫn tạo được nếu bạn muốn thêm gói riêng).</span>
+              <span>Nhóm này đã có mốc {parsedMonths} {unit === "month" ? "tháng" : "ngày"}. Hãy sửa giá tại dòng hiện có.</span>
             </div>
           )}
 
           {composed && (
             <div className="pt-2 border-t border-slate-800/80 text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>Tự ghép:</span>
+              <span>Thời hạn mới:</span>
               <code className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-cyan-300 font-mono">
                 {composed.display_name}
               </code>

@@ -1,4 +1,5 @@
 import { TablePagination } from "@/shared/components/TablePagination";
+import { CreditRefundModal } from '@/features/credits/components/CreditRefundModal';
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Search,
@@ -23,6 +24,7 @@ interface CreditNote {
   available_amount: number;
   applied_total: number;
   applied_count: number;
+  refunded_total?: number;
   status: string;
   note: string | null;
   issued_at: string | null;
@@ -57,6 +59,9 @@ interface CreditApplicationResponse {
     applied_amount: number;
     remaining_amount: number;
     applied_at: string;
+    kind?: 'ORDER'|'REFUND';
+    receipt_id?: number|null;
+    financial_account_name?: string|null;
   }[];
   pagination: CreditResponse["pagination"];
 }
@@ -115,6 +120,8 @@ export const CreditPage: React.FC = () => {
   const [loadingAvailable, setLoadingAvailable] = useState(false);
   const [loadingUnavailable, setLoadingUnavailable] = useState(false);
   const [selectedCredit, setSelectedCredit] = useState<CreditNote | null>(null);
+  const [refundCredit,setRefundCredit]=useState<CreditNote|null>(null);
+  const [historyVersion,setHistoryVersion]=useState(0);
   const [showHistory, setShowHistory] = useState(true);
   const [history, setHistory] = useState<CreditApplicationResponse | null>(null);
   const [historyError, setHistoryError] = useState(false);
@@ -197,7 +204,7 @@ export const CreditPage: React.FC = () => {
         if (!controller.signal.aborted) setHistoryLoading(false);
       });
     return () => controller.abort();
-  }, [showHistory, historyPage, historySearch]);
+  }, [showHistory, historyPage, historySearch, historyVersion]);
 
   // Debounced search
   useEffect(() => {
@@ -298,7 +305,7 @@ export const CreditPage: React.FC = () => {
                 </td>
                 <td className="px-4 py-3 text-center">
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(item.status, item.is_available)} bg-white/[0.05]`}>
-                    {statusLabel(item.status, item.is_available)}
+                    {Number(item.refunded_total)>0&&!item.is_available?'Đã tất toán':statusLabel(item.status, item.is_available)}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-center">
@@ -321,6 +328,7 @@ export const CreditPage: React.FC = () => {
                         <button
                           className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-emerald-400 transition-colors"
                           title="Xác nhận hoàn"
+                          onClick={()=>setRefundCredit(item)}
                         >
                           <CheckCircle size={15} />
                         </button>
@@ -369,6 +377,7 @@ export const CreditPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center justify-end pt-2 border-t border-white/[0.06]">
+                {showActions&&<button title="Xác nhận hoàn" onClick={()=>setRefundCredit(item)} className="mr-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs font-medium">Xác nhận hoàn</button>}
                 <button
                   onClick={() => setSelectedCredit(item)}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
@@ -488,8 +497,8 @@ export const CreditPage: React.FC = () => {
                   <thead className="border-b border-white/[0.06] text-xs uppercase text-zinc-400">
                     <tr>
                       <th scope="col" className="px-4 py-3">Mã credit gốc</th>
-                      <th scope="col" className="px-4 py-3">Đơn nhận credit</th>
-                      <th scope="col" className="px-4 py-3 text-right">Số tiền đã áp dụng</th>
+                      <th scope="col" className="px-4 py-3">Đơn nhận / Biên lai hoàn</th>
+                      <th scope="col" className="px-4 py-3 text-right">Số tiền sử dụng / Hoàn</th>
                       <th scope="col" className="px-4 py-3 text-right">Còn lại sau lần này</th>
                       <th scope="col" className="px-4 py-3">Thời điểm áp dụng</th>
                     </tr>
@@ -498,7 +507,7 @@ export const CreditPage: React.FC = () => {
                     {history.items.map((item) => (
                       <tr key={item.id} className="hover:bg-white/[0.03]">
                         <th scope="row" className="px-4 py-3 font-mono font-semibold text-cyan-400">{item.credit_code}</th>
-                        <td className="px-4 py-3 font-mono text-zinc-200">{item.target_order_code || "—"}</td>
+                        <td className="px-4 py-3 text-zinc-200">{item.kind==='REFUND'?<><span className="text-emerald-400">Hoàn tiền · Biên lai #{item.receipt_id}</span><span className="block text-xs text-zinc-400">{item.financial_account_name||'—'}</span></>:item.target_order_code||'—'}</td>
                         <td className="px-4 py-3 text-right font-mono text-amber-400">{formatCurrency(item.applied_amount)}</td>
                         <td className="px-4 py-3 text-right font-mono text-emerald-400">{formatCurrency(item.remaining_amount)}</td>
                         <td className="px-4 py-3 text-zinc-300">{applicationDateTime.format(new Date(item.applied_at))}</td>
@@ -518,6 +527,7 @@ export const CreditPage: React.FC = () => {
         )}
       </div>
 
+      <CreditRefundModal credit={refundCredit} onClose={()=>setRefundCredit(null)} onSuccess={()=>{void fetchAvailable();void fetchUnavailable();setHistoryVersion(v=>v+1);}} />
       {/* Detail Modal */}
       {selectedCredit && (
         <div
@@ -574,6 +584,7 @@ export const CreditPage: React.FC = () => {
                   <div className="text-xs text-zinc-500 mb-1">Đã áp dụng</div>
                   <div className="text-zinc-300 font-mono">{formatCurrency(selectedCredit.applied_total)} ({selectedCredit.applied_count} lần)</div>
                 </div>
+                <div><div className="text-xs text-zinc-500 mb-1">Đã hoàn tiền</div><div className="text-emerald-400 font-mono">{formatCurrency(selectedCredit.refunded_total||0)}</div></div>
                 <div>
                   <div className="text-xs text-zinc-500 mb-1">Ngày phát hành</div>
                   <div className="text-zinc-300 text-sm">{formatDate(selectedCredit.issued_at)}</div>

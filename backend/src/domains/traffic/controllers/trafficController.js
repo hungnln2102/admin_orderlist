@@ -6,6 +6,7 @@ const { getClientErrorMessage } = require("@/utils/clientError");
  * GET /api/traffic/stats?days=30
  */
 const getTrafficStats = async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   try {
     const rawDays = parseInt(req.query.days, 10);
     const days = !isNaN(rawDays) && rawDays > 0 ? rawDays : 30;

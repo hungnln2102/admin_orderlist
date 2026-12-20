@@ -119,7 +119,7 @@ test("outbound receipt requires one bounded supplier marker and exact debt", asy
         "@/db": { TABLES, COLS },
         "@/domains/wallets/services/walletService": { debitFinancialAccount: () => ({}) },
         "@/domains/finance/services/receiptProfitService": {
-          resolveWebhookAccount: () => ({ id: 10 }), startReceiptProfit: () => { unmatched++; },
+          resolveWebhookAccount: () => ({ id: 10, account_scope: "SHOP" }), startReceiptProfit: () => { unmatched++; },
         },
         [supplierServices + "supplierSettlementService"]: {
           settleSupplierDebtTransaction: (args) => { settled = args; return { settled: true }; },
@@ -134,4 +134,14 @@ test("outbound receipt requires one bounded supplier marker and exact debt", asy
       assert.equal(unmatched, expectedId === null ? 1 : 0);
     });
   }
+});
+
+test("supplier payment rejects a personal account before any debit", async () => {
+  const service = loadService("@/domains/payments/services/webhookOutboundReceiptService", {
+    "@/db": { TABLES, COLS },
+    "@/domains/wallets/services/walletService": { debitFinancialAccount: () => assert.fail("unexpected debit") },
+    "@/domains/finance/services/receiptProfitService": { resolveWebhookAccount: () => ({ id: 10, account_scope: "PERSONAL" }) },
+  });
+  const result = await service.processOutboundReceiptInTrx({ payload: {}, receipt: {}, receiptId: 20, transferAmount: 100 });
+  assert.equal(result.reason, "ACCOUNT_NOT_RESOLVED");
 });

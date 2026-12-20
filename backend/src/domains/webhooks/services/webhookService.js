@@ -2,7 +2,7 @@ const { EVENTS } = require("@/events");
 const { processPaymentWebhook } = require("@/domains/payments/services/webhookPaymentService");
 
 async function handleIncomingWebhook(payload = {}) {
-  const rawAmount = payload.transferAmount ?? payload.amount ?? payload.accumulatedAmount ?? 0;
+  const rawAmount = payload.transferAmount ?? payload.amount;
   const amount = Math.abs(Number(rawAmount) || 0);
   const rawTransferType = String(
     payload.transferType || payload.transfer_type || (Number(rawAmount) < 0 ? "out" : "in")

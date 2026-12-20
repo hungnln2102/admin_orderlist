@@ -71,7 +71,11 @@ const CatalogEditModal = lazy(() =>
   }))
 );
 
-export const WarehousePage: React.FC = () => {
+export interface WarehousePageProps {
+  embedded?: boolean;
+}
+
+export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }) => {
   const notification = useNotification();
 
   const {
@@ -158,7 +162,7 @@ export const WarehousePage: React.FC = () => {
   };
 
   return (
-    <WarehouseProviderCatalog><div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto animate-fadeIn">
+    <WarehouseProviderCatalog><div className={embedded ? "space-y-6 animate-fadeIn" : "p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto animate-fadeIn"}>
       {/* HEADER PAGE */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/40 border border-slate-800/80 p-5 rounded-3xl backdrop-blur-xl shadow-2xl">
         <div className="space-y-1">
@@ -279,6 +283,7 @@ export const WarehousePage: React.FC = () => {
       <WarehouseFilterBar
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        hideTabs={embedded}
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
         categoryFilter={categoryFilter}

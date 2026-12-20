@@ -1,16 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { Layers, X, Plus, List, Sparkles, HardDrive } from "lucide-react";
-import { CustomSelect, ToggleSwitch } from "@/shared/components";
+import { Layers, X, Plus, List, Sparkles } from "lucide-react";
+import { CustomSelect } from "@/shared/components";
 
 interface CategoryModalProps {
   open: boolean;
   categoryName: string;
   catalogNames?: string[];
   isEditing?: boolean;
-  requiresStorage?: boolean;
   onClose: () => void;
   onNameChange: (val: string) => void;
-  onRequiresStorageChange?: (val: boolean) => void;
   onSubmit: () => void;
 }
 
@@ -19,10 +17,8 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
   categoryName,
   catalogNames = [],
   isEditing = false,
-  requiresStorage = false,
   onClose,
   onNameChange,
-  onRequiresStorageChange,
   onSubmit,
 }) => {
   const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
@@ -138,29 +134,6 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
               </p>
             </div>
           )}
-        </div>
-
-        {/* Cấu hình Storage Account */}
-        <div className="pt-3 border-t border-slate-800/80">
-          <label className="flex items-start gap-3 cursor-pointer group">
-            <div className="mt-0.5 shrink-0">
-              <ToggleSwitch
-                checked={requiresStorage}
-                onChange={(checked) => onRequiresStorageChange?.(checked)}
-                variant="cyan"
-                size="sm"
-              />
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-xs font-semibold text-slate-200 group-hover:text-white transition-colors flex items-center gap-1.5">
-                <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
-                Sử dụng tài khoản dung lượng / liên kết (Storage Account)
-              </span>
-              <p className="text-[11px] text-slate-400">
-                Kích hoạt cho các loại gói cần 2 tài khoản (VD: Canva, Google One, Adobe Cloud: 1 tài khoản gốc + 1 tài khoản dung lượng liên kết).
-              </p>
-            </div>
-          </label>
         </div>
 
         {/* Footer Actions */}

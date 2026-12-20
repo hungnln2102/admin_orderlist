@@ -4,6 +4,7 @@ const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { getVietnamDateString } = require("@/utils/time");
 const { matchesPackageOrderRule } = require("../utils/packageMatchRule");
+const { loadConfigMap } = require("./packageVariantConfigService");
 
 function validateProviderBySlot(value, productName) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -28,10 +29,13 @@ function validateProviderBySlot(value, productName) {
   return Object.fromEntries(entries);
 }
 
-async function requirePackageSlot(trx, accountId, nameId, slotId, lock = true) {
+async function requirePackageSlot(trx, accountId, nameId, slotId, lock = true, storageAccountId = null) {
+  const product = await trx(TABLES.PRODUCT_NAMES).where(COLS.PRODUCT_NAMES.ID, nameId).first();
+  const serviceAccountId = product?.requires_storage ? storageAccountId : accountId;
+  if (!serviceAccountId) throw new Error("Gói cần tài khoản liên kết có dịch vụ tương ứng trong Kho Hàng.");
   const S = COLS.ACCOUNT_SLOTS;
   const rows = await trx(TABLES.ACCOUNT_SLOTS)
-    .where({ [S.ACCOUNT_ID]: accountId, [S.NAME_ID]: nameId })
+    .where({ [S.ACCOUNT_ID]: serviceAccountId, [S.NAME_ID]: nameId })
     .modify((query) => { if (slotId) query.where(S.ID, slotId); })
     .modify((query) => { if (lock) query.forUpdate(); }).limit(2);
   if (rows.length !== 1) throw new Error("Gói phải liên kết với đúng một dịch vụ trong Kho Hàng.");
@@ -42,7 +46,7 @@ async function requirePackageSlot(trx, accountId, nameId, slotId, lock = true) {
  * Service lấy danh sách Kho Gói Sản Phẩm từ bảng warehouse.package_products
  * Kết hợp với warehouse.product_names và warehouse.accounts (Tài khoản gốc & Tài khoản liên kết)
  */
-const getPackageProducts = async ({ connection = db, productNameId = null, usageOnly = false, includeUnlinked = false } = {}) => {
+const getPackageProducts = async ({ connection = db, productNameId = null, usageOnly = false, includeUnlinked = false, legacyUsage = false } = {}) => {
   const slot = COLS.ACCOUNT_SLOTS;
   const pack = COLS.PACKAGE_PRODUCT;
   const slotJoin = includeUnlinked && !usageOnly ? "LEFT JOIN" : "JOIN";
@@ -52,18 +56,17 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       acc_slot.${slot.ID} AS warehouse_slot_id,
       pp.product_name_id,
       pn.name AS product_name,
-      pn.product_id AS category_product_id,
       COALESCE(pn.name, 'Khác') AS category,
       pn.requires_storage AS category_requires_storage,
       COALESCE(acc.account_username, 'Tài khoản kho #' || pp.id) AS account_info,
-      COALESCE(acc_slot.password, acc.password) AS password,
-      acc_slot.two_fa,
-      acc_slot.backup_email,
+      COALESCE(CASE WHEN pn.requires_storage THEN main_slot.password ELSE acc_slot.password END, acc.password) AS password,
+      CASE WHEN pn.requires_storage THEN main_slot.two_fa ELSE acc_slot.two_fa END AS two_fa,
+      CASE WHEN pn.requires_storage THEN main_slot.backup_email ELSE acc_slot.backup_email END AS backup_email,
       acc_slot.${slot.EXPIRED_AT} AS warehouse_expired_at,
       acc_slot.${slot.PROVIDER_KEY} AS provider_key,
       pp.${pack.PROVIDER_BY_SLOT} AS provider_by_slot,
       acc_slot.${slot.OTP_ENABLED} AS otp_enabled,
-      ARRAY_REMOVE(ARRAY[NULLIF(BTRIM(acc_slot.${slot.VARIANT_TAG}), '')], NULL) AS variant_tags,
+      ARRAY(SELECT NULLIF(BTRIM(t), '') FROM unnest(string_to_array(COALESCE(acc_slot.${slot.VARIANT_TAG}, ''), ',')) AS t WHERE BTRIM(t) <> '') AS variant_tags,
       storage_acc.account_username AS storage_account_info,
       COALESCE(storage_slot.password, storage_acc.password) AS storage_password,
       storage_slot.two_fa AS storage_two_fa,
@@ -81,6 +84,13 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
     LEFT JOIN ${TABLES.PRODUCT_KEYS} storage_acc ON storage_acc.id = pp.storage_account_id
     LEFT JOIN LATERAL (
       SELECT password, two_fa, backup_email
+      FROM ${TABLES.ACCOUNT_SLOTS}
+      WHERE account_id = pp.account_id AND pn.requires_storage
+      ORDER BY id ASC
+      LIMIT 1
+    ) main_slot ON true
+    LEFT JOIN LATERAL (
+      SELECT password, two_fa, backup_email
       FROM ${TABLES.STOCK_SERVICES}
       WHERE account_id = pp.storage_account_id
       ORDER BY id ASC
@@ -94,6 +104,9 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   const rows = result.rows || [];
   if (rows.length === 0) return [];
   const linkedRows = rows.filter((row) => row.warehouse_slot_id != null);
+  const resourceState = legacyUsage ? null : await require("@/domains/warehouse/services/warehouseResourceService").sourceState(connection);
+  const resourceAllocations = resourceState?.allocations || [];
+  const variantConfigs = legacyUsage ? await loadConfigMap(connection, [...new Set(linkedRows.map((row) => row.product_name_id))]) : new Map();
 
   const key = COLS.ACTIVATION_KEYS;
   const allocations = linkedRows.length === 0 ? [] : await connection(TABLES.ACTIVATION_KEYS)
@@ -150,8 +163,8 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   );
 
   let ordersList = [];
-  let variantMap = new Map();
-  const linkedOrderCodes = [...new Set(allocations.map((allocation) => allocation[key.ID_ORDER]).filter(Boolean).map((code) => String(code).trim().toUpperCase()))];
+  const linkedOrderCodes = [...new Set([...allocations.map((allocation) => allocation[key.ID_ORDER]),
+    ...resourceAllocations.map((a) => a.order_code)].filter(Boolean).map((code) => String(code).trim().toUpperCase()))];
   if (targetAccounts.length > 0 || linkedOrderCodes.length > 0) {
     ordersList = await connection(TABLES.ORDER_LIST)
       .select("id", "id_order", "id_product", "customer", "contact", "information_order", "slot", "status", "expired_at", "cost", "supply_id")
@@ -173,24 +186,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
         });
       });
 
-    const vIds = Array.from(new Set(ordersList.map((o) => parseInt(o.id_product, 10)).filter((id) => Number.isInteger(id) && id > 0)));
-    if (vIds.length > 0) {
-      const variants = await connection(`${TABLES.VARIANT} as v`)
-        .leftJoin(`${TABLES.PRODUCT} as p`, "p.id", "v.product_id")
-        .whereIn("v.id", vIds)
-        .select("v.id", "v.product_id", "v.variant_name", "v.display_name", "p.package_name as product_package_name");
-      variantMap = new Map(variants.map((v) => [String(v.id), v]));
-    }
   }
-
-  const extractCapacityFromVariant = (variantName, displayName) => {
-    const text = `${variantName || ""} ${displayName || ""}`.toLowerCase();
-    const tbMatch = text.match(/(\d+(?:\.\d+)?)\s*tb/);
-    if (tbMatch) return Math.round(parseFloat(tbMatch[1]) * 1000);
-    const gbMatch = text.match(/(\d+)\s*gb/);
-    if (gbMatch) return parseInt(gbMatch[1], 10);
-    return null;
-  };
 
   const todayStr = getVietnamDateString();
   const pkgIds = linkedRows.map((r) => Number(r.id)).filter(Boolean);
@@ -266,6 +262,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
     }
   }
 
+  const claimedImplicitOrders = new Set();
   return rows.map((r) => {
     if (r.warehouse_slot_id == null) {
       return {
@@ -289,10 +286,12 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       };
     }
 
-    const packageOrderCodes = new Set((allocationsByPackage.get(String(r.id)) || []).filter(Boolean).map((code) => String(code).trim().toUpperCase()));
+      const ledger = resourceAllocations.filter((a) => String(a.package_product_id) === String(r.id));
+      const packageOrderCodes = new Set((resourceState ? ledger.map((a) => a.order_code) : allocationsByPackage.get(String(r.id)) || []).filter(Boolean).map((code) => String(code).trim().toUpperCase()));
     const matchingOrders = ordersList.filter((o) => {
       const orderCode = String(o.id_order || "").trim().toUpperCase();
       if (packageOrderCodes.has(orderCode)) return true;
+      if (resourceState) return false;
       if (keyedOrderCodes.has(orderCode)) return false;
       if (!r.account_info) return false;
 
@@ -318,45 +317,17 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
         }
       }
 
-      // 4. KIỂM TRA ĐƠN HÀNG CÓ THUỘC SẢN PHẨM CỦA GÓI NÀY HAY KHÔNG (Chỉ đạo của Master)
-      const pkgProductId = r.category_product_id ? Number(r.category_product_id) : null;
-      const pkgName = String(r.product_name || r.category || "").trim();
-      if (pkgProductId || pkgName) {
-        const variant = variantMap.get(String(o.id_product));
-        if (variant) {
-          let isMatchedProduct = false;
-          // Ưu tiên 1: Khớp chính xác 100% bằng product_id hệ thống
-          if (pkgProductId && variant.product_id) {
-            isMatchedProduct = Number(variant.product_id) === pkgProductId;
-          } else if (pkgName) {
-            // Ưu tiên 2: Fallback so sánh text nếu chưa có liên kết product_id
-            const normalize = (str) =>
-              String(str || "")
-                .toLowerCase()
-                .replace(/[\s\-_]+/g, "");
-
-            const normPkg = normalize(pkgName);
-            const normProd = normalize(variant.product_package_name);
-            const normDisplay = normalize(variant.display_name);
-            const normVariant = normalize(variant.variant_name);
-
-            isMatchedProduct =
-              (normProd && (normProd === normPkg || normProd.includes(normPkg) || normPkg.includes(normProd))) ||
-              (normDisplay && normDisplay.includes(normPkg)) ||
-              (normVariant && normVariant.includes(normPkg));
-          }
-
-          if (!isMatchedProduct) {
-            return false;
-          }
-        }
-      }
+      if (!variantConfigs.has(`${r.product_name_id}:${o.id_product}`)) return false;
 
       const targetUser = r.account_info.toLowerCase();
-      return matchesPackageOrderRule(r.match_rule, {
+      const claim = `${r.warehouse_slot_id}:${String(o.id_order).trim().toUpperCase()}`;
+      if (claimedImplicitOrders.has(claim)) return false;
+      const matches = matchesPackageOrderRule(r.match_rule, {
         matchesInfo: Boolean(o.information_order && o.information_order.toLowerCase().includes(targetUser)),
         matchesSlot: Boolean(o.slot && String(o.slot).toLowerCase().includes(targetUser)),
       });
+      if (matches) claimedImplicitOrders.add(claim);
+      return matches;
     });
 
     const totalSlots = parseInt(r.total_slots || 2, 10);
@@ -367,12 +338,14 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       if (orderCode) assignedCodes.add(String(orderCode).trim().toUpperCase());
       else standaloneKeys += 1;
     }
-    const usedSlots = new Set([...matchedCodes, ...assignedCodes]).size + standaloneKeys;
+    const usedSlots = resourceState ? ledger.reduce((sum, a) => sum + Number(a.slots), 0)
+      : new Set([...matchedCodes, ...assignedCodes]).size + standaloneKeys;
     if (usageOnly) return { packageProductId: Number(r.id), warehouseSlotId: Number(r.warehouse_slot_id), usedSlots, totalSlots };
 
     const slotAssignments = matchingOrders.map((ord, idx) => {
-      const v = ord.id_product ? variantMap.get(String(ord.id_product)) : null;
-      const capacity = extractCapacityFromVariant(v?.variant_name, v?.display_name);
+      const config = variantConfigs.get(`${r.product_name_id}:${ord.id_product}`);
+      const snapshot = ledger.find((a) => String(a.order_code).toUpperCase() === String(ord.id_order).toUpperCase());
+      const capacity = resourceState ? (snapshot?.unit === "GB" ? Number(snapshot.amount || 0) : null) : config?.capacityGb ?? null;
 
       const targetUser = r.account_info ? String(r.account_info).trim().toLowerCase() : "";
       const isMatchedBySlot = Boolean(ord.slot && String(ord.slot).toLowerCase().includes(targetUser));
@@ -389,21 +362,31 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       return {
         slotNumber: idx + 1,
         orderCode: ord.id_order || `ĐƠN #${ord.id}`,
+        variantId: ord.id_product,
         customerName: ord.customer || "",
         customerContact: ord.contact || "",
         informationOrder: ord.information_order || "",
         orderSlot: ord.slot || "",
         matchedBy: isMatchedBySlot ? "slot" : "information",
         slotLabel: resolvedSlotLabel,
-        capacity: capacity || null,
+        capacity,
+        capacityMissing: Boolean(r.storage_total) && capacity == null,
       };
     });
 
-    const capacityLimit = r.storage_total ? parseInt(r.storage_total, 10) : null;
+    const sourceTags = resourceState?.links.filter((t) => String(t.slot_id) === String(r.warehouse_slot_id)) || [];
+    const sourceResources = sourceTags.filter((t) => t.kind === "resource").map((t) => {
+      const used = resourceAllocations.filter((a) => String(a.source_id) === String(r.warehouse_slot_id)
+        && a.resource_key === t.resource_key && a.unit === t.unit).reduce((sum, a) => sum + Number(a.amount || 0), 0);
+      return { key: t.resource_key, unit: t.unit, total: Number(t.value), used, remaining: Number(t.value) - used };
+    });
+    const gbResource = sourceResources.find((t) => t.unit === "GB");
+    const capacityLimit = resourceState ? gbResource?.total ?? null : r.storage_total ? parseInt(r.storage_total, 10) : null;
     let capacityUsed = 0;
     if (capacityLimit && capacityLimit > 0) {
       capacityUsed = slotAssignments.reduce((acc, s) => acc + (s.capacity || 0), 0);
     }
+    if (resourceState && gbResource) capacityUsed = gbResource.used;
     const remainingCapacity = capacityLimit && capacityLimit > 0 ? Math.max(0, capacityLimit - capacityUsed) : null;
 
         const targetUser = r.account_info ? String(r.account_info).trim().toLowerCase() : "";
@@ -446,6 +429,8 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
           name: r.product_name || (r.category ? `${r.category} #${r.id}` : `Gói #${r.id}`),
           accountInfo: r.account_info,
           variantTags: r.variant_tags,
+          tagIds: sourceTags.map((t) => t.id),
+          resources: sourceResources,
           password: r.password || null,
           twoFa: r.two_fa || null,
           backupEmail: r.backup_email || null,
@@ -453,9 +438,10 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
           storagePassword: r.storage_password || null,
           storageTwoFa: r.storage_two_fa || null,
           storageBackupEmail: r.storage_backup_email || null,
-          storageTotal: r.storage_total || null,
+          storageTotal: resourceState ? (capacityLimit == null ? null : String(capacityLimit)) : r.storage_total || null,
           capacityLimit: capacityLimit || null,
           capacityUsed: capacityLimit ? capacityUsed : null,
+          capacityIncomplete: Boolean(capacityLimit) && slotAssignments.some((assignment) => assignment.capacityMissing),
           remainingCapacity: capacityLimit ? remainingCapacity : null,
           usedSlots,
           warehouseSlotId: Number(r.warehouse_slot_id),
@@ -539,6 +525,38 @@ const getPackageCategories = async () => {
   }));
 };
 
+async function syncDisabledStorageForCategoryInTrx(trx, categoryRow) {
+  if (!categoryRow?.id) return;
+  const N = COLS.PRODUCT_NAMES;
+  const C = COLS.PACKAGE_VARIANT_CONFIGS;
+
+  let affectedIds = [categoryRow[N.ID]];
+  if (categoryRow[N.PRODUCT_ID]) {
+    const siblingRows = await trx(TABLES.PRODUCT_NAMES)
+      .where(N.PRODUCT_ID, categoryRow[N.PRODUCT_ID])
+      .select(N.ID);
+    const siblingIds = siblingRows.map((row) => row[N.ID]);
+    if (siblingIds.length > 0) {
+      affectedIds = [...new Set([...affectedIds, ...siblingIds])];
+      await trx(TABLES.PRODUCT_NAMES)
+        .whereIn(N.ID, siblingIds)
+        .where(N.REQUIRES_STORAGE, true)
+        .update({
+          [N.REQUIRES_STORAGE]: false,
+          [N.UPDATED_AT]: trx.fn.now(),
+        });
+    }
+  }
+
+  await trx(TABLES.PACKAGE_VARIANT_CONFIGS)
+    .whereIn(C.PRODUCT_NAME_ID, affectedIds)
+    .whereNotNull(C.CAPACITY_GB)
+    .update({
+      [C.CAPACITY_GB]: null,
+      [C.UPDATED_AT]: trx.fn.now(),
+    });
+}
+
 /**
  * Tạo mới hoặc cập nhật Loại Gói (đánh dấu is_package = true, requires_storage, và liên kết product_id)
  */
@@ -576,6 +594,10 @@ const createPackageCategory = async ({ name, requiresStorage = false }) => withT
       .where("id", existing.id)
       .update(updateData)
       .returning("*");
+
+    if (!Boolean(updated.requires_storage)) {
+      await syncDisabledStorageForCategoryInTrx(trx, updated);
+    }
 
     const result = {
       id: updated.id,
@@ -652,6 +674,10 @@ const updatePackageCategory = async ({ oldName, newName, requiresStorage }) => w
     .where("id", existing.id)
     .update(updateFields)
     .returning("*");
+
+  if (requiresStorage !== undefined && !Boolean(updated.requires_storage)) {
+    await syncDisabledStorageForCategoryInTrx(trx, updated);
+  }
 
   const result = {
     id: updated.id,
@@ -775,7 +801,10 @@ const createPackageProduct = async (payload) => withTransaction(async (trx) => {
 
   // 2. Tìm hoặc tạo Tài khoản gốc trong warehouse.accounts
   const mainAccount = await findOrCreateAccount(trx, mainAccUser);
-  const warehouseSlot = await requirePackageSlot(trx, mainAccount.id, pnRecord.id, payload.accountSlotId);
+  const storageAccUser = storageAccountUsername || storageAccountInfo;
+  const storageAccount = storageAccUser && storageAccUser.trim()
+    ? await findOrCreateAccount(trx, storageAccUser) : null;
+  const warehouseSlot = await requirePackageSlot(trx, mainAccount.id, pnRecord.id, payload.accountSlotId, true, storageAccount?.id);
   const providerBySlot = payload.providerBySlot === undefined ? null : validateProviderBySlot(payload.providerBySlot, pnRecord.name);
 
   if (payload.providerKey !== undefined) {
@@ -785,13 +814,6 @@ const createPackageProduct = async (payload) => withTransaction(async (trx) => {
       [COLS.ACCOUNT_SLOTS.OTP_ENABLED]: Boolean(pKey),
       [COLS.ACCOUNT_SLOTS.UPDATED_AT]: trx.fn.now(),
     });
-  }
-
-  // 3. Tìm hoặc tạo Tài khoản dung lượng/liên kết (nếu có)
-  const storageAccUser = storageAccountUsername || storageAccountInfo;
-  let storageAccount = null;
-  if (storageAccUser && storageAccUser.trim()) {
-    storageAccount = await findOrCreateAccount(trx, storageAccUser);
   }
 
   // 4. Insert vào warehouse.package_products
@@ -806,7 +828,7 @@ const createPackageProduct = async (payload) => withTransaction(async (trx) => {
       slot: parseInt(totalSlots || 2, 10),
       package_note: note || null,
       storage_account_id: storageAccount ? storageAccount.id : null,
-      storage_total: storageTotal || null,
+      storage_total: null,
       match_rule: payload.matchRule || "information",
       created_at: trx.fn.now(),
       updated_at: trx.fn.now(),
@@ -887,6 +909,7 @@ const updatePackageProduct = async (id, payload) => withTransaction(async (trx) 
   const currentIdentity = await trx(TABLES.PACKAGE_PRODUCT).where(COLS.PACKAGE_PRODUCT.ID, pkgId).first();
   if (!currentIdentity || Number(currentIdentity.product_name_id) !== Number(existing.product_name_id) ||
       Number(currentIdentity.account_id) !== Number(existing.account_id) ||
+      Number(currentIdentity.storage_account_id) !== Number(existing.storage_account_id) ||
       Number(currentIdentity[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]) !== Number(existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID])) {
     throw new Error("Liên kết gói đã thay đổi. Vui lòng thử lại.");
   }
@@ -906,7 +929,6 @@ const updatePackageProduct = async (id, payload) => withTransaction(async (trx) 
     }
   }
 
-  if (storageTotal !== undefined) updateFields.storage_total = storageTotal || null;
   if (matchRule !== undefined) updateFields.match_rule = matchRule || "information";
   if (supplier !== undefined) updateFields.supplier = supplier;
   if (costPrice !== undefined) updateFields.cost = parseFloat(costPrice || 0);
@@ -924,10 +946,13 @@ const updatePackageProduct = async (id, payload) => withTransaction(async (trx) 
       productName?.[COLS.PRODUCT_NAMES.NAME]
     );
   }
-  const sameIdentity = Number(nextAccountId) === Number(existing.account_id)
+  const nextStorageAccountId = Object.hasOwn(updateFields, "storage_account_id")
+    ? updateFields.storage_account_id : existing.storage_account_id;
+  const sameIdentity = Number(nextStorageAccountId) === Number(existing.storage_account_id)
+    && Number(nextAccountId) === Number(existing.account_id)
     && Number(nextNameId) === Number(existing.product_name_id);
   const warehouseSlot = await requirePackageSlot(trx, nextAccountId, nextNameId,
-    payload.accountSlotId || (sameIdentity ? existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID] : null), false);
+    payload.accountSlotId || (sameIdentity ? existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID] : null), false, nextStorageAccountId);
   updateFields[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID] = warehouseSlot.id;
   const usage = (await getPackageProducts({ connection: trx, productNameId: existing.product_name_id, usageOnly: true }))
     .find((item) => Number(item.packageProductId) === pkgId);
@@ -940,16 +965,18 @@ const updatePackageProduct = async (id, payload) => withTransaction(async (trx) 
     throw new Error("Không thể đổi sản phẩm của gói đang có khách sử dụng.");
   }
   if (usedSlots && Number(warehouseSlot.id) !== Number(existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID])) {
-    const oldSlot = await trx(TABLES.ACCOUNT_SLOTS).where(COLS.ACCOUNT_SLOTS.ID, existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]).first();
-    if (String(oldSlot?.[COLS.ACCOUNT_SLOTS.VARIANT_TAG] || "").trim() !== String(warehouseSlot[COLS.ACCOUNT_SLOTS.VARIANT_TAG] || "").trim()) {
-      throw new Error("Dịch vụ đích phải giữ nguyên tag của khách đang sử dụng.");
-    }
+    const { sourceTags } = require("@/domains/warehouse/services/warehouseResourceService");
+    const oldTags = await sourceTags(trx, existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]);
+    const nextTags = await sourceTags(trx, warehouseSlot.id);
+    if (oldTags.filter((tag) => tag.kind === "service").some((tag) => !nextTags.some((next) => String(next.id) === String(tag.id))))
+      throw new Error("Dịch vụ đích phải giữ các tag dịch vụ của khách đang sử dụng.");
   }
   if (Number(warehouseSlot.id) !== Number(existing[COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID])) {
     const sibling = await trx(TABLES.PACKAGE_PRODUCT)
       .where(COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID, warehouseSlot.id)
       .whereNot(COLS.PACKAGE_PRODUCT.ID, pkgId).first(COLS.PACKAGE_PRODUCT.ID);
     if (sibling) throw new Error("Dịch vụ đích đã được liên kết với gói khác.");
+    await require("@/domains/warehouse/services/warehouseAllocationService").movePackageSourceInTrx(trx, pkgId, warehouseSlot.id);
   }
   const targetAccount = await trx(TABLES.PRODUCT_KEYS).where(COLS.ACCOUNTS.ID, nextAccountId).first();
   await syncWarehouseAssignmentsInTrx(trx, {

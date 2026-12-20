@@ -1,3 +1,4 @@
+const { createTermFixture, deleteProductTerms } = require("../helpers/catalogTermFixture");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
@@ -344,21 +345,21 @@ test("the first receipt freezes the renewal price even if catalog pricing change
   const f = await fixture(t, { status: ORDER_STATUS.RENEW_REQUIRED });
   const [product] = await db(TABLES.PRODUCT).insert({ package_name: f.code }).returning("id");
   t.after(() => db.transaction(async (trx) => {
-    await trx(TABLES.VARIANT).where({ product_id: product.id }).del();
+    await deleteProductTerms(trx, [product.id]);
     await trx(TABLES.PRODUCT).where({ id: product.id }).del();
   }));
-  const [variant] = await db(TABLES.VARIANT).insert({
+  const variant = await createTermFixture(db, {
     product_id: product.id, variant_name: f.code, base_price: 950000,
-  }).returning("id");
+  });
   await f.stored().update({ id_product: variant.id });
   await f.allocate(await f.receipt(450000), 450000);
-  await db(TABLES.VARIANT).where({ id: variant.id }).update({ base_price: 980000 });
+  await db(TABLES.PACKAGE_TERM).where({ id: variant.id }).update({ base_price: 980000 });
   assert.equal((await f.match())[0].remaining_amount, 500002);
   assert.equal((await f.detail()).payment_price, 950002);
-  await db(TABLES.VARIANT).where({ id: variant.id }).update({ is_active: false });
+  await db(TABLES.PACKAGE_TERM).where({ id: variant.id }).update({ is_active: false });
   assert.equal((await f.detail()).vietqr_url, null);
   assert.equal((await attachVietQrToOrder(await f.stored().first())).vietqr_url, null);
-  await db(TABLES.VARIANT).where({ id: variant.id }).update({ is_active: true });
+  await db(TABLES.PACKAGE_TERM).where({ id: variant.id }).update({ is_active: true });
   await f.allocate(await f.receipt(500002), 500002);
   assert.equal(Number((await f.stored().first()).price), 950002);
 });

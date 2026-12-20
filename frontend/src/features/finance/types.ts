@@ -380,9 +380,18 @@ export interface PersonalDebitTransactionLog {
   categorySource?: "RULE" | "MANUAL" | "UNCLASSIFIED";
   observedBalanceAfter?: number | null;
   balanceProjectionStatus?: PersonalBalanceProjectionStatus | null;
+  bankReconciliation?: {
+    systemBalanceAfter: number;
+    observedBalanceAfter: number | null;
+    observedAt: string | null;
+    source: "SEPAY" | "VPBANK_EMAIL_SYNC" | "VPBANK_APP_NOTIFICATION";
+    observationSource: "VPBANK_APP_NOTIFICATION" | null;
+    delta: number | null;
+    status: "MATCHED" | "DISCREPANCY" | "AWAITING_OBSERVATION" | "UNVERIFIED_ORDER";
+  } | null;
   note?: string | null;
   businessKey?: string | null;
-  source?: "VPBANK_IMAP" | "MANUAL" | "OTHER";
+  source?: "VPBANK_IMAP" | "VPBANK_EMAIL_SYNC" | "VPBANK_APP_NOTIFICATION" | "SEPAY" | "MANUAL" | "OTHER";
   createdAt?: string;
 }
 

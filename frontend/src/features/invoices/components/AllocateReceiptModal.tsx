@@ -25,6 +25,7 @@ import { CurrencyInputVN, CustomSelect } from "@/shared/components";
 import { apiClient } from "@/shared/api/apiClient";
 import type { FinanceSummaryData } from "@/features/finance/types";
 import type { SupplierCostLogItem } from "@/features/suppliers/types";
+import type { RefundCredit } from '@/features/credits/components/CreditRefundModal';
 
 interface InvoiceReceipt {
   id: number;
@@ -43,6 +44,7 @@ interface InvoiceReceipt {
 }
 
 export type AllocationType =
+  | "REFUND_CREDIT"
   | "ORDER"
   | "SUPPLIER_ORDER"
   | "OPERATIONAL_EXPENSE"
@@ -61,6 +63,7 @@ interface AllocateReceiptModalProps {
 }
 
 const OUT_ALLOCATION_TYPES = new Set<AllocationType>([
+  "REFUND_CREDIT",
   "FIXED_COST",
   "PERSONAL_DEBT",
   "INSTALLMENT",
@@ -82,6 +85,7 @@ interface AllocationOptionMeta {
 }
 
 const OUT_ALLOCATION_OPTIONS: AllocationOptionMeta[] = [
+  {type:'REFUND_CREDIT',label:'Hoàn credit khách hàng',desc:'Gán khoản tiền đã chi để hoàn credit',activeClass:'bg-emerald-500/15 border-emerald-500/50 text-emerald-300',badgeClass:'bg-emerald-500/15 text-emerald-200',iconClass:'text-emerald-400',icon:CreditCard},
   {
     type: "FIXED_COST",
     label: "Chi Phí Cố Định",
@@ -169,6 +173,17 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   const [allocationType, setAllocationType] = useState<AllocationType>("ORDER");
   const [showTypePicker, setShowTypePicker] = useState<boolean>(!initialAllocationType);
   const [targetCode, setTargetCode] = useState<string>("");
+  const [refundCredits,setRefundCredits]=useState<RefundCredit[]>([]);
+  const [refundSearch,setRefundSearch]=useState('');
+  const [refundLoading,setRefundLoading]=useState(false);
+  const selectedRefund=refundCredits.find(c=>c.credit_code===targetCode);
+  useEffect(()=>{
+    if(!isOpen||allocationType!=='REFUND_CREDIT')return;
+    const abort=new AbortController();setRefundLoading(true);
+    fetch(`/api/credits/refund-options?search=${encodeURIComponent(refundSearch)}`,{signal:abort.signal,credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Không thể tải credit.');return r.json();})
+      .then(data=>{if(!abort.signal.aborted)setRefundCredits(data.credits||[]);}).catch(e=>{if(!abort.signal.aborted)setError(e.message);}).finally(()=>{if(!abort.signal.aborted)setRefundLoading(false);});
+    return()=>abort.abort();
+  },[isOpen,allocationType,refundSearch]);
   const [amount, setAmount] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [importId, setImportId] = useState<string>("");
@@ -203,6 +218,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   const allocationLimit = Math.min(availableAmount,
     allocationType === "ORDER" ? exactOrder?.remaining_amount ?? 0
       : allocationType === "SUPPLIER_ORDER" ? supplierCost?.remaining_debt ?? 0
+      : allocationType === 'REFUND_CREDIT' ? selectedRefund?.available_amount ?? 0
       : availableAmount);
 
   useEffect(() => {
@@ -407,6 +423,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
       return;
     }
 
+    if(allocationType==='REFUND_CREDIT' && (!selectedRefund||allocAmount>allocationLimit||!Number.isSafeInteger(allocAmount))) {setError('Chọn credit và số tiền nguyên đồng không vượt mức khả dụng.');return;}
     if (allocationType === "FIXED_COST" && !selectedFixedCostId) {
       setError("Vui lòng chọn Khoản chi phí cố định cần khớp.");
       return;
@@ -467,6 +484,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         ? (importId.trim() || generateRandomImportId())
         : allocationType === "SUPPLIER_ORDER"
         ? supplierCostId
+        : allocationType === 'REFUND_CREDIT' ? selectedRefund?.credit_code ?? null
         : (exactOrder?.orderCode ?? null);
 
       const allocation = {
@@ -476,7 +494,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         note: finalNote,
       };
       let idempotencyKey: string | undefined;
-      if (allocationType === "PERSONAL_DEBT" || allocationType === "ORDER") {
+      if (allocationType === "PERSONAL_DEBT" || allocationType === "ORDER" || allocationType === 'REFUND_CREDIT') {
         const request = JSON.stringify([receipt.id, allocation]);
         idempotencyKey = paymentKeys.current.get(request) ?? crypto.randomUUID();
         paymentKeys.current.set(request, idempotencyKey);
@@ -663,6 +681,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
           })()}
 
           {/* FIXED_COST Fields (For Chi Phí Cố Định) */}
+          {allocationType==='REFUND_CREDIT'&&<div className="space-y-2"><label className="text-xs font-semibold text-slate-300">Credit cần hoàn tiền</label><CustomSelect value={targetCode} onChange={code=>{setTargetCode(code);const credit=refundCredits.find(c=>c.credit_code===code);if(credit)setAmount(String(Math.min(availableAmount,credit.available_amount)));}} options={refundCredits.map(c=>({value:c.credit_code,label:`${c.credit_code} · ${c.customer_name} · còn ${formatCurrency(c.available_amount)}`}))} searchable onSearchChange={setRefundSearch} ariaLabel="Credit cần hoàn tiền" disabled={refundLoading||loading}/><p className="text-xs text-slate-400">Gán khoản tiền đã chi, không trừ STK lần nữa. Credit còn khả dụng: {formatCurrency(selectedRefund?.available_amount||0)}.</p></div>}
           {allocationType === "FIXED_COST" && (
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-slate-300">
@@ -951,6 +970,7 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             <button
               type="submit"
               disabled={loading || (allocationType === "ORDER" && (!exactOrder || Number(amount) <= 0 || Number(amount) > allocationLimit))
+                || (allocationType==='REFUND_CREDIT'&&(!selectedRefund||refundLoading||Number(amount)<=0||Number(amount)>allocationLimit))
                 || ((allocationType === "PERSONAL_DEBT" || allocationType === "INSTALLMENT") && (loadingSummary || !!summaryError))}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50 transition-all active:scale-95 disabled:opacity-50"
             >

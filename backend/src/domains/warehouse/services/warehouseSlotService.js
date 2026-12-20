@@ -2,6 +2,7 @@ const { db, withTransaction } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
 const SS = COLS.ACCOUNT_SLOTS;
 const { slotProviderSettings } = require("./slotProviderSettings");
+const { formatVariantTags } = require("../utils/variantTags");
 const { renameWarehouseAccountInTrx } = require("./warehouseAssignmentSyncService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
@@ -100,13 +101,15 @@ const addServiceSlotToAccount = async (accountId, payload) => {
         expired_at: parsedExpiredAt,
         status: "AVAILABLE",
         service_note: note ? String(note).trim() : null,
-        variant_tag: variantTag ? String(variantTag).trim() : null,
+        variant_tag: formatVariantTags(variantTag),
         [SS.PROVIDER_KEY]: cleanProviderKey,
         ...slotProviderSettings(payload || {}, { [SS.STATUS]: "AVAILABLE" }, slotName),
         created_at: now,
         updated_at: now,
       })
       .returning("*");
+    if (payload.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, insertedSlot.id, payload.tagIds);
+    else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, insertedSlot.id, variantTag);
 
     const result = {
       id: Number(insertedSlot.id),
@@ -207,6 +210,7 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
     if (!existingSlot) {
       throw new Error(`Không tìm thấy slot dịch vụ với ID ${numericSlotId}`);
     }
+    if (payload.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, numericSlotId, payload.tagIds);
 
     if (accountUsername && String(accountUsername).trim()) {
       await renameWarehouseAccountInTrx(trx, existingSlot.account_id, accountUsername);
@@ -222,8 +226,8 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
     if (backupEmail !== undefined) updateData.backup_email = backupEmail || null;
     if (twoFa !== undefined) updateData.two_fa = twoFa || null;
     if (note !== undefined) updateData.service_note = note || null;
-    if (variantTag !== undefined) {
-      const cleanTag = String(variantTag || "").trim();
+    if (variantTag !== undefined && payload.tagIds === undefined) {
+      const cleanTag = formatVariantTags(variantTag) || "";
       updateData.variant_tag = cleanTag || null;
 
       if (cleanTag && payload?.saveTagToCatalog) {
@@ -256,6 +260,7 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
     await trx(TABLES.STOCK_SERVICES)
       .where("id", numericSlotId)
       .update(updateData);
+    if (variantTag !== undefined && payload.tagIds === undefined) await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, numericSlotId, variantTag);
 
     const updatedSlot = await trx(`${TABLES.STOCK_SERVICES} as ss`)
       .leftJoin(`${TABLES.PRODUCT_NAMES} as pn`, "pn.id", "ss.name_id")

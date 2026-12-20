@@ -58,20 +58,12 @@ const DRAWER_GROUPS: DrawerModuleGroup[] = [
     ],
   },
   {
-    id: "catalog",
-    title: "SẢN PHẨM & GIÁ",
+    id: "catalog-supply",
+    title: "SẢN PHẨM & KHO",
     items: [
       { label: "Bảng Giá", path: "/pricing", icon: Tag, accentClass: "text-amber-300" },
-      { label: "Gói Sản Phẩm", path: "/package-products", icon: Package, accentClass: "text-orange-300" },
-      { label: "Key", path: "/activation-keys", icon: KeyRound, accentClass: "text-yellow-300" },
-    ],
-  },
-  {
-    id: "supply",
-    title: "NGUỒN HÀNG & KHO",
-    items: [
       { label: "NCC", path: "/sources", icon: Building2, accentClass: "text-purple-300" },
-      { label: "Kho Hàng", path: "/warehouse", icon: Warehouse, accentClass: "text-teal-300" },
+      { label: "Kho", path: "/warehouse", icon: Warehouse, accentClass: "text-teal-300" },
     ],
   },
 ];

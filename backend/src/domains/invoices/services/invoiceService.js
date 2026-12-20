@@ -335,6 +335,10 @@ async function getMatchableOrders({ q = "", status = "", limit = 50 } = {}) {
  *   - Ghi nhận biến động số dư và sổ cái STK shop nếu truyền financial_account_id.
  */
 async function createInvoice(payload) {
+  return withTransaction(trx => createInvoiceInTrx(trx, payload));
+}
+
+async function createInvoiceInTrx(trx, payload) {
   const {
     amount,
     transfer_type = "in",
@@ -355,7 +359,7 @@ async function createInvoice(payload) {
     throw new Error("Số tiền biên lai phải lớn hơn 0 ₫.");
   }
 
-  return withTransaction(async (trx) => {
+  {
     const cleanOrderCode = order_code ? String(order_code).trim().toUpperCase() : null;
     if (cleanOrderCode && transfer_type !== "in") throw new Error("Thanh toán đơn hàng cần biên lai tiền vào.");
     const suppliedReference = reference_code?.trim() || (cleanOrderCode && String(idempotencyKey || "").trim());
@@ -397,7 +401,7 @@ async function createInvoice(payload) {
     const [receipt] = await trx(TABLES.PAYMENT_RECEIPT)
       .insert({
         payment_date: resolvedDate,
-        ...(cleanOrderCode && financial_account_id && { [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: Number(financial_account_id) }),
+        ...(financial_account_id && { [COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID]: Number(financial_account_id) }),
         amount: numAmount,
         unallocated_amount: numAmount,
         status: RECEIPT_STATUS.UNALLOCATED,
@@ -455,6 +459,7 @@ async function createInvoice(payload) {
 
         await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).insert({
           financial_account_id: accId,
+          [COLS.FINANCIAL_ACCOUNT_LEDGER.RECEIPT_ID]: receiptId,
           amount: isIncome ? numAmount : -numAmount,
           balance_after: newBalance,
           entry_type: isIncome ? "INCOME" : "EXPENSE",
@@ -476,7 +481,7 @@ async function createInvoice(payload) {
       orderUpdated: allocationResult?.orderUpdated || null,
       ...allocationResult,
     };
-  });
+  }
 }
 
 // ────────────── completeBatchPayment ──────────────
@@ -624,5 +629,6 @@ module.exports = {
   allocateReceiptInTrx,
   getMatchableOrders,
   createInvoice,
+  createInvoiceInTrx,
   completeBatchPayment,
 };

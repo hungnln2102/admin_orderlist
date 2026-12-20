@@ -23,7 +23,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Clock,
-  Sparkles,
   Inbox,
   ChevronDown,
   Mail,
@@ -41,6 +40,21 @@ interface Props {
   onClearDateFilter: () => void;
   isFrameless?: boolean;
 }
+
+const sourceNames: Record<string, string> = {
+  SEPAY: "SePay",
+  VPBANK_EMAIL_SYNC: "Email VPBank",
+  VPBANK_IMAP: "Email VPBank",
+  VPBANK_APP_NOTIFICATION: "Thông báo app VPBank",
+  MANUAL: "Nhập tay",
+  OTHER: "Nguồn khác",
+};
+
+const observationTime = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  dateStyle: "short",
+  timeStyle: "medium",
+});
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -513,6 +527,8 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {filteredTransactions.map((tx) => {
+                const reconciliation = tx.bankReconciliation;
+                const source = reconciliation?.source ?? tx.source;
                 const isOut = tx.direction === "OUTFLOW";
                 const colorObj =
                   COLOR_OPTIONS.find((c) => c.name === tx.categoryColor) || COLOR_OPTIONS[0];
@@ -630,48 +646,35 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
                     {/* Cột 4: Số dư & Đối soát */}
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="flex flex-col items-end">
-                        {tx.observedBalanceAfter ? (
-                          <span className="font-mono text-slate-300 font-medium text-[11px]">
-                            {formatVND(tx.observedBalanceAfter)}
+                        <span className="text-slate-300">
+                          Số dư sổ: {reconciliation?.systemBalanceAfter != null ? formatVND(reconciliation.systemBalanceAfter) : "—"}
+                        </span>
+                        <span className="text-slate-300">
+                          Số dư app: {reconciliation?.observedBalanceAfter != null ? formatVND(reconciliation.observedBalanceAfter) : "—"}
+                        </span>
+                        {reconciliation?.observedAt && (
+                          <time className="text-slate-400" dateTime={reconciliation.observedAt}>
+                            {observationTime.format(new Date(reconciliation.observedAt))}
+                          </time>
+                        )}
+                        <span className="text-slate-400">Ghi nhận: {source ? sourceNames[source] ?? source : "—"}</span>
+                        <span className="text-slate-400">
+                          Xác minh: {reconciliation?.observationSource ? sourceNames[reconciliation.observationSource] : "—"}
+                        </span>
+                        {reconciliation?.status === "MATCHED" ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                            <CheckCircle2 className="w-3 h-3" /> Đã khớp
+                          </span>
+                        ) : reconciliation?.status === "DISCREPANCY" ? (
+                          <span className="inline-flex items-center gap-1 text-amber-400">
+                            <AlertTriangle className="w-3 h-3" /> Lệch{reconciliation.delta != null && ` (app − sổ: ${formatVND(reconciliation.delta)})`}
                           </span>
                         ) : (
-                          <span className="text-slate-600 font-mono text-[11px]">-</span>
+                          <span className="inline-flex items-center gap-1 text-slate-400">
+                            <Clock className="w-3 h-3" /> Chờ xác minh
+                            {reconciliation?.status === "UNVERIFIED_ORDER" && " thứ tự giao dịch"}
+                          </span>
                         )}
-
-                        {/* Status Badge */}
-                        <span
-                          className={`inline-flex items-center gap-1 text-[9.5px] font-semibold mt-0.5 ${
-                            tx.balanceProjectionStatus === "OBSERVED_APPLIED"
-                              ? "text-emerald-400"
-                              : tx.balanceProjectionStatus === "PROJECTED_APPLIED"
-                              ? "text-cyan-400"
-                              : tx.balanceProjectionStatus === "RECONCILIATION_ADJUSTED"
-                              ? "text-amber-400"
-                              : "text-slate-400"
-                          }`}
-                        >
-                          {tx.balanceProjectionStatus === "OBSERVED_APPLIED" ? (
-                            <>
-                              <CheckCircle2 className="w-2.5 h-2.5" />
-                              <span>Đã khớp</span>
-                            </>
-                          ) : tx.balanceProjectionStatus === "PROJECTED_APPLIED" ? (
-                            <>
-                              <Sparkles className="w-2.5 h-2.5" />
-                              <span>{"\u0110\u00e3 d\u1ef1 ki\u1ebfn"}</span>
-                            </>
-                          ) : tx.balanceProjectionStatus === "RECONCILIATION_ADJUSTED" ? (
-                            <>
-                              <AlertTriangle className="w-2.5 h-2.5" />
-                              <span>Lệch check</span>
-                            </>
-                          ) : (
-                            <>
-                              <Clock className="w-2.5 h-2.5" />
-                              <span>Đến trễ</span>
-                            </>
-                          )}
-                        </span>
                       </div>
                     </td>
                   </tr>

@@ -5,6 +5,22 @@ const productImageRoutes = require("./productImageRoutes");
 const variantDescriptionController = require("../controllers/variantDescriptionController");
 
 const router = express.Router();
+const catalogPackage = require("../controllers/catalogPackageController");
+router.get("/catalog-products", catalogPackage.listProducts);
+router.post("/catalog-products", catalogPackage.createProduct);
+router.put("/catalog-products/:id", catalogPackage.updateProduct);
+router.delete("/catalog-products/:id", catalogPackage.removeProduct);
+router.get("/catalog-packages", catalogPackage.list);
+router.post("/catalog-packages", catalogPackage.create);
+router.put("/catalog-packages/:id", catalogPackage.update);
+router.delete("/catalog-packages/:id", catalogPackage.remove);
+const packageVariantConfig = require("../controllers/packageVariantConfigController");
+router.get("/packages/variant-configs/options", packageVariantConfig.options);
+router.get("/packages/variant-configs", packageVariantConfig.list);
+router.post("/packages/variant-configs", packageVariantConfig.save);
+router.put("/packages/variant-configs/bulk", packageVariantConfig.bulkSave);
+router.put("/packages/variant-configs/:id", packageVariantConfig.save);
+router.delete("/packages/variant-configs/:id", packageVariantConfig.remove);
 
 router.use("/images", productImageRoutes);
 router.patch("/variants/:id/description", variantDescriptionController.updateVariantDescription);
@@ -40,6 +56,8 @@ router.delete("/packages/categories/:name", productController.deletePackageCateg
 router.get("/all-suppliers", productController.getAllSuppliersList);
 router.get("/:productId/suppliers", productController.getSuppliersForVariant);
 
+router.post("/merge", productController.mergeProducts);
+router.post("/split", productController.splitProductVariants);
 router.post("/", productController.createProduct);
 router.put("/:productId", productController.updateProduct);
 router.delete("/:productId", productController.deleteProduct);

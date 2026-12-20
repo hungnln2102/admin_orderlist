@@ -1,9 +1,10 @@
+const { termLabelSql } = require("./catalogTermQuery");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { legacyDescriptionHtml, sanitizeDescriptionHtml } = require("./variantDescriptionHtml");
 
-const V = COLS.VARIANT;
-const R = COLS.VARIANT_DESCRIPTION_REVISION;
+const V = COLS.PACKAGE_TERM;
+const R = COLS.TERM_DESCRIPTION_REVISION;
 const P = COLS.PRODUCT;
 const STATUS = {
   DRAFT: "draft",
@@ -44,8 +45,8 @@ async function buildResponse(connection, variant, actor) {
     : variant[V.DESCRIPTION]?.trim()
       ? { html: legacyDescriptionHtml(variant[V.DESCRIPTION]), version: 0 }
       : null;
-  const history = await connection(TABLES.VARIANT_DESCRIPTION_REVISION)
-    .where(R.VARIANT_ID, variant[V.ID])
+  const history = await connection(TABLES.TERM_DESCRIPTION_REVISION)
+    .where(R.PACKAGE_TERM_ID, variant[V.ID])
     .where(R.VERSION, "<=", draft.version)
     .orderBy(R.VERSION, "desc")
     .select({ id: R.ID, html: R.HTML, action: R.ACTION, createdAt: R.CREATED_AT, actor: R.ACTOR, note: R.NOTE, version: R.VERSION });
@@ -54,22 +55,34 @@ async function buildResponse(connection, variant, actor) {
 }
 
 async function getEditorial(rawId, actor) {
-  const variant = await db(TABLES.VARIANT).where(V.ID, parseId(rawId)).first();
+  const variant = await db(TABLES.PACKAGE_TERM).where(V.ID, parseId(rawId)).first();
   if (!variant) throw fail(404, "Không tìm thấy biến thể.");
   return buildResponse(db, variant, actor);
 }
 
-async function getPublicDescription(displayName) {
-  if (!displayName || displayName.length > 255) return null;
-
-  const variants = await db({ v: TABLES.VARIANT })
-    .leftJoin({ p: TABLES.PRODUCT }, `v.${V.PRODUCT_ID}`, `p.${P.ID}`)
-    .where({ [`v.${V.DISPLAY_NAME}`]: displayName, [`v.${V.IS_ACTIVE}`]: true })
-    .andWhere((query) => query.where(`p.${P.IS_ACTIVE}`, true).orWhereNull(`p.${P.IS_ACTIVE}`))
-    .select(`v.${V.DESCRIPTION}`, `v.${V.DESCRIPTION_PUBLISHED_VERSION}`)
-    .limit(2);
+async function readPublicDescription({ termId, displayName }) {
+  const query = db({ v: TABLES.PACKAGE_TERM })
+    .join({ pkg: TABLES.PRODUCT_PACKAGE }, `pkg.${COLS.PRODUCT_PACKAGE.ID}`, `v.${V.PACKAGE_ID}`)
+    .leftJoin({ p: TABLES.PRODUCT }, `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`, `p.${P.ID}`)
+    .where({ [`v.${V.IS_ACTIVE}`]: true, [`pkg.${COLS.PRODUCT_PACKAGE.IS_ACTIVE}`]: true })
+    .andWhere((q) => q.where(`p.${P.IS_ACTIVE}`, true).orWhereNull(`p.${P.IS_ACTIVE}`));
+  if (termId != null) query.where(`v.${V.ID}`, parseId(String(termId)));
+  else query.andWhere((q) => q.whereRaw(`${termLabelSql()} = ?`, [displayName]).orWhereIn(`v.${V.ID}`,
+    db(TABLES.CATALOG_CONVERSION).crossJoin(db.raw("jsonb_array_elements(??) AS legacy(entry)", [COLS.CATALOG_CONVERSION.LEGACY_NAMES]))
+      .select(db.raw("(legacy.entry->>'id')::bigint"))
+      .whereRaw("legacy.entry->>'display_name' = ?", [displayName])));
+  const variants = await query.select(`v.${V.DESCRIPTION}`, `v.${V.DESCRIPTION_PUBLISHED_VERSION}`).limit(2);
   if (variants.length !== 1 || variants[0][V.DESCRIPTION_PUBLISHED_VERSION] === null) return null;
   return { descriptionHtml: variants[0][V.DESCRIPTION] };
+}
+
+async function getPublicDescription(displayName) {
+  if (!displayName || displayName.length > 1024) return null;
+  return readPublicDescription({ displayName });
+}
+
+async function getPublicDescriptionById(termId) {
+  return readPublicDescription({ termId });
 }
 
 function nextStatus(action, status) {
@@ -105,7 +118,7 @@ async function updateEditorial(rawId, action, input, actor) {
   }
 
   return withTransaction(async (trx) => {
-    const variants = trx(TABLES.VARIANT).where(V.ID, id);
+    const variants = trx(TABLES.PACKAGE_TERM).where(V.ID, id);
     const variant = await variants.clone().forUpdate().first();
     if (!variant) throw fail(404, "Không tìm thấy biến thể.");
     const draft = draftFrom(variant);
@@ -115,7 +128,7 @@ async function updateEditorial(rawId, action, input, actor) {
     let content = draft.html;
     if (action === "save") content = sanitizeDescriptionHtml(html);
     if (action === "restore") {
-      const revision = await trx(TABLES.VARIANT_DESCRIPTION_REVISION).where({ [R.ID]: revisionId, [R.VARIANT_ID]: id }).first(R.HTML);
+      const revision = await trx(TABLES.TERM_DESCRIPTION_REVISION).where({ [R.ID]: revisionId, [R.PACKAGE_TERM_ID]: id }).first(R.HTML);
       if (!revision) throw fail(404, "Không tìm thấy bản sửa đổi của biến thể.");
       content = sanitizeDescriptionHtml(revision[R.HTML]);
     }
@@ -135,16 +148,16 @@ async function updateEditorial(rawId, action, input, actor) {
     const [updated] = await variants.update(updates).returning("*");
 
     if (version === 0 && variant[V.DESCRIPTION]?.trim()) {
-      await trx(TABLES.VARIANT_DESCRIPTION_REVISION).insert({
-        [R.VARIANT_ID]: id,
+      await trx(TABLES.TERM_DESCRIPTION_REVISION).insert({
+        [R.PACKAGE_TERM_ID]: id,
         [R.VERSION]: 0,
         [R.HTML]: draft.html,
         [R.ACTION]: "legacy",
         [R.ACTOR]: "system",
       });
     }
-    await trx(TABLES.VARIANT_DESCRIPTION_REVISION).insert({
-      [R.VARIANT_ID]: id,
+    await trx(TABLES.TERM_DESCRIPTION_REVISION).insert({
+      [R.PACKAGE_TERM_ID]: id,
       [R.VERSION]: version + 1,
       [R.HTML]: content,
       [R.ACTION]: action,
@@ -177,4 +190,4 @@ function takeEditorialAction(id, input, actor) {
   return updateEditorial(id, input.action, input, actor);
 }
 
-module.exports = { getEditorial, getPublicDescription, saveEditorial, takeEditorialAction };
+module.exports = { getEditorial, getPublicDescription, getPublicDescriptionById, saveEditorial, takeEditorialAction };

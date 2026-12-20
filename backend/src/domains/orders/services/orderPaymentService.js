@@ -14,89 +14,29 @@ const { getVietnamDateString } = require("@/utils/time");
 const { isMavrykSupplier } = require("@/domains/suppliers/utils/supplierCheck");
 const { ensureSupplierCostLog } = require("./supplierCostLogService");
 
-/**
- * Trích xuất số tháng (X) của gói từ biến thể sản phẩm (--xm) hoặc order.days.
- * Thứ tự ưu tiên:
- * 1. options.months truyền vào
- * 2. Regex (?:--|—|-)(\d+)m từ display_name, variant_name, id_product, information_order...
- * 3. Query bảng business.variant nếu id_product là số
- * 4. Fallback theo số ngày (days) lưu trong order (365 -> 12, 180 -> 6, 90 -> 3, 30 -> 1)
- */
-async function resolveMonthsToAdd(order, options = {}) {
-  if (options.months && Number(options.months) > 0) {
-    return Number(options.months);
+const { validateDuration } = require("@/domains/products/utils/packageTerm");
+const { addTermToDate } = require("@/domains/products/utils/termDates");
+
+async function resolveRenewalTerm(order, options = {}) {
+  if (options.months != null) return validateDuration(options.months, "month");
+  if (options.days != null) return validateDuration(options.days, "day");
+  const id = Number(order?.[COLS.ORDER_LIST.ID_PRODUCT]);
+  if (Number.isSafeInteger(id) && id > 0) {
+    const T = COLS.PACKAGE_TERM;
+    const term = await (options.trx || db)(TABLES.PACKAGE_TERM).where(T.ID, id)
+      .select(T.DURATION_VALUE, T.DURATION_UNIT).first();
+    if (!term) throw new Error(`Package term #${id} does not exist.`);
+    return validateDuration(term[T.DURATION_VALUE], term[T.DURATION_UNIT]);
   }
-
-  // 1. Kiểm tra chuỗi text có sẵn trên order
-  const localTexts = [
-    order?.display_name,
-    order?.variant_name,
-    order?.id_product,
-    order?.information_order,
-    order?.slot,
-    order?.note,
-  ]
-    .filter(Boolean)
-    .map(String)
-    .join(" ");
-
-  const matchLocalM =
-    localTexts.match(/(?:--|—|-)(\d+)m\b/i) ||
-    localTexts.match(/(\d+)\s*(?:tháng|month)/i);
-  if (matchLocalM && Number(matchLocalM[1]) > 0) {
-    return Number(matchLocalM[1]);
-  }
-
-  const matchLocalY =
-    localTexts.match(/(?:--|—|-)(\d+)y\b/i) ||
-    localTexts.match(/(\d+)\s*(?:năm|year)/i);
-  if (matchLocalY && Number(matchLocalY[1]) > 0) {
-    return Number(matchLocalY[1]) * 12;
-  }
-
-  // 2. Nếu id_product là ID biến thể và chưa có display_name, tra cứu trực tiếp bảng variant
-  const pId = Number(order?.id_product);
-  const queryDb = options.trx || db;
-  if (!isNaN(pId) && pId > 0 && queryDb) {
-    try {
-      const variant = await queryDb(TABLES.VARIANT)
-        .where({ id: pId })
-        .select("display_name", "variant_name")
-        .first();
-      if (variant) {
-        const vText = `${variant.display_name || ""} ${variant.variant_name || ""}`;
-        const matchM =
-          vText.match(/(?:--|—|-)(\d+)m\b/i) ||
-          vText.match(/(\d+)\s*(?:tháng|month)/i);
-        if (matchM && Number(matchM[1]) > 0) return Number(matchM[1]);
-        const matchY =
-          vText.match(/(?:--|—|-)(\d+)y\b/i) ||
-          vText.match(/(\d+)\s*(?:năm|year)/i);
-        if (matchY && Number(matchY[1]) > 0) return Number(matchY[1]) * 12;
-      }
-    } catch {
-      // Query lỗi -> tiếp tục fallback
-    }
-  }
-
-  // 3. Fallback theo số ngày (days) đã lưu trong order
-  const days = Number(options.days || order?.days || 0);
-  if (days >= 350 && days <= 375) return 12;
-  if (days >= 170 && days <= 190) return 6;
-  if (days >= 80 && days <= 100) return 3;
-  if (days >= 50 && days <= 70) return 2;
-  if (days >= 25 && days <= 35) return 1;
-  if (days > 0) return Math.max(1, Math.round(days / 30));
-
-  return 1; // Mặc định 1 tháng
+  // Historical orders without a catalog ID retain their stored day count.
+  return validateDuration(order?.days, "day");
 }
 
-/**
- * Kiểm tra đơn hàng có phải đang ở trạng thái Gia Hạn (Renewal) hay không.
- * Hỗ trợ cả V1 (string tiếng Việt) và V2 (enum chuẩn).
- * @param {string} status - Trạng thái hiện tại của đơn hàng
- * @returns {boolean}
- */
+async function resolveMonthsToAdd(order, options = {}) {
+  const term = await resolveRenewalTerm(order, options);
+  return term.duration_unit === "month" ? term.duration_value : 0;
+}
+
 function isRenewalOrder(status) {
   if (!status) return false;
   const normalized = String(status).trim().toUpperCase();
@@ -111,7 +51,7 @@ function isRenewalOrder(status) {
  * Tính ngày bắt đầu mới và ngày hết hạn mới khi gia hạn đơn hàng.
  * Chuẩn hóa theo chỉ đạo của Master:
  * - Ngày bắt đầu mới = Ngày hết hạn hiện tại + 1 ngày
- * - Ngày hết hạn mới = Tháng hiện tại + X tháng (theo gói --xm), ngày (day) giữ nguyên như cũ
+ * - Ngày hết hạn mới = hạn cũ + thời hạn trong catalog (ngày hoặc tháng lịch).
  *
  * @param {object|string|Date} orderOrExpiry - Đối tượng order (hoặc chuỗi expired_at)
  * @param {object|number} [optionsOrDays={}] - Options bổ sung (trx, months, days) hoặc số ngày
@@ -137,54 +77,17 @@ async function calculateNewExpiry(orderOrExpiry, optionsOrDays = {}) {
     }
   }
 
-  const monthsToAdd = await resolveMonthsToAdd(order, options);
-  const baseExpiredAt = order?.expired_at || options.currentExpiredAt;
-
-  // Lấy chuỗi YYYY-MM-DD theo giờ Việt Nam
-  const expStr = getVietnamDateString(baseExpiredAt || new Date());
-  const [y, m, d] = expStr.split("-").map(Number);
-
-  // 1. Ngày bắt đầu mới = expired_at + 1 ngày
-  const nextStartUtc = new Date(Date.UTC(y, m - 1, d + 1, 12, 0, 0));
-  const newOrderDate = nextStartUtc.toISOString().slice(0, 10);
-
-  // 2. Ngày hết hạn mới = cộng monthsToAdd, giữ nguyên ngày d cũ
-  const totalMonths = m - 1 + monthsToAdd;
-  const newYear = y + Math.floor(totalMonths / 12);
-  const newMonth = (totalMonths % 12) + 1;
-
-  // Chốt an toàn ngày tối đa của tháng đích (VD: 31/01 -> 28/02)
-  const maxDaysInTargetMonth = new Date(Date.UTC(newYear, newMonth, 0)).getUTCDate();
-  const targetDay = Math.min(d, maxDaysInTargetMonth);
-
-  const pad = (n) => String(n).padStart(2, "0");
-  const newExpiredAt = `${newYear}-${pad(newMonth)}-${pad(targetDay)}`;
-
-  // 3. Tính số ngày thực tế giữa chu kỳ mới để lưu cột days
-  const startObj = new Date(
-    Date.UTC(
-      nextStartUtc.getUTCFullYear(),
-      nextStartUtc.getUTCMonth(),
-      nextStartUtc.getUTCDate()
-    )
-  );
-  const endObj = new Date(Date.UTC(newYear, newMonth - 1, targetDay));
-  const newDays = Math.max(
-    1,
-    Math.round((endObj.getTime() - startObj.getTime()) / (1000 * 60 * 60 * 24)) + 1
-  );
-
-  const result = {
-    newOrderDate,
-    newExpiredAt,
-    days: newDays,
-    monthsAdded: monthsToAdd,
-    toString() {
-      return newExpiredAt;
-    },
+  const term = await resolveRenewalTerm(order, options);
+  const expStr = getVietnamDateString(order?.expired_at || options.currentExpiredAt || new Date());
+  const newOrderDate = addTermToDate(expStr, 1, "day");
+  const newExpiredAt = addTermToDate(expStr, term.duration_value, term.duration_unit);
+  const newDays = Math.round((Date.parse(`${newExpiredAt}T00:00:00Z`) - Date.parse(`${expStr}T00:00:00Z`)) / 86400000);
+  return {
+    newOrderDate, newExpiredAt, days: newDays,
+    monthsAdded: term.duration_unit === "month" ? term.duration_value : 0,
+    duration_value: term.duration_value, duration_unit: term.duration_unit,
+    toString() { return newExpiredAt; },
   };
-
-  return result;
 }
 
 /**

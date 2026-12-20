@@ -55,6 +55,39 @@ export const format2FAChunks = (twoFa?: string | null): string => {
   return trimmed.match(/.{1,4}/g)?.join(" ") || trimmed;
 };
 
+const TAG_SPLIT_REGEX = /\s*,\s*/;
+
+export const parseVariantTags = (raw?: string | string[] | null): string[] => {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(TAG_SPLIT_REGEX);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of items) {
+    const cleaned = String(item || "").trim();
+    if (!cleaned || cleaned === "Chưa gắn tag") continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+};
+
+export const formatVariantTags = (raw?: string | string[] | null): string => {
+  return parseVariantTags(raw).join(", ");
+};
+
+export const toggleVariantTag = (currentRaw: string, tag: string): string => {
+  const target = tag.trim();
+  if (!target || target === "Chưa gắn tag") return "";
+  const current = parseVariantTags(currentRaw);
+  const exists = current.some((t) => t.toLowerCase() === target.toLowerCase());
+  const next = exists
+    ? current.filter((t) => t.toLowerCase() !== target.toLowerCase())
+    : [...current, target];
+  return next.join(", ");
+};
+
 /**
  * Brand color palette styling for service pills and badges
  */

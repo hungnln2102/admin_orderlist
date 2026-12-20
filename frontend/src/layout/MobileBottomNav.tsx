@@ -22,8 +22,6 @@ const primaryLabels: Record<string, string> = {
 };
 const moreLabels: Record<string, string> = {
   "/pricing": "Bảng giá",
-  "/package-products": "Gói sản phẩm",
-  "/activation-keys": "Mã kích hoạt",
   "/sources": "Nhà cung cấp",
   "/warehouse": "Kho",
 };

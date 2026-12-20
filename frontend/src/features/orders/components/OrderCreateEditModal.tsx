@@ -224,8 +224,7 @@ export const OrderCreateEditModal: React.FC<OrderCreateEditModalProps> = ({
     }
 
     if (!start) return;
-    const textToMatch = `${matchedProduct?.package_product || ""} ${formData.variant_name || ""} ${formData.display_name || ""} ${matchedProduct?.san_pham || ""} ${formData.id_product || ""}`;
-    const autoCalc = calculateExpirationDateFromStart(start, textToMatch, formData.days);
+    const autoCalc = calculateExpirationDateFromStart(start, matchedProduct, formData.days);
     setFormData({
       ...formData,
       order_date: start,

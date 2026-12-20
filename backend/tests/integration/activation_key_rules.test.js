@@ -1,3 +1,4 @@
+const { createTermFixture, deleteProductTerms } = require("../helpers/catalogTermFixture");
 require("module-alias/register");
 const { describe, it, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -18,8 +19,7 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
   before(async () => {
     const tag = randomUUID();
     [catalogProduct] = await db(TABLES.PRODUCT).insert({ package_name: `Test ${tag}` }).returning("id");
-    [variant] = await db(TABLES.VARIANT)
-      .insert({ product_id: catalogProduct.id, variant_name: `Test ${tag}` }).returning("id");
+    variant = await createTermFixture(db, { product_id: catalogProduct.id, variant_name: `Test ${tag}` });
     [supplier] = await db(TABLES.SUPPLIER).insert({ supplier_name: `Test ${tag}` }).returning("id");
     const [warehouseProduct] = await db(TABLES.PRODUCT_NAMES).insert({ name: `Adobe Test ${tag}` }).returning("id");
     target = { product_name_id: warehouseProduct.id, variant_tag: tag };
@@ -168,7 +168,7 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
       ["ades", "adobe_check", "fix_ades_status", `ades-${tag}@example.test`],
     ]) {
       const orderCode = `TEST-${source}-${tag}`.toUpperCase();
-      const rule = { slot_key: slot, provider_key: provider, variant_id: variant.id, supplier_id: supplier.id };
+      const rule = { slot_key: slot, provider_key: provider, package_term_id: variant.id, supplier_id: supplier.id };
       await db(TABLES.PORTAL_SLOT_ROUTING_RULES).insert({ ...rule, is_active: true });
       try {
         await activationKeyService.saveActivationKeyRule({
@@ -196,7 +196,7 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
         await db(TABLES.ORDER_LIST).where("id_order", orderCode).update({ status: "UNPAID" });
         assert.equal(await resolveAdobeRecoveryOrder({ code: info, contact }), null);
       } finally {
-        await db(TABLES.ACTIVATION_KEY_RULES).where({ variant_id: variant.id, supplier_id: supplier.id }).del();
+        await db(TABLES.ACTIVATION_KEY_RULES).where({ package_term_id: variant.id, supplier_id: supplier.id }).del();
         await db(TABLES.ORDER_LIST).where("id_order", orderCode).del();
         await db(TABLES.PORTAL_SLOT_ROUTING_RULES).where(rule).del();
       }
@@ -281,7 +281,7 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
     const [product] = await db(TABLES.PRODUCT_NAMES)
       .insert({ name: `Adobe Test ${suffix}` }).returning("id");
     const statusRule = {
-      slot_key: "adobe_check", provider_key: "fix_ades_status", variant_id: variant.id, supplier_id: supplier.id,
+      slot_key: "adobe_check", provider_key: "fix_ades_status", package_term_id: variant.id, supplier_id: supplier.id,
     };
     const topicKey = "TELEGRAM_ADOBE_MISSING_SUBSCRIPTION_TOPIC_ID";
     const previousTopic = systemConfigService.get(topicKey, "");
@@ -562,7 +562,7 @@ describe("Activation Key Rules & Order Auto-Provisioning Suite", () => {
     });
 
     assert.ok(savedRule.id);
-    assert.equal(Number(savedRule.variant_id), Number(variant.id));
+    assert.equal(Number(savedRule.package_term_id), Number(variant.id));
     assert.equal(Number(savedRule.supplier_id), Number(supplier.id));
     assert.equal(Number(savedRule.product_name_id), Number(target.product_name_id));
     assert.equal(savedRule.target_variant_tag, target.variant_tag.trim());

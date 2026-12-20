@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  KeyRound,
   ShoppingBag,
 } from "lucide-react";
 import {
@@ -45,6 +46,8 @@ interface OrderTableProps {
   onMarkPaid?: (order: Order) => void;
   onPayWithCredit?: (order: Order) => void;
   onCompleteOrder?: (order: Order) => void;
+  onIssueKey?: (order: Order) => void;
+  issuingKeyOrderId?: number | null;
 }
 
 export const OrderTable: React.FC<OrderTableProps> = ({
@@ -66,6 +69,8 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   onMarkPaid,
   onPayWithCredit,
   onCompleteOrder,
+  onIssueKey,
+  issuingKeyOrderId,
 }) => {
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [mobileViewMode, setMobileViewMode] = useState<"compact" | "full" | "table">("compact");
@@ -247,7 +252,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                 const isMavn = isPurchaseOrder(order);
                 const prefixConfig = getOrderPrefixConfig(isMavn ? ORDER_PREFIX.MAVN : order.id_order);
                 const rowKey = `${isMavn ? "purchase" : "sales"}:${order.id}`;
-                const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name);
+                const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name, order);
                 const remainingDays = calculateRemainingDays(order);
                 const isExpanded = expandedRowId === rowKey;
 
@@ -445,6 +450,17 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                               </div>
 
                               <div className="flex items-center gap-2 flex-wrap">
+                                {order.can_issue_key && onIssueKey && (
+                                  <button
+                                    type="button"
+                                    disabled={issuingKeyOrderId === order.id}
+                                    onClick={() => onIssueKey(order)}
+                                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 rounded-full shadow-md shadow-emerald-900/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50 inline-flex items-center gap-1.5"
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5" />
+                                    <span>{issuingKeyOrderId === order.id ? "Đang cấp key..." : "Cấp Key"}</span>
+                                  </button>
+                                )}
                                 {(() => {
                                   const isMavnRenewable = isMavn && (
                                     order.status === ORDER_STATUS.RENEW_REQUIRED ||
@@ -665,7 +681,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                     order.id_product,
                     productsCatalog,
                     order.variant_name || order.display_name,
-                    order.display_name
+                    order.display_name, order
                   );
                   const remainingDays = calculateRemainingDays(order);
                   return (
@@ -715,7 +731,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                 order.id_product,
                 productsCatalog,
                 order.variant_name || order.display_name,
-                order.display_name
+                order.display_name, order
               );
               const remainingDays = calculateRemainingDays(order);
               const rowKey = `${isMavn ? "purchase" : "sales"}:${order.id}`;

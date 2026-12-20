@@ -1,3 +1,4 @@
+const { createTermFixture, deleteProductTerms } = require("../helpers/catalogTermFixture");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("module-alias/register");
@@ -33,15 +34,15 @@ test("Đổi NCC bắt buộc cho đơn ĐÃ THANH TOÁN: Tính hoàn tiền NCC
     }).returning("*");
 
     // 2. Tạo 1 sản phẩm / variant test kèm giá vốn cho NCC B
-    [testVariant] = await db(TABLES.VARIANT).insert({
+    testVariant = await createTermFixture(db, {
       variant_name: "Test Package 1 Year",
       display_name: "Gói Test 1 Năm",
       base_price: 500000,
       is_active: true,
-    }).returning("*");
+    });
 
     await db(TABLES.SUPPLIER_COST).insert({
-      variant_id: testVariant.id,
+      package_term_id: testVariant.id,
       supplier_id: supplierB.id,
       price: 730000, // Giá gói 730k / 365 ngày = 2.000 đ/ngày
     });
@@ -156,8 +157,10 @@ test("Đổi NCC bắt buộc cho đơn ĐÃ THANH TOÁN: Tính hoàn tiền NCC
       await db(TABLES.ORDER_LIST).where({ id: createdOrder.id }).del();
     }
     if (testVariant) {
-      await db(TABLES.SUPPLIER_COST).where({ variant_id: testVariant.id }).del();
-      await db(TABLES.VARIANT).where({ id: testVariant.id }).del();
+      await db(TABLES.SUPPLIER_COST).where({ package_term_id: testVariant.id }).del();
+      await db(TABLES.PACKAGE_TERM).where({ id: testVariant.id }).del();
+      await deleteProductTerms(db, [testVariant.fixtureProductId]);
+      await db(TABLES.PRODUCT).where("id", testVariant.fixtureProductId).del();
     }
     if (supplierA) {
       await db(TABLES.SUPPLIER).where({ id: supplierA.id }).del();

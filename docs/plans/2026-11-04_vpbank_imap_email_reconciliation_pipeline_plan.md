@@ -357,3 +357,22 @@ Feature: Ingestion email VPBank an toàn và idempotent
 - Migration `20261104000004_clear_legacy_vpbank_mailbox_password.js` sẽ xóa `appPassword` plaintext cũ. Sau migration, Master phải nhập lại App Password từ UI trước khi bật worker.
 - Worker chỉ dùng `imap.gmail.com:993` với TLS certificate verification bắt buộc; không còn hỗ trợ custom host, custom port hoặc bỏ qua certificate validation.
 - Email chỉ được tự động hạch toán khi `From` chính xác là `customercare@care.vpb.com.vn` và Gmail `Authentication-Results` xác nhận `dkim=pass` với `header.d=care.vpb.com.vn`. Các email khác bị từ chối, không ghi sổ cái.
+
+## Cập nhật phạm vi đã duyệt ngày 19/12/2026: provider VPBank và tác vụ tín dụng cũ
+
+- Số dư và hạn mức hiện tại tiếp tục lấy từ bằng chứng VPBank hợp lệ theo thứ tự thời gian; không dùng ba cron tín dụng để tính lại số tiền ngân hàng.
+- Ngừng `credit_overdraft_accrual`, `credit_overdraft_statement_close` và `credit_card_due_evaluation`. Giữ bản ghi cùng nhật ký thực thi; không xóa dây chuyền và không tự bật lại khi rollback migration.
+- Mail thanh toán lãi thấu chi được ghi thành khoản thu thực trong biên nhận IMAP, không cần statement hoặc `INTEREST_POSTED` nội bộ. Khoản thu này không tự giảm dư nợ gốc, không tạo lãi dự tính và không trừ tài khoản ngân hàng lần hai.
+- Giữ lịch sử ledger và API sao kê thủ công; kiểm tra trùng với biên nhận provider. Mail, app và lịch sử cùng giao dịch chỉ tạo một mục nhật ký thu lãi; bằng chứng xung đột chuyển `MANUAL_REVIEW`.
+- Biên nhận, checkpoint và sự kiện Outbox phải nhất quán trong transaction. Không xử lý lại mail lịch sử trong đợt thay đổi này.
+- Tác vụ `credit_savings_profit` độc lập, giữ nguyên. Không sửa dữ liệu tài chính thật hoặc triển khai production trong phạm vi duyệt cục bộ.
+- Nghiệm thu cần bao gồm: thiếu sao kê, mail lặp/đồng thời, app trước hoặc sau mail, xung đột tham chiếu, bảo toàn lịch sử cron, rollback và hồi quy provider số dư/hạn mức.
+
+### Thứ tự phát hành và phục hồi
+
+1. Trước đợt phát hành được duyệt, kiểm kê ba cặp ID/handler, nhật ký chạy, các kỳ lãi còn dở và mail thu lãi đang chờ đối soát. Không tự tất toán hoặc replay các mục này.
+2. Dừng toàn bộ backend/worker phiên bản cũ trước khi chạy migration để lịch đã nạp trong bộ nhớ không tiếp tục chạy.
+3. Áp dụng migration `20261219000002_retire_credit_ledger_jobs.js` rồi khởi động ứng dụng mới. Kiểm tra ba job có `enabled=false`, `retired_at` khác null; API danh sách không còn ba job, API lịch sử vẫn đọc được.
+4. Xác minh số dư/hạn mức không đổi ngoài biến động ngân hàng hợp lệ, mail thu lãi không đòi sao kê nội bộ và không tạo bút toán trừ tiền lần hai.
+5. Khi cần phục hồi ứng dụng cũ, dừng worker mới và giữ ba lịch tắt. Migration down không tự bật lại các lịch. Không chạy ứng dụng mới sau khi đã gỡ cột `retired_at`.
+6. Nếu có số liệu lệch đã commit, giữ chứng từ để đối soát; việc sửa dữ liệu hoặc đảo bút toán cần phạm vi phê duyệt riêng. Không tự xóa lịch sử để phục hồi.

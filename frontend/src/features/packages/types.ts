@@ -5,6 +5,7 @@ export interface SlotAssignment {
   customerContact?: string;
   slotLabel?: string;
   capacity?: number | null;
+  capacityMissing?: boolean;
 }
 
 interface PackageItemFields {
@@ -13,6 +14,7 @@ interface PackageItemFields {
   name: string;
   accountInfo: string;
   variantTags?: string[];
+  resources?: Array<{ key: string; unit: string; total: number; used: number; remaining: number }>;
   password?: string | null;
   twoFa?: string | null;
   backupEmail?: string | null;
@@ -25,6 +27,7 @@ interface PackageItemFields {
   totalSlots: number;
   capacityLimit?: number | null;
   capacityUsed?: number | null;
+  capacityIncomplete?: boolean;
   remainingCapacity?: number | null;
   supplier: string;
   costPrice: number;
@@ -57,6 +60,7 @@ export interface CategorySummary {
 }
 
 export interface PackageFormData {
+  accountSlotId?: string;
   name: string;
   category?: string;
   accountInfo: string;

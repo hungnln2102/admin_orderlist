@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Package, Plus } from "lucide-react";
+import { Layers, Package, Plus, SlidersHorizontal } from "lucide-react";
 import { useNotification } from "@/shared/context/NotificationContext";
+import { PackageVariantConfigTab } from "./components/PackageVariantConfigTab";
 import {
   PackageItem,
   CategorySummary,
@@ -15,7 +16,12 @@ import {
   PackageDetailModal,
 } from "./index";
 
-export const PackageManagementPage: React.FC = () => {
+export interface PackageManagementPageProps {
+  embedded?: boolean;
+}
+
+export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({ embedded = false }) => {
+  const [activeTab, setActiveTab] = useState<"packages" | "variants">("packages");
   const notify = useNotification();
   const [categories, setCategories] = useState<string[]>([]);
   const [categoriesList, setCategoriesList] = useState<PackageCategory[]>([]);
@@ -128,9 +134,9 @@ export const PackageManagementPage: React.FC = () => {
     });
   }, [categories, categoriesList, packageItems]);
 
-  // Filtered items for current active category & search/status
+  // Filtered & sorted items: gói còn ít slot lên trên, gói hết slot xuống dưới cùng
   const filteredItems = useMemo(() => {
-    return packageItems.filter((item) => {
+    const filtered = packageItems.filter((item) => {
       const matchCat =
         !selectedCategory ||
         item.category.toLowerCase() === selectedCategory.toLowerCase();
@@ -145,6 +151,16 @@ export const PackageManagementPage: React.FC = () => {
 
       return matchCat && matchSearch && matchStatus;
     });
+
+    return [...filtered].sort((a, b) => {
+      const availA = Math.max(0, Number(a.totalSlots || 0) - Number(a.usedSlots || 0));
+      const availB = Math.max(0, Number(b.totalSlots || 0) - Number(b.usedSlots || 0));
+      const hasSlotA = availA > 0 ? 0 : 1;
+      const hasSlotB = availB > 0 ? 0 : 1;
+      if (hasSlotA !== hasSlotB) return hasSlotA - hasSlotB;
+      if (availA !== availB) return availA - availB;
+      return Number(b.usedSlots || 0) - Number(a.usedSlots || 0);
+    });
   }, [packageItems, selectedCategory, searchQuery, statusFilter]);
 
   // Handlers
@@ -152,14 +168,13 @@ export const PackageManagementPage: React.FC = () => {
     if (!newCategoryName.trim()) return;
     const name = newCategoryName.trim();
     try {
-      if (editingCategoryName && editingCategoryName.toLowerCase() !== name.toLowerCase()) {
+      if (editingCategoryName) {
         const res = await fetch("/api/products/packages/categories", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             oldName: editingCategoryName,
             newName: name,
-            requiresStorage: categoryRequiresStorage,
           }),
         });
         const json = await res.json();
@@ -171,7 +186,6 @@ export const PackageManagementPage: React.FC = () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name,
-            requiresStorage: categoryRequiresStorage,
           }),
         });
         const json = await res.json();
@@ -223,15 +237,14 @@ export const PackageManagementPage: React.FC = () => {
 
   const handleOpenAddItem = () => {
     setEditingItem(null);
-    const targetCat = selectedCategory || (categoriesList[0]?.name || "Adobe");
-    const matchedCat = categoriesList.find((c) => c.name.toLowerCase() === targetCat.toLowerCase());
+    const targetCat = selectedCategory || (categoriesList[0]?.name || "");
 
     setItemFormData({
       name: targetCat,
       category: targetCat,
       accountInfo: "",
       storageAccountInfo: "",
-      storageTotal: matchedCat?.requiresStorage ? "2000 GB" : "",
+      storageTotal: "",
       totalSlots: 2,
       supplier: "Mavryk",
       costPrice: 95000,
@@ -248,6 +261,7 @@ export const PackageManagementPage: React.FC = () => {
     setEditingItem(item);
     setItemFormData({
       name: item.name,
+      accountSlotId: item.warehouseSlotId ? String(item.warehouseSlotId) : undefined,
       category: item.category,
       accountInfo: item.accountInfo,
       storageAccountInfo: item.storageAccountInfo || "",
@@ -276,7 +290,7 @@ export const PackageManagementPage: React.FC = () => {
         accountUsername: itemFormData.accountInfo,
         storageAccountInfo: itemFormData.storageAccountInfo,
         storageAccountUsername: itemFormData.storageAccountInfo,
-        storageTotal: itemFormData.storageTotal,
+        accountSlotId: itemFormData.accountSlotId,
         totalSlots: itemFormData.totalSlots,
         supplier: itemFormData.supplier,
         costPrice: itemFormData.costPrice,
@@ -330,7 +344,7 @@ export const PackageManagementPage: React.FC = () => {
   };
 
   return (
-    <div className="p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12">
+    <div className={embedded ? "space-y-6" : "p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12"}>
       {/* ── Page Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900/60 p-5 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
         <div>
@@ -356,6 +370,39 @@ export const PackageManagementPage: React.FC = () => {
         </button>
       </div>
 
+      {!embedded && (
+        <div
+          className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-800/80 bg-slate-900/70 p-1.5 backdrop-blur-xl shadow-lg"
+          aria-label="Nội dung kho gói"
+        >
+          {(
+            [
+              { id: "packages", label: "Danh sách gói", icon: Layers },
+              { id: "variants", label: "Cấu hình biến thể", icon: SlidersHorizontal },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/20"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!embedded && activeTab === "variants" ? <PackageVariantConfigTab categories={categoriesList} onChanged={fetchPackageData} /> : <>
       {/* ── Category Cards Grid ── */}
       <PackageCategoryCards
         categorySummaries={categorySummaries}
@@ -419,14 +466,13 @@ export const PackageManagementPage: React.FC = () => {
         onDeleteItem={handleDeleteItem}
       />
 
+      </>}
       {/* ── Modal 1: Create/Edit Category ── */}
       <CategoryModal
         open={isCategoryModalOpen}
         categoryName={newCategoryName}
         catalogNames={catalogNames}
         isEditing={Boolean(editingCategoryName)}
-        requiresStorage={categoryRequiresStorage}
-        onRequiresStorageChange={setCategoryRequiresStorage}
         onClose={() => {
           setIsCategoryModalOpen(false);
           setEditingCategoryName(null);

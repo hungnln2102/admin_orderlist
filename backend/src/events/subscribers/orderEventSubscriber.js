@@ -7,7 +7,7 @@ const A = COLS.ACCOUNTS;
 const S = COLS.ACCOUNT_SLOTS;
 const N = COLS.PRODUCT_NAMES;
 const P = COLS.PRODUCT;
-const V = COLS.VARIANT;
+const V = COLS.PACKAGE_TERM;
 
 async function syncWarehouseExpiryOnRenewal(data, trx) {
   const orderCode = data.id_order || data.orderCode;
@@ -28,14 +28,14 @@ async function syncWarehouseExpiryOnRenewal(data, trx) {
   let productName = order[purchase.ORDER_INFO] || "Dịch vụ";
   const variantId = Number(order[purchase.PRODUCT_ID]);
   if (Number.isSafeInteger(variantId) && variantId > 0) {
-    const variant = await trx(TABLES.VARIANT)
-      .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${P.ID}`, `${TABLES.VARIANT}.${V.PRODUCT_ID}`)
+    const variant = await trx(TABLES.PACKAGE_TERM)
+      .join(TABLES.PRODUCT_PACKAGE, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.ID}`, `${TABLES.PACKAGE_TERM}.${V.PACKAGE_ID}`)
+      .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${P.ID}`, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
       .select({
-        variantDisplay: `${TABLES.VARIANT}.${V.DISPLAY_NAME}`,
-        variantName: `${TABLES.VARIANT}.${V.VARIANT_NAME}`,
+        variantName: `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.NAME}`,
         packageName: `${TABLES.PRODUCT}.${P.PACKAGE_NAME}`,
       })
-      .where(`${TABLES.VARIANT}.${V.ID}`, variantId)
+      .where(`${TABLES.PACKAGE_TERM}.${V.ID}`, variantId)
       .first();
 
     productName = variant?.packageName || variant?.variantName || variant?.variantDisplay || productName;

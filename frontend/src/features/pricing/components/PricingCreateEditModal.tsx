@@ -7,7 +7,6 @@ import {
   TrendingUp,
   AlertTriangle,
   Building2,
-  Sparkles,
   Power,
   Layers,
 } from "lucide-react";
@@ -25,7 +24,7 @@ import {
   PRODUCT_CATEGORIES,
   Supplier,
 } from "../types";
-import { formatAutoDisplayName } from "../utils/displayName";
+import { apiClient } from "@/shared/api/apiClient";
 
 interface PricingCreateEditModalProps {
   isOpen: boolean;
@@ -54,20 +53,19 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
   productForm,
   setProductForm,
   catalogProducts,
-  existingVariants,
   allSuppliers,
   onSubmit,
   submitting,
 }) => {
   const isEdit = Boolean(editingItem);
-  const [isDisplayNameManual, setIsDisplayNameManual] = useState<boolean>(isEdit);
   const [isBasePriceManual, setIsBasePriceManual] = useState<boolean>(isEdit);
+  const [packages, setPackages] = useState<{id: number; product_id: number; name: string}[]>([]);
+  const [packageError, setPackageError] = useState(false);
   const [supplierInput, setSupplierInput] = useState<string>("");
 
   // Reset cờ tự động khi mở modal tạo mới hoặc chuyển sang bản ghi sửa khác
   useEffect(() => {
     if (!isOpen && !editingItem) return;
-    setIsDisplayNameManual(Boolean(editingItem));
     setIsBasePriceManual(Boolean(editingItem));
     if (productForm.supplier_id) {
       const matched = allSuppliers.find((s) => s.id === productForm.supplier_id);
@@ -84,107 +82,35 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
   );
 
   // Gợi ý variant_name theo Product chính đang chọn + mẫu thời hạn phổ biến
-  const variantNameOptions = useMemo(() => {
-    const selectedProductName = productForm.product_name.trim().toLowerCase();
-    const selectedProductId = productForm.product_id || null;
-    const seen = new Set<string>();
-    const list: string[] = [];
-
-    const addOption = (val?: string | null) => {
-      const clean = String(val || "").trim();
-      if (!clean) return;
-      const key = clean.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push(clean);
-      }
-    };
-
-    for (const v of existingVariants) {
-      const matchById = selectedProductId && v.product_id === selectedProductId;
-      const matchByParent =
-        selectedProductName &&
-        (v.parent_package_name || "").trim().toLowerCase() === selectedProductName;
-      const matchByPrefix =
-        selectedProductName &&
-        (v.package_product || "").trim().toLowerCase().startsWith(selectedProductName);
-
-      if (!selectedProductName || matchById || matchByParent || matchByPrefix) {
-        addOption(v.package_product);
-      }
-    }
-
-    // Bổ sung gợi ý mẫu nhanh nếu đã chọn Product chính
-    if (productForm.product_name.trim()) {
-      const prefix = productForm.product_name.trim().replace(/\s+/g, "_");
-      for (const suffix of ["1m", "3m", "6m", "12m"]) {
-        addOption(`${prefix}--${suffix}`);
-      }
-    }
-
-    return list;
-  }, [existingVariants, productForm.product_id, productForm.product_name]);
+  useEffect(() => {
+    if (!isOpen && !editingItem) return;
+    const controller = new AbortController();
+    setPackageError(false);
+    apiClient("/api/products/catalog-packages", { signal: controller.signal })
+      .then(async (res) => { if (!res.ok) throw new Error("catalog packages"); return res.json(); })
+      .then((body) => { if (!controller.signal.aborted) setPackages((body.data || []).map((p: {id: string | number; product_id: string | number; name: string}) => ({ ...p, id: Number(p.id), product_id: Number(p.product_id) }))); })
+      .catch(() => { if (!controller.signal.aborted) setPackageError(true); });
+    return () => controller.abort();
+  }, [isOpen, editingItem?.id]);
 
   const supplierOptions = useMemo(
     () => allSuppliers.map((s) => s.supplier_name).filter(Boolean),
     [allSuppliers]
   );
 
-  const autoDisplayName = useMemo(
-    () => formatAutoDisplayName(productForm.product_name, productForm.variant_name),
-    [productForm.product_name, productForm.variant_name]
-  );
-
+  const autoDisplayName = `${productForm.package_name || ""} · ${productForm.duration_value || 1} ${productForm.duration_unit === "day" ? "ngày" : "tháng"}`;
+  const selectedPackages = packages.filter((p) => p.product_id === Number(productForm.product_id));
   const handleProductChange = (val: string) => {
-    const trimmed = val.trim();
-    const matched = catalogProducts.find(
-      (p) => p.name.trim().toLowerCase() === trimmed.toLowerCase()
-    );
-    const nextDisplay = !isDisplayNameManual
-      ? formatAutoDisplayName(val, productForm.variant_name)
-      : productForm.display_name;
-
-    setProductForm((prev) => ({
-      ...prev,
-      product_id: matched ? matched.id : null,
-      product_name: val,
-      category: matched?.category || prev.category || "Khác",
-      display_name: nextDisplay,
-      name: nextDisplay,
-    }));
+    const matched = catalogProducts.find((p) => p.name.trim().toLowerCase() === val.trim().toLowerCase());
+    setProductForm((prev) => ({ ...prev, product_id: matched?.id ?? null, product_name: val,
+      package_id: null, package_name: "", category: matched?.category || prev.category || "Khác" }));
   };
-
-  const handleVariantChange = (val: string) => {
-    const nextDisplay = !isDisplayNameManual
-      ? formatAutoDisplayName(productForm.product_name, val)
-      : productForm.display_name;
-
-    setProductForm((prev) => ({
-      ...prev,
-      variant_name: val,
-      display_name: nextDisplay,
-      name: nextDisplay,
-    }));
+  const handlePackageChange = (id: string) => {
+    const selected = packages.find((p) => p.id === Number(id));
+    setProductForm((prev) => ({ ...prev, package_id: selected?.id ?? null, package_name: selected?.name || "" }));
   };
-
-  const handleDisplayNameChange = (val: string) => {
-    const isEmpty = !val.trim();
-    setIsDisplayNameManual(!isEmpty);
-    setProductForm((prev) => ({
-      ...prev,
-      display_name: val,
-      name: val,
-    }));
-  };
-
-  const handleResetAutoDisplayName = () => {
-    setIsDisplayNameManual(false);
-    setProductForm((prev) => ({
-      ...prev,
-      display_name: autoDisplayName,
-      name: autoDisplayName,
-    }));
-  };
+  const handleVariantChange = (val: string) => setProductForm((prev) => ({ ...prev, package_name: val }));
+  const handleDurationChange = (amount: number, unit: "day" | "month") => setProductForm((prev) => ({ ...prev, duration_value: amount, duration_unit: unit }));
 
   const handleSupplierChange = (val: string) => {
     setSupplierInput(val);
@@ -236,7 +162,7 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
   const isCtvBelowCost = effectiveCost > 0 && ctvPrice > 0 && ctvPrice < effectiveCost;
 
   const canSubmit = Boolean(
-    !submitting && productForm.variant_name.trim() && productForm.display_name.trim()
+    !submitting && !packageError && productForm.package_name?.trim() && Number.isInteger(productForm.duration_value) && Number(productForm.duration_value) > 0
   );
 
   return (
@@ -260,8 +186,8 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
       title={isEdit ? "Sửa Sản Phẩm & Bảng Giá Niêm Yết" : "Tạo Sản Phẩm & Bảng Giá Mới"}
       subtitle={
         isEdit
-          ? "Điều chỉnh Product chính, biến thể, tên hiển thị và các bậc giá niêm yết"
-          : "Chọn Product chính, biến thể, tự điền tên hiển thị, cấu hình NCC và các bậc giá bán"
+          ? "Điều chỉnh sản phẩm, gói, thời hạn và các bậc giá niêm yết"
+          : "Chọn sản phẩm, gói, thời hạn, cấu hình NCC và các bậc giá bán"
       }
       footer={
         <>
@@ -296,7 +222,7 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
         <div className="lg:col-span-6 space-y-4">
           <div className="space-y-3.5 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/90">
             <div className="font-bold text-cyan-400 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-cyan-400" /> Thông Tin Product Chính & Biến Thể
+              <Tag className="w-3.5 h-3.5 text-cyan-400" /> Thông Tin Sản phẩm, gói và thời hạn
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -345,53 +271,31 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
               {/* 2. Chọn / Nhập variant_name */}
               <div>
                 <label className="block text-slate-300 mb-1 font-semibold">
-                  Mã Biến Thể (variant_name) *
+                  Gói sản phẩm *
                 </label>
-                <SearchableCombobox
-                  value={productForm.variant_name}
-                  onChange={handleVariantChange}
-                  options={variantNameOptions}
-                  placeholder="VD: Adobe_Add--3m, Youtube_Fam--12m"
-                  required
-                  accent="cyan"
-                  listHeaderLabel="Biến thể gợi ý theo Product"
-                  customValuePrefix="Dùng mã biến thể mới:"
-                />
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  Hỗ trợ hậu tố thời hạn (--1m, --3m, --6m, --12m, --1y)
-                </span>
+                <CustomSelect value={String(productForm.package_id || "")} onChange={handlePackageChange}
+                  options={[{ value: "", label: "Tạo gói mới" }, ...selectedPackages.map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})` }))]}
+                  size="sm" accent="cyan" />
+                <input aria-label="Tên gói sản phẩm" required value={productForm.package_name || ""}
+                  onChange={(event) => handleVariantChange(event.target.value)} placeholder="Tên gói sản phẩm"
+                  className="w-full mt-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2" />
+                {productForm.package_id && <p className="text-xs text-slate-400 mt-1">Đổi tên sẽ áp dụng cho mọi thời hạn thuộc gói này.</p>}
+                {packageError && <p role="alert" className="text-xs text-rose-300">Không tải được gói. Hãy đóng và mở lại biểu mẫu.</p>}
+              </div>
+              <div>
+                <label className="block text-slate-300 mb-1 font-semibold">Thời hạn *</label>
+                <input aria-label="Số lượng thời hạn" type="number" min={1} max={2147483647} step={1} required
+                  value={productForm.duration_value ?? 1}
+                  onChange={(event) => handleDurationChange(Number(event.target.value), productForm.duration_unit || "month")}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 mb-2" />
+                <CustomSelect value={productForm.duration_unit || "month"}
+                  onChange={(unit) => handleDurationChange(productForm.duration_value || 1, unit as "day" | "month")}
+                  options={[{ value: "month", label: "Tháng" }, { value: "day", label: "Ngày" }]} size="sm" />
               </div>
 
-              {/* 3. Tự điền display_name */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300 font-semibold">
-                    Tên Hiển Thị (display_name) *
-                  </label>
-                  {isDisplayNameManual && autoDisplayName && autoDisplayName !== productForm.display_name && (
-                    <button
-                      type="button"
-                      onClick={handleResetAutoDisplayName}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      Tự điền
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  required
-                  placeholder="Tự điền từ Product + variant_name..."
-                  value={productForm.display_name}
-                  onChange={(e) => handleDisplayNameChange(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2.5 text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 text-xs transition-colors"
-                />
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  {!isDisplayNameManual
-                    ? "Đang tự động điền theo Product chính & variant_name"
-                    : "Đã chỉnh tay (hiện trên hóa đơn & đơn hàng)"}
-                </span>
+              <div className="sm:col-span-2 rounded-xl bg-slate-900 p-3">
+                <span className="text-xs text-slate-400">Tên mặt hàng</span>
+                <p className="mt-1 font-semibold text-cyan-300">{productForm.package_name ? autoDisplayName : "Chọn gói và thời hạn"}</p>
               </div>
             </div>
           </div>

@@ -25,6 +25,7 @@ import {
   formatWarehouseAccountForCopy,
   getServiceBrandStyle,
   getExpiryStatus,
+  parseVariantTags,
   resolveSlotSessionState,
   WAREHOUSE_SESSION_STATE_OPTIONS,
 } from "./warehouseRowUtils";
@@ -239,11 +240,14 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
                         <span className="tracking-wide">
                           {srv.display_name || srv.category}
                         </span>
-                        {(srv.variant_tag) && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white/10 text-indigo-200 border border-white/15 tracking-normal">
-                            [{srv.variant_tag}]
+                        {parseVariantTags(srv.variant_tag).map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white/10 text-indigo-200 border border-white/15 tracking-normal"
+                          >
+                            [{tag}]
                           </span>
-                        )}
+                        ))}
                         {(srv.provider_key || srv.otp_type) && (() => {
                           const key = srv.provider_key || srv.otp_type || "";
                           const providerName = providerNames[key] || key;
@@ -432,7 +436,7 @@ export const WarehouseSlotSubTable: React.FC<WarehouseSlotSubTableProps> = ({
                               title={
                                 isOpening
                                   ? "Đang mở trình duyệt..."
-                                  : `Mở profile trên máy này cho ${srv.display_name || srv.category}`
+                                  : `Mở Chrome theo link đăng nhập của ${srv.display_name || srv.category}`
                               }
                             >
                               {isOpening ? (

@@ -141,5 +141,16 @@ export const ordersApiClient = {
     }
     return data;
   },
+
+  async issueOrderActivationKey(id: number | string): Promise<{ key_code: string }> {
+    const res = await apiClient(`/api/orders/${id}/issue-activation-key`, {
+      method: "POST",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "Không thể cấp mã kích hoạt cho đơn hàng");
+    }
+    return data.data;
+  },
 };
 

@@ -9,6 +9,7 @@ import {
   Package,
   CheckCircle2,
   EyeOff,
+  GitMerge,
 } from "lucide-react";
 import { PricingStatusTab, PricingCounts } from "../types";
 
@@ -19,6 +20,7 @@ interface PricingFilterBarProps {
   onRefresh: () => void;
   onExportExcel: () => void;
   onOpenCreateModal: () => void;
+  onOpenMergeSplitModal?: () => void;
   displayCount: number;
   totalCount: number;
   activeTab: PricingStatusTab;
@@ -33,6 +35,7 @@ export const PricingFilterBar: React.FC<PricingFilterBarProps> = ({
   onRefresh,
   onExportExcel,
   onOpenCreateModal,
+  onOpenMergeSplitModal,
   displayCount,
   totalCount,
   activeTab,
@@ -174,6 +177,18 @@ export const PricingFilterBar: React.FC<PricingFilterBarProps> = ({
             <Download className="w-4 h-4 text-slate-400" />
             <span>Xuất Excel</span>
           </button>
+
+          {onOpenMergeSplitModal && (
+            <button
+              type="button"
+              onClick={onOpenMergeSplitModal}
+              className="flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-indigo-200 hover:text-white bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer"
+              title="Gộp 2 Product hoặc Tách biến thể sang Product mới"
+            >
+              <GitMerge className="w-4 h-4 text-indigo-300" />
+              <span>Gộp / Tách</span>
+            </button>
+          )}
 
           <button
             onClick={onOpenCreateModal}

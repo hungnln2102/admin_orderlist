@@ -1,4 +1,9 @@
 require("module-alias/register");
+const projectionPath = require.resolve("@/domains/products/services/catalogTermQuery");
+const { TABLES: catalogTables } = require("@/db/tables");
+require.cache[projectionPath] = { id: projectionPath, filename: projectionPath, loaded: true,
+  exports: { catalogTerms: (connection) => connection(catalogTables.PACKAGE_TERM) } };
+
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -108,14 +113,14 @@ describe("Batch Payment & Slot Suffix Reconciliation Suite", () => {
       ];
 
       const mockPrices = [
-        { variant_id: 259, tier_id: 1, price: 100000 }, // MAVC (CTV)
-        { variant_id: 259, tier_id: 2, price: 150000 }, // MAVL (Bán lẻ)
-        { variant_id: 259, tier_id: 3, price: 130000 }, // MAVK (Khuyến mãi)
-        { variant_id: 259, tier_id: 4, price: 110000 }, // MAVS (Sinh viên)
+        { package_term_id: 259, tier_id: 1, price: 100000 }, // MAVC (CTV)
+        { package_term_id: 259, tier_id: 2, price: 150000 }, // MAVL (Bán lẻ)
+        { package_term_id: 259, tier_id: 3, price: 130000 }, // MAVK (Khuyến mãi)
+        { package_term_id: 259, tier_id: 4, price: 110000 }, // MAVS (Sinh viên)
       ];
 
       const mockQueryDb = (tableName) => {
-        const isPriceTable = String(tableName).includes("variant_price");
+        const isPriceTable = String(tableName).includes("term_price");
         const rows = isPriceTable ? mockPrices : String(tableName).endsWith("supplier_cost") ? [] : mockVariants;
         const builder = {
           where: () => builder,
@@ -365,8 +370,8 @@ describe("Batch Payment & Slot Suffix Reconciliation Suite", () => {
       };
 
       const mockSupplierCosts = [
-        { id: 178, variant_id: 131, supplier_id: 12, price: 100000 },
-        { id: 296, variant_id: 131, supplier_id: 15, price: 150000 },
+        { id: 178, package_term_id: 131, supplier_id: 12, price: 100000 },
+        { id: 296, package_term_id: 131, supplier_id: 15, price: 150000 },
       ];
 
       const mockDb = (tableName) => {
@@ -379,12 +384,12 @@ describe("Batch Payment & Slot Suffix Reconciliation Suite", () => {
             first: async () => mockSupplierCosts[0],
           }),
           first: async () => {
-            if (tableName === TABLES.VARIANT) return mockVariant;
+            if (tableName === TABLES.PACKAGE_TERM) return mockVariant;
             if (tableName === TABLES.SUPPLIER_COST) return mockSupplierCosts[0];
             return null;
           },
           then: (resolve) => {
-            if (tableName === TABLES.VARIANT_PRICE) {
+            if (tableName === TABLES.TERM_PRICE) {
               resolve([{ tier_id: 2, price: 350000 }]);
               return;
             }

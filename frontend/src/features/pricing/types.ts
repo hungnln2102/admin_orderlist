@@ -19,6 +19,10 @@ export const PRODUCT_CATEGORIES = [
 export interface PricingItem {
   id: number;
   product_id?: number | null;
+  package_id?: number | null;
+  package_name?: string;
+  duration_value?: number;
+  duration_unit?: "day" | "month";
   san_pham: string;
   package_product: string;
   parent_package_name?: string;
@@ -52,6 +56,7 @@ export interface PricingItem {
 
 export interface PricingGroup {
   groupKey: string;
+  packageId: number;
   groupLabel: string;
   groupPrefix: string;
   productId: number | null;
@@ -69,16 +74,32 @@ export interface PricingGroup {
   existingMonths: number[];
 }
 
+export interface PricingProductGroup {
+  productKey: string;
+  productId: number | null;
+  productName: string;
+  category: string;
+  groups: PricingGroup[];
+  totalVariants: number;
+  activeCount: number;
+  totalOrders: number;
+  minCtvPrice: number;
+  minRetailPrice: number;
+  minMarginPct: number;
+  maxMarginPct: number;
+  minProfitAmount: number;
+  maxProfitAmount: number;
+}
+
 export interface QuickAddVariantPayload {
   group: PricingGroup;
-  months: number;
+  duration_value: number;
+  duration_unit: "day" | "month";
   base_price: number;
   ctv_price: number;
   retail_price: number;
   student_price: number;
   promo_price: number;
-  variant_name: string;
-  display_name: string;
 }
 
 export interface SupplierCostItem {
@@ -100,14 +121,16 @@ export interface CatalogProductOption {
   id: number;
   name: string;
   category?: string;
+  is_active?: boolean;
 }
 
 export interface ProductFormData {
   product_id?: number | null;
+  package_id?: number | null;
+  package_name?: string;
+  duration_value?: number;
+  duration_unit?: "day" | "month";
   product_name: string;
-  variant_name: string;
-  display_name: string;
-  name?: string;
   category?: string;
   description?: string;
   supplier_id?: number;

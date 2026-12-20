@@ -1,6 +1,7 @@
 const { TABLES, COLS, withTransaction } = require("@/db");
 
 const { EVENTS, publishEventInTrx } = require("@/events");
+const { findCollectionReceipt } = require("../services/vpbankOverdraftProvider");
 
 const PRODUCT_KINDS = new Set(["CREDIT_CARD", "OVERDRAFT"]);
 const PAYMENT_BUCKETS = ["FEE", "POSTED_INTEREST", "REVOLVING_PRINCIPAL", "GRACE_PRINCIPAL"];
@@ -556,6 +557,11 @@ async function recordOverdraftInterestCollectionInTrx(trx, statementId, payload)
       throw new Error("Mã giao dịch thu lãi đã được dùng với thông tin khác");
     }
     return { ledger: existing, alreadyProcessed: true, statement };
+  }
+
+  const reference = String(payload.sourceReference || "").trim().toUpperCase();
+  if (reference && await findCollectionReceipt(trx, account, reference)) {
+    throw new Error("Giao dịch thu lãi đã được ghi nhận từ email VPBank");
   }
 
   const target = await trx(TABLES.CREDIT_ACCOUNT_LEDGER)

@@ -1,4 +1,5 @@
 const productService = require("../services/productService");
+const productMergeSplitService = require("../services/productMergeSplitService");
 const { getClientErrorMessage } = require("@/utils/clientError");
 
 const getProductPrices = async (req, res) => {
@@ -144,7 +145,7 @@ const createProduct = async (req, res) => {
     res.status(201).json({ message: "Tạo sản phẩm thành công", data: result });
   } catch (error) {
     console.error("Lỗi createProduct:", error);
-    const status = error.statusCode || 500;
+    const status = error.statusCode || (error.code === "23505" ? 409 : 500);
     res.status(status).json({ error: getClientErrorMessage(error, "Tạo sản phẩm thất bại") });
   }
 };
@@ -157,7 +158,7 @@ const updateProduct = async (req, res) => {
   } catch (error) {
     if (error.statusCode === 409) return res.status(409).json({ error: error.message });
     console.error("Lỗi updateProduct:", error);
-    res.status(500).json({ error: getClientErrorMessage(error, "Cập nhật sản phẩm thất bại") });
+    res.status(error.statusCode || (error.code === "23505" ? 409 : 500)).json({ error: getClientErrorMessage(error, "Cập nhật sản phẩm thất bại") });
   }
 };
 
@@ -208,6 +209,30 @@ const deleteSupplierCost = async (req, res) => {
   }
 };
 
+const mergeProducts = async (req, res) => {
+  try {
+    const actorId = req.session?.user?.id || req.user?.id || null;
+    const result = await productMergeSplitService.mergeProducts(req.body, actorId);
+    res.json({ message: "Gộp Product thành công", data: result });
+  } catch (error) {
+    const status = error.statusCode || error.status || 500;
+    if (status === 500) console.error("Lỗi mergeProducts:", error);
+    res.status(status).json({ error: getClientErrorMessage(error, "Gộp Product thất bại") });
+  }
+};
+
+const splitProductVariants = async (req, res) => {
+  try {
+    const actorId = req.session?.user?.id || req.user?.id || null;
+    const result = await productMergeSplitService.splitProductVariants(req.body, actorId);
+    res.status(201).json({ message: "Tách Variant thành Product mới thành công", data: result });
+  } catch (error) {
+    const status = error.statusCode || error.status || 500;
+    if (status === 500) console.error("Lỗi splitProductVariants:", error);
+    res.status(status).json({ error: getClientErrorMessage(error, "Tách Product thất bại") });
+  }
+};
+
 module.exports = {
   getProductPrices,
   getPackageProducts,
@@ -224,6 +249,8 @@ module.exports = {
   createProduct,
   updateProduct,
   deleteProduct,
+  mergeProducts,
+  splitProductVariants,
   addSupplierCost,
   updateSupplierCost,
   deleteSupplierCost,

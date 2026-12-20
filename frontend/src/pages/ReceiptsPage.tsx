@@ -99,6 +99,7 @@ const allocationTypeLabels: Readonly<Record<string, string>> = {
   MONTHLY_EXPENSE: "Chi phí tháng",
   OTHER_INCOME: "Khách tip / Tặng thêm",
   CREDIT: "Ví credit",
+  REFUND_CREDIT: "Hoàn credit khách hàng",
   OTHER: "Khác",
 };
 
@@ -151,6 +152,7 @@ interface DropdownAllocationOption {
 }
 
 const OUT_DROPDOWN_OPTIONS: DropdownAllocationOption[] = [
+  { type:'REFUND_CREDIT',label:'Hoàn credit khách hàng',desc:'Gán khoản tiền ra vào credit',colorClass:'text-emerald-400',icon:CreditCard },
   { type: "FIXED_COST", label: "Chi Phí Cố Định", desc: "Server, mặt bằng, tool", colorClass: "text-purple-400", icon: Building2 },
   { type: "PERSONAL_DEBT", label: "Trả Nợ Cá Nhân", desc: "Thẻ tín dụng, nợ ngoài", colorClass: "text-rose-400", icon: CreditCard },
   { type: "INSTALLMENT", label: "Trả Góp Theo Kỳ", desc: "Hợp đồng mua trả góp", colorClass: "text-cyan-400", icon: Calendar },
@@ -1135,7 +1137,7 @@ export const ReceiptsPage: React.FC = () => {
                                           <td className="py-2.5 px-3 font-mono text-slate-500 font-bold">#{aIdx + 1}</td>
                                           <td className="py-2.5 px-3">
                                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-mono">
-                                              {alloc.allocation_type === "SUPPLIER_ORDER" ? "Thanh toán NCC" : alloc.allocation_type}
+                                              {allocationTypeLabels[alloc.allocation_type] || alloc.allocation_type}
                                             </span>
                                           </td>
                                           <td className="py-2.5 px-3 font-mono font-bold text-slate-200">
@@ -1292,8 +1294,8 @@ export const ReceiptsPage: React.FC = () => {
             <div className="px-2.5 py-1 border-b border-slate-800/80 flex items-center justify-between text-[10px] uppercase font-bold text-slate-400">
               <span>
                 {openAllocMenu.receipt.transfer_type === "out"
-                  ? "Chọn loại phân bổ chi (6)"
-                  : "Chọn loại phân bổ thu (2)"}
+                  ? `Chọn loại phân bổ chi (${OUT_DROPDOWN_OPTIONS.length})`
+                  : `Chọn loại phân bổ thu (${IN_DROPDOWN_OPTIONS.length})`}
               </span>
               <span className="font-mono text-slate-500">
                 #{openAllocMenu.receipt.sepay_transaction_id || openAllocMenu.receipt.reference_code || openAllocMenu.receipt.id}

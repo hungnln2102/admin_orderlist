@@ -14,12 +14,12 @@ describe("Renewal Date Calculation - Logic Chuẩn Hóa Theo Chỉ Đạo Của 
     const order = {
       order_date: "2026-10-12",
       expired_at: "2026-11-11",
-      display_name: "Adobe_Renew2--1m",
+      duration_value: 1, duration_unit: "month",
       days: 30,
       status: ORDER_STATUS.RENEW_REQUIRED,
     };
 
-    const renewal = await calculateNewExpiry(order);
+    const renewal = await calculateNewExpiry(order, { months: order.duration_value });
 
     // Ngày bắt đầu mới: 12/11/2026 (2026-11-12)
     assert.strictEqual(renewal.newOrderDate, "2026-11-12", "Ngày bắt đầu mới phải là 12/11/2026");
@@ -33,12 +33,12 @@ describe("Renewal Date Calculation - Logic Chuẩn Hóa Theo Chỉ Đạo Của 
     const order = {
       order_date: "2026-10-12",
       expired_at: "2026-11-11",
-      display_name: "Youtube_Add--3m",
+      duration_value: 3, duration_unit: "month",
       days: 92,
       status: ORDER_STATUS.RENEW_REQUIRED,
     };
 
-    const renewal = await calculateNewExpiry(order);
+    const renewal = await calculateNewExpiry(order, { months: order.duration_value });
 
     assert.strictEqual(renewal.newOrderDate, "2026-11-12");
     // Tháng 11 + 3 = Tháng 2 năm sau (2027)
@@ -50,12 +50,12 @@ describe("Renewal Date Calculation - Logic Chuẩn Hóa Theo Chỉ Đạo Của 
     const order = {
       order_date: "2026-10-12",
       expired_at: "2026-11-11",
-      display_name: "Adobe_Renew--6m",
+      duration_value: 6, duration_unit: "month",
       days: 182,
       status: ORDER_STATUS.RENEW_REQUIRED,
     };
 
-    const renewal = await calculateNewExpiry(order);
+    const renewal = await calculateNewExpiry(order, { months: order.duration_value });
 
     assert.strictEqual(renewal.newOrderDate, "2026-11-12");
     // Tháng 11 + 6 = Tháng 5 năm sau (2027)
@@ -67,12 +67,12 @@ describe("Renewal Date Calculation - Logic Chuẩn Hóa Theo Chỉ Đạo Của 
     const order = {
       order_date: "2026-10-12",
       expired_at: "2026-11-11",
-      display_name: "Canva_Per--12m",
+      duration_value: 12, duration_unit: "month",
       days: 365,
       status: ORDER_STATUS.RENEW_REQUIRED,
     };
 
-    const renewal = await calculateNewExpiry(order);
+    const renewal = await calculateNewExpiry(order, { months: order.duration_value });
 
     assert.strictEqual(renewal.newOrderDate, "2026-11-12");
     // Tháng 11 + 12 = Tháng 11 năm sau (2027)
@@ -83,39 +83,35 @@ describe("Renewal Date Calculation - Logic Chuẩn Hóa Theo Chỉ Đạo Của 
   it("5. Xử lý an toàn ngày cuối tháng (Edge Case: 31/01 -> 28/02 không bị tràn sang tháng 3)", async () => {
     const order = {
       expired_at: "2026-01-31",
-      display_name: "Capcut_Per--1m",
+      duration_value: 1, duration_unit: "month",
       days: 30,
     };
 
-    const renewal = await calculateNewExpiry(order);
+    const renewal = await calculateNewExpiry(order, { months: order.duration_value });
 
     assert.strictEqual(renewal.newOrderDate, "2026-02-01");
     // Năm 2026 không nhuận, tháng 2 có 28 ngày
     assert.strictEqual(renewal.newExpiredAt, "2026-02-28", "Tháng 2 phải chốt 28 ngày, không tràn sang tháng 3");
   });
 
-  it("6. Tự động nhận diện pattern gạch ngang khác: em-dash (—12m), single dash (-1m), hoặc chữ 'tháng'", async () => {
-    const orderEmDash = { expired_at: "2026-11-11", display_name: "Cursor_Pro—12m" };
-    const renewalEmDash = await calculateNewExpiry(orderEmDash);
-    assert.strictEqual(renewalEmDash.monthsAdded, 12);
-
-    const orderText = { expired_at: "2026-11-11", variant_name: "Gói 6 tháng cá nhân" };
-    const renewalText = await calculateNewExpiry(orderText);
-    assert.strictEqual(renewalText.monthsAdded, 6);
+  it("6. Đơn ngày cộng đúng số ngày, không đọc thời hạn từ tên", async () => {
+    const result = await calculateNewExpiry({ expired_at: "2026-01-31", display_name: "Tên chứa 12 tháng", days: 30 });
+    assert.equal(result.newExpiredAt, "2026-03-02");
+    assert.equal(result.monthsAdded, 0);
   });
 
   it("7. Fallback theo order.days nếu không có text biến thể", async () => {
     const order365 = { expired_at: "2026-11-11", days: 365 };
-    assert.strictEqual((await calculateNewExpiry(order365)).monthsAdded, 12);
+    assert.strictEqual((await calculateNewExpiry(order365)).monthsAdded, 0);
 
     const order180 = { expired_at: "2026-11-11", days: 182 };
-    assert.strictEqual((await calculateNewExpiry(order180)).monthsAdded, 6);
+    assert.strictEqual((await calculateNewExpiry(order180)).monthsAdded, 0);
 
     const order90 = { expired_at: "2026-11-11", days: 91 };
-    assert.strictEqual((await calculateNewExpiry(order90)).monthsAdded, 3);
+    assert.strictEqual((await calculateNewExpiry(order90)).monthsAdded, 0);
 
     const order30 = { expired_at: "2026-11-11", days: 30 };
-    assert.strictEqual((await calculateNewExpiry(order30)).monthsAdded, 1);
+    assert.strictEqual((await calculateNewExpiry(order30)).monthsAdded, 0);
   });
 
   it("8. Backward compatibility: Nhận tham số chuỗi string/Date trực tiếp", async () => {

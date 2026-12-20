@@ -132,6 +132,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
     }
   };
 
+  const [issuingKeyOrderId, setIssuingKeyOrderId] = useState<number | null>(null);
+
   const handleCompleteOrder = async (order: Order) => {
     try {
       await ordersApiClient.completeOrder(order.id);
@@ -146,6 +148,20 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   const handleOpenPayWithCredit = (order: Order) => {
     setSelectedOrder(order);
     setIsPayWithCreditModalOpen(true);
+  };
+
+  const handleIssueKey = async (order: Order) => {
+    setIssuingKeyOrderId(order.id);
+    try {
+      const issued = await ordersApiClient.issueOrderActivationKey(order.id);
+      notify.success(`Đã cấp mã kích hoạt ${issued.key_code} cho đơn #${order.id_order}!`, "Cấp Key Thành Công");
+      refreshOrders();
+    } catch (err: any) {
+      console.error("Lỗi cấp key tự động:", err);
+      notify.error(err.message || "Không thể cấp mã kích hoạt cho đơn hàng.");
+    } finally {
+      setIssuingKeyOrderId(null);
+    }
   };
 
   const handleRenewOrder = async (order: Order) => {
@@ -227,9 +243,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
 
     await fetchSuppliersForProduct(prod.id);
 
-    const textToMatch = `${prod.san_pham} ${prod.package_product || ""}`;
     const baseDateStr = formData.order_date || formatDateYYYYMMDD(new Date());
-    const duration = calculateExpirationDateFromStart(baseDateStr, textToMatch, formData.days);
+    const duration = calculateExpirationDateFromStart(baseDateStr, prod, formData.days);
 
     let existingSuffix = 0;
     if (isEditModalOpen && selectedOrder && !isImport) {
@@ -245,7 +260,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
 
     setFormData((prev) => ({
       ...prev,
-      id_product: prod.san_pham,
+      id_product: String(prod.id),
       warehouse_variant_tag: "",
       price: isImport ? 0 : (existingSuffix > 0 ? sellingPrice + existingSuffix : sellingPrice),
       gross_selling_price: isImport ? 0 : sellingPrice,
@@ -317,7 +332,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
       return;
     }
     const today = formatDateYYYYMMDD(new Date());
-    const defaultDuration = calculateExpirationDateFromStart(today, "--1y", 365);
+    const defaultDuration = calculateExpirationDateFromStart(today, { duration_value: 12, duration_unit: "month" }, 365);
     setSelectedProductId(null);
     setProductSuppliersCatalog([]);
     setIsCustomPriceMode(false);
@@ -633,6 +648,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
         onCompleteOrder={handleCompleteOrder}
         onPayWithCredit={handleOpenPayWithCredit}
         onRenewOrder={handleRenewOrder}
+        onIssueKey={handleIssueKey}
+        issuingKeyOrderId={issuingKeyOrderId}
       />
 
       {/* Lazy-loaded Modals (FE-08) */}

@@ -68,11 +68,11 @@ test("Knex full-field search clause correctly includes variant, product, slot an
       .orWhereILike(O_COLS.NOTE, `%${trimmedSearch}%`)
       .orWhereILike(O_COLS.ID_PRODUCT, `%${trimmedSearch}%`)
       .orWhereIn(O_COLS.ID_PRODUCT, function () {
-        this.select(db.raw(`CAST(${TABLES.VARIANT}.${COLS.VARIANT.ID} AS VARCHAR)`))
-          .from(TABLES.VARIANT)
-          .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${COLS.PRODUCT.ID}`, `${TABLES.VARIANT}.${COLS.VARIANT.PRODUCT_ID}`)
-          .whereILike(`${TABLES.VARIANT}.${COLS.VARIANT.DISPLAY_NAME}`, `%${trimmedSearch}%`)
-          .orWhereILike(`${TABLES.VARIANT}.${COLS.VARIANT.VARIANT_NAME}`, `%${trimmedSearch}%`)
+        this.select(db.raw(`CAST(${TABLES.PACKAGE_TERM}.${COLS.PACKAGE_TERM.ID} AS VARCHAR)`))
+          .from(TABLES.PACKAGE_TERM)
+          .join(TABLES.PRODUCT_PACKAGE, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.ID}`, `${TABLES.PACKAGE_TERM}.${COLS.PACKAGE_TERM.PACKAGE_ID}`)
+          .leftJoin(TABLES.PRODUCT, `${TABLES.PRODUCT}.${COLS.PRODUCT.ID}`, `${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`)
+          .whereILike(`${TABLES.PRODUCT_PACKAGE}.${COLS.PRODUCT_PACKAGE.NAME}`, `%${trimmedSearch}%`)
           .orWhereILike(`${TABLES.PRODUCT}.${COLS.PRODUCT.PACKAGE_NAME}`, `%${trimmedSearch}%`);
       });
   });
@@ -81,8 +81,7 @@ test("Knex full-field search clause correctly includes variant, product, slot an
   assert.match(sql, /slot/i);
   assert.match(sql, /note/i);
   assert.match(sql, /id_product/i);
-  assert.match(sql, /variant/i);
-  assert.match(sql, /display_name/i);
-  assert.match(sql, /variant_name/i);
+  assert.match(sql, /product_package/i);
+  assert.doesNotMatch(sql, /undefined/);
   assert.match(sql, /package_name/i);
 });

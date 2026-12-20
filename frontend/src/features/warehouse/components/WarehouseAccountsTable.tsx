@@ -20,6 +20,7 @@ import {
 } from "./warehouseRowUtils";
 import { WarehouseSlotSubTable } from "./WarehouseSlotSubTable";
 import { WarehouseMobileAccountCard } from "./WarehouseMobileAccountCard";
+import { WarehouseBrowserState } from './WarehouseBrowserState';
 
 export interface WarehouseAccountsTableProps {
   accounts: WarehouseAccountItem[];
@@ -242,6 +243,7 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                       <div className="inline-flex items-center gap-2 max-w-full">
                         <span className="font-mono text-xs sm:text-[13px] tracking-wide text-slate-200 group-hover/row:text-white transition-colors truncate">
                           {account.account}
+                          <WarehouseBrowserState state={account.browser_state} />
                         </span>
                         <CopyButton
                           text={account.account}

@@ -2,6 +2,24 @@ const express = require("express");
 const controller = require("../controllers/warehouseController");
 
 const router = express.Router();
+const resources = require("../controllers/warehouseResourceController");
+router.get("/tags", resources.tags);
+router.post("/tags", resources.saveTag);
+router.put("/tags/:id", resources.saveTag);
+router.delete("/tags/:id", resources.deleteTag);
+router.get("/services/:id/tags", resources.source);
+router.put("/services/:id/tags", resources.setSource);
+router.get("/package-rules", resources.rules);
+router.get("/resource-sources", resources.sources);
+router.put("/package-rules/:id", resources.saveRule);
+const browser = require('../controllers/warehouseBrowserController');
+router.post('/accounts/:id/slots/:slotId/browser-session', browser.launch);
+router.get('/accounts/:id/browser-session', browser.status);
+router.delete('/accounts/:id/browser-session', browser.close);
+router.get('/accounts/:id/google-one-storage', async (req,res,next) => {
+  try { res.json(await require('../services/googleOneStorageService').getSnapshot(req.params.id) || null); }
+  catch(error) { next(error); }
+});
 
 router.get("/", controller.getWarehouseAccounts);
 router.post("/", controller.createWarehouseAccount);
@@ -12,8 +30,9 @@ router.get("/sync-order-date", controller.syncOrderDate);
 router.get("/system-products", controller.getSystemProducts);
 router.get("/catalog", controller.getCatalogItems);
 router.post("/catalog", controller.createCatalogItem);
-router.put("/catalog/tags/rename", controller.renameCatalogTag);
-router.delete("/catalog/tags", controller.deleteCatalogTag);
+const legacyTagWrite = (_req, res) => res.status(409).json({ error: "Quản lý tag theo ID tại Kho → Cấu hình → Quản lý tag." });
+router.put("/catalog/tags/rename", legacyTagWrite);
+router.delete("/catalog/tags", legacyTagWrite);
 router.delete("/catalog/:id", controller.deleteCatalogItem);
 router.put("/catalog/:id", controller.updateCatalogItem);
 router.put("/catalog/:id/toggle-package", controller.toggleCatalogPackage);

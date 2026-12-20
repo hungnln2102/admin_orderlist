@@ -9,7 +9,7 @@ const K = COLS.ACTIVATION_KEYS;
 
 function adobeOrderRules({ variantId, supplierId }, connection) {
   return connection(TABLES.PORTAL_SLOT_ROUTING_RULES)
-    .where({ [R.VARIANT_ID]: Number(variantId), [R.SUPPLIER_ID]: Number(supplierId), [R.IS_ACTIVE]: true });
+    .where({ [R.PACKAGE_TERM_ID]: Number(variantId), [R.SUPPLIER_ID]: Number(supplierId), [R.IS_ACTIVE]: true });
 }
 
 async function findAdobeStatusProvider({ variantId, supplierId }, connection = db) {
