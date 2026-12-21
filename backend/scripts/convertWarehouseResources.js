@@ -18,7 +18,7 @@ async function convert({ apply = false, connection = null, schemaReady = false }
     const names = await trx(T.PRODUCT_NAMES);
     const packs = await trx(T.PACKAGE_PRODUCT);
     const capacities = new Map(); const conflicts = [];
-    for (const pack of packs) if (pack.storage_total) {
+    for (const pack of packs) if (pack.storage_total && pack.account_slot_id != null) {
       const source = String(pack.account_slot_id);
       const explicit = String(pack.storage_total).trim().match(/^(\d+(?:\.\d{1,3})?)\s*(GB|TB)?$/i);
       const value = explicit ? Number(explicit[1]) * (explicit[2]?.toUpperCase() === 'TB' ? 1000 : 1) : NaN;

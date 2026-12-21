@@ -69,6 +69,12 @@ async function createBatchPaymentRequest({
     // 0. Khóa Advisory Lock cấp Transaction để chống cấp trùng suffix đồng thời
     await trx.raw("SELECT pg_advisory_xact_lock(?)", [BATCH_ADVISORY_LOCK_ID]);
 
+    // 0b. Chuyển các đợt gộp PENDING đã quá hạn sang EXPIRED để giải phóng slot_suffix khỏi Partial Unique Index
+    await trx(TABLES.BATCH_PAYMENT_REQUESTS)
+      .where("status", "PENDING")
+      .andWhere("expires_at", "<", trx.fn.now())
+      .update({ status: "EXPIRED", updated_at: trx.fn.now() });
+
     // 1. Kiểm tra danh sách đơn hàng
     const orders = await trx(TABLES.ORDER_LIST)
       .whereIn("id_order", codes)

@@ -462,4 +462,29 @@ describe("Batch Payment & Slot Suffix Reconciliation Suite", () => {
       assert.strictEqual(remainingAfter.length, 0, "Không còn đơn lỗi nào sau khi hoàn tất.");
     });
   });
+
+  describe("11. Tự Động Chuyển Batch PENDING Quá Hạn Sang EXPIRED Khi Tạo Batch Mới", () => {
+    it("Giải phóng slot_suffix của batch PENDING quá hạn trước khi cấp suffix mới", () => {
+      const now = Date.now();
+      const batches = [
+        { id: 1, batch_code: "MBP-20261201-AAAA", status: "PENDING", slot_suffix: 1, expires_at: now - 3600000 },
+        { id: 2, batch_code: "MBP-20261221-BBBB", status: "PENDING", slot_suffix: 2, expires_at: now + 3600000 },
+      ];
+
+      // Mô phỏng bước 0b trong createBatchPaymentRequest
+      for (const b of batches) {
+        if (b.status === "PENDING" && b.expires_at < now) {
+          b.status = "EXPIRED";
+        }
+      }
+
+      const activePendingSuffixes = new Set(
+        batches.filter((b) => b.status === "PENDING").map((b) => b.slot_suffix)
+      );
+
+      assert.strictEqual(batches[0].status, "EXPIRED");
+      assert.strictEqual(activePendingSuffixes.has(1), false, "Slot suffix 1 phải được giải phóng.");
+      assert.strictEqual(activePendingSuffixes.has(2), true, "Slot suffix 2 vẫn đang được giữ.");
+    });
+  });
 });
