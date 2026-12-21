@@ -1,7 +1,7 @@
 const { catalogTerms } = require("@/domains/products/services/catalogTermQuery");
 const { db, TABLES, COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
-const { extractSlotSuffix, getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
+const { extractSlotSuffix, getUsedSuffixes, getAvailableSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
 
 const { orderTable } = require("@/domains/orders/services/orderStorage");
 const O_COLS = COLS.ORDER_LIST;
@@ -222,7 +222,11 @@ async function syncRenewRequiredOrdersPricing(queryDb = null, variantId = null) 
     const { catalogBasePrice, catalogCostPrice } = await resolveOrderCatalogPricing(dbClient, order);
     if (catalogBasePrice <= 0) continue;
 
-    const suffix = extractSlotSuffix(order) || await getAvailableSuffix(dbClient, order[O_COLS.ID]);
+    const existingSuffix = extractSlotSuffix(order);
+    const usedSuffixes = await getUsedSuffixes(dbClient, order[O_COLS.ID]);
+    const suffix = (existingSuffix && !usedSuffixes.has(existingSuffix))
+      ? existingSuffix
+      : await getAvailableSuffix(dbClient, order[O_COLS.ID]);
     const price = applySuffixToPrice(catalogBasePrice, suffix);
     const isCostSame = catalogCostPrice == null || Number(order[O_COLS.COST] || 0) === catalogCostPrice;
 

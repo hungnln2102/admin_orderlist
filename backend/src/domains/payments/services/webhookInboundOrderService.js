@@ -198,6 +198,8 @@ if (matchedBatch) {
       amount: allocAmount,
       previousStatus: subOrder.status,
       newStatus: updatedOrder.status,
+      newExpiredAt: updatedOrder.expired_at,
+      information_order: updatedOrder.information_order,
       isRenewal,
     });
   }

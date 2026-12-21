@@ -363,12 +363,85 @@ async function notifyOrderRenewed(orderData) {
   }
 }
 
+function escapeHtmlText(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+async function notifyBatchOrdersRenewed(batchData = {}) {
+  if (!SEND_ORDER_NOTIFICATION) return;
+
+  try {
+    const orders = Array.isArray(batchData.orders) ? batchData.orders : [];
+    const renewedOrders = orders.filter((o) => o && o.isRenewal);
+    if (renewedOrders.length === 0) return;
+
+    const { formatDateDMY, formatCurrency } = require("@/domains/notifications/telegram/builders/formatters");
+    const batchCode = escapeHtmlText(batchData.batchCode || "BATCH");
+    const customer = escapeHtmlText(batchData.customerName || renewedOrders[0]?.customer || "N/A");
+    const totalAmount = Number(batchData.transferAmount || 0);
+
+    const headerLines = [
+      `🎉 <b>Gia hạn gộp đơn thành công!</b>`,
+      `📦 Đợt gộp: <code>${batchCode}</code>`,
+      `👤 Khách hàng: <code>${customer}</code>`,
+      `🔢 Số đơn gia hạn: <b>${renewedOrders.length}/${orders.length} đơn</b>`,
+      totalAmount > 0 ? `💰 Tổng thanh toán: <b>${formatCurrency(totalAmount)} đ</b>` : null,
+      ``,
+      `📋 <b>Chi tiết đơn gia hạn:</b>`,
+    ].filter((line) => line !== null);
+
+    const MAX_LEN = 3900;
+    const itemLines = [];
+    let hiddenCount = 0;
+
+    for (let i = 0; i < renewedOrders.length; i++) {
+      const o = renewedOrders[i];
+      const code = escapeHtmlText(o.id_order || o.orderCode || "...");
+      const info = o.information_order ? ` • <code>${escapeHtmlText(String(o.information_order).trim())}</code>` : "";
+      const exp = o.newExpiredAt ? ` → ${formatDateDMY(o.newExpiredAt)}` : "";
+      const line = `${i + 1}. <code>${code}</code>${info}${exp}`;
+
+      const candidate = [...headerLines, ...itemLines, line].join("\n");
+      if (candidate.length > MAX_LEN) {
+        hiddenCount = renewedOrders.length - i;
+        break;
+      }
+      itemLines.push(line);
+    }
+
+    if (hiddenCount > 0) {
+      itemLines.push(`<i>... và ${hiddenCount} đơn gia hạn khác.</i>`);
+    }
+
+    const topicId = Number.isFinite(TELEGRAM_RENEWAL_TOPIC_ID)
+      ? TELEGRAM_RENEWAL_TOPIC_ID
+      : (Number.isFinite(FOUR_DAYS_TOPIC_ID) ? FOUR_DAYS_TOPIC_ID : 2);
+
+    await enqueueMessage({
+      chat_id: TELEGRAM_CHAT_ID,
+      message_thread_id: topicId,
+      text: [...headerLines, ...itemLines].join("\n"),
+      parse_mode: "HTML",
+    }, {
+      idempotencyKey: `batch_renewed:${batchData.batchCode || batchData.batchId || Date.now()}`,
+      eventType: "BATCH_ORDER_RENEWED",
+    });
+  } catch (error) {
+    const logger = require("@/utils/logger");
+    logger.error("[OrderNotifier] Lỗi khi notifyBatchOrdersRenewed", { error: error.message });
+  }
+}
+
 module.exports = {
   sendOrderCreatedNotification: notifyOrderCreated,
   sendFourDaysRemainingNotification: notifyFourDaysRemaining,
   sendZeroDaysRemainingNotification: notifyZeroDaysRemaining,
   notifyOrderCreated,
   notifyOrderRenewed,
+  notifyBatchOrdersRenewed,
   notifyFourDaysRemaining,
   notifyZeroDaysRemaining,
   notifyBatchCreated,

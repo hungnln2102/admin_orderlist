@@ -1159,6 +1159,8 @@ async function processCompleteOrder(trxContext, order, amount, options = {}) {
         daysAdded: renewalDays,
         monthsAdded,
         action: options.action || "COMPLETED",
+        isBatch: Boolean(options.isBatch),
+        skipRenewalNotification: Boolean(options.skipRenewalNotification || options.isBatch),
       });
     }
 

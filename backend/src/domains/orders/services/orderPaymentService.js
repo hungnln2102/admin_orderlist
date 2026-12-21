@@ -103,7 +103,16 @@ async function calculateNewExpiry(orderOrExpiry, optionsOrDays = {}) {
  * @returns {Promise<{updatedOrder: object, isRenewal: boolean, newExpiredAt: string|null, newOrderDate: string|null}>}
  */
 async function processOrderPayment(trx, order, amount, options = {}) {
-  const { receiptId, action = "PAYMENT_RECEIVED", transactionDate, unlistedAmountDelta = 0, unlistedCountDelta = 0 } = options;
+  const {
+    receiptId,
+    action = "PAYMENT_RECEIVED",
+    transactionDate,
+    unlistedAmountDelta = 0,
+    unlistedCountDelta = 0,
+    isBatch = false,
+    skipFinanceNotification = false,
+    skipRenewalNotification = false,
+  } = options;
 
   if (
     ![
@@ -203,6 +212,8 @@ async function processOrderPayment(trx, order, amount, options = {}) {
       action,
       unlistedAmountDelta,
       unlistedCountDelta,
+      isBatch: Boolean(isBatch),
+      skipFinanceNotification: Boolean(skipFinanceNotification),
     },
   });
 
@@ -233,6 +244,8 @@ async function processOrderPayment(trx, order, amount, options = {}) {
         price: revenueAmount,
         cost: effectiveCost,
         isSupplierMavryk,
+        isBatch: Boolean(isBatch),
+        skipRenewalNotification: Boolean(skipRenewalNotification || isBatch),
       },
     });
 

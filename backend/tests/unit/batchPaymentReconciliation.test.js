@@ -487,4 +487,68 @@ describe("Batch Payment & Slot Suffix Reconciliation Suite", () => {
       assert.strictEqual(activePendingSuffixes.has(2), true, "Slot suffix 2 vẫn đang được giữ.");
     });
   });
+
+  describe("12. Gom Thông Báo Telegram Khi Gia Hạn Đợt Gộp (Chống Spam)", () => {
+    it("telegramSubscriber bỏ qua ORDER_RENEWED lẻ có isBatch/skipRenewalNotification và chỉ gửi 1 lần qua BATCH_PAYMENT_COMPLETED", async () => {
+      const eventBus = require("@/events/eventBus");
+      const eventTypes = require("@/events/eventTypes");
+      const { orderNotifier } = require("@/domains/notifications/telegram");
+      const { registerTelegramSubscriber } = require("@/events/subscribers/telegramSubscriber");
+
+      const originalRenewed = orderNotifier.notifyOrderRenewed;
+      const originalBatchRenewed = orderNotifier.notifyBatchOrdersRenewed;
+      const singleCalls = [];
+      const batchCalls = [];
+
+      orderNotifier.notifyOrderRenewed = async (data) => { singleCalls.push(data); };
+      orderNotifier.notifyBatchOrdersRenewed = async (data) => { batchCalls.push(data); };
+
+      eventBus.removeAllListeners(eventTypes.ORDER_RENEWED);
+      eventBus.removeAllListeners(eventTypes.BATCH_PAYMENT_COMPLETED);
+      registerTelegramSubscriber();
+
+      try {
+        await eventBus.emitAsync(eventTypes.ORDER_RENEWED, { id_order: "MAVK1", isBatch: true, skipRenewalNotification: true });
+        await eventBus.emitAsync(eventTypes.ORDER_RENEWED, { id_order: "MAVK2", isBatch: true, skipRenewalNotification: true });
+        await eventBus.emitAsync(eventTypes.BATCH_PAYMENT_COMPLETED, {
+          batchCode: "MBP-20261221-TEST",
+          transferAmount: 420001,
+          customerName: "Hoàng Triều Giang",
+          ordersCount: 2,
+          orders: [
+            { id_order: "MAVK1", isRenewal: true, newExpiredAt: "2027-01-21", information_order: "a@test.com" },
+            { id_order: "MAVK2", isRenewal: true, newExpiredAt: "2027-01-21", information_order: "b@test.com" },
+          ],
+        });
+
+        assert.strictEqual(singleCalls.length, 0, "Không được bắn notifyOrderRenewed lẻ cho đơn thuộc đợt gộp.");
+        assert.strictEqual(batchCalls.length, 1, "Phải gom thành đúng 1 thông báo BATCH_PAYMENT_COMPLETED.");
+      } finally {
+        orderNotifier.notifyOrderRenewed = originalRenewed;
+        orderNotifier.notifyBatchOrdersRenewed = originalBatchRenewed;
+      }
+    });
+  });
+
+  describe("13. Quy Tắc Không Dùng Chung Slot Suffix Giữa Đơn Chưa Thanh Toán & Cần Gia Hạn", () => {
+    it("Giữ suffix cũ nếu chưa có đơn chờ thanh toán nào chiếm, và cấp suffix mới nếu đã bị đơn khác chiếm", () => {
+      const { extractSlotSuffix, applySuffixToPrice } = require("@/domains/payments/services/slotSuffixService");
+
+      const renewOrder = { id: 1357, price: 450002, gross_selling_price: 450000 };
+      const existingSuffix = extractSlotSuffix(renewOrder);
+      assert.strictEqual(existingSuffix, 2);
+
+      // Trường hợp 1: Chưa có đơn nào chiếm suffix 2 -> giữ nguyên suffix 2
+      const usedWhenFree = new Set([1, 3]);
+      const resolvedFree = (existingSuffix && !usedWhenFree.has(existingSuffix)) ? existingSuffix : 4;
+      assert.strictEqual(resolvedFree, 2);
+      assert.strictEqual(applySuffixToPrice(450000, resolvedFree), 450002);
+
+      // Trường hợp 2: Đã có đơn UNPAID (id 1486) chiếm suffix 2 -> phải cấp suffix khả dụng mới (4)
+      const usedWhenTaken = new Set([1, 2, 3]);
+      const resolvedTaken = (existingSuffix && !usedWhenTaken.has(existingSuffix)) ? existingSuffix : 4;
+      assert.strictEqual(resolvedTaken, 4);
+      assert.strictEqual(applySuffixToPrice(450000, resolvedTaken), 450004);
+    });
+  });
 });

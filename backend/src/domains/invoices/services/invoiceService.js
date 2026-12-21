@@ -558,11 +558,34 @@ async function completeBatchPayment({ orderCodes = [], financialAccountId, gatew
       const orderResult = await processOrderPayment(trx, order, itemPrice, {
         receiptId,
         action: "BATCH_COMPLETE",
+        skipRenewalNotification: true,
       });
 
       updatedOrders.push({
+        id: orderResult.updatedOrder.id,
         id_order: order.id_order,
+        customer: orderResult.updatedOrder.customer,
+        amount: itemPrice,
         newStatus: orderResult.updatedOrder.status,
+        newExpiredAt: orderResult.updatedOrder.expired_at,
+        information_order: orderResult.updatedOrder.information_order,
+        isRenewal: orderResult.isRenewal,
+      });
+    }
+
+    const renewedOrders = updatedOrders.filter((o) => o.isRenewal);
+    if (renewedOrders.length > 0 && typeof trx.afterCommit === "function") {
+      trx.afterCommit(() => {
+        const { orderNotifier } = require("@/domains/notifications/telegram");
+        if (typeof orderNotifier.notifyBatchOrdersRenewed === "function") {
+          orderNotifier.notifyBatchOrdersRenewed({
+            batchCode: refCode,
+            transferAmount: totalAmount,
+            customerName: renewedOrders[0]?.customer || "Khách gộp đơn",
+            ordersCount: updatedOrders.length,
+            orders: updatedOrders,
+          });
+        }
       });
     }
 
