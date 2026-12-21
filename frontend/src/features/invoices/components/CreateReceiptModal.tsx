@@ -350,6 +350,19 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
     return batchBaseAmount + (slotSuffix || 0);
   }, [batchBaseAmount, slotSuffix, savedBatch]);
 
+  const batchOrderInfos = useMemo(() => {
+    return selectedOrderObjects
+      .map((o) => ({
+        orderCode: o.orderCode,
+        info: String(o.informationOrder || "").trim(),
+      }))
+      .filter((item) => Boolean(item.info));
+  }, [selectedOrderObjects]);
+
+  const batchOrderInfosText = useMemo(() => {
+    return batchOrderInfos.map((item) => `${item.orderCode} - ${item.info}`).join("\n");
+  }, [batchOrderInfos]);
+
   // Active Bank Account
   const activeBank = useMemo(() => {
     const list = Array.isArray(bankAccounts) ? bankAccounts : [];
@@ -469,6 +482,29 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
       }
 
       const newBatch: SavedBatch = json.data?.batch;
+      const savedOrders = Array.isArray(json.data?.orders) ? json.data.orders : [];
+      if (savedOrders.length > 0) {
+        setKnownOrdersByCode((prev) => {
+          const next = { ...prev };
+          for (const o of savedOrders) {
+            if (!o?.id_order) continue;
+            next[o.id_order] = {
+              ...(next[o.id_order] || {}),
+              id: Number(o.id || next[o.id_order]?.id || 0),
+              orderCode: o.id_order,
+              orderPrefix: o.orderPrefix || next[o.id_order]?.orderPrefix,
+              customer: o.customer || next[o.id_order]?.customer || "",
+              price: Number(o.price ?? next[o.id_order]?.price ?? 0),
+              catalogBasePrice: Number(o.catalogBasePrice ?? next[o.id_order]?.catalogBasePrice ?? 0),
+              displayName: o.display_name || next[o.id_order]?.displayName || "",
+              variantName: o.variant_name || next[o.id_order]?.variantName || "",
+              status: o.status || next[o.id_order]?.status || "UNPAID",
+              informationOrder: o.information_order || next[o.id_order]?.informationOrder || "",
+            };
+          }
+          return next;
+        });
+      }
       setSavedBatch(newBatch);
       if (newBatch?.slot_suffix) {
         setSlotSuffix(Number(newBatch.slot_suffix));
@@ -1013,6 +1049,26 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                           </>
                         )}
                       </button>
+
+                      {batchOrderInfos.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(batchOrderInfosText, "batch_infos")}
+                          className="w-full py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          {copiedField === "batch_infos" ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-400">Đã Copy {batchOrderInfos.length} Info Đơn</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                              <span>Copy Info Đơn ({batchOrderInfos.length})</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   ) : qrImageUrl ? (
                     <div className="p-3 bg-white rounded-2xl shadow-xl shadow-black/50">
@@ -1125,6 +1181,26 @@ export const CreateReceiptModal: React.FC<CreateReceiptModalProps> = ({
                           </>
                         )}
                       </button>
+
+                      {mode === "batch" && batchOrderInfos.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(batchOrderInfosText, "batch_infos")}
+                          className="col-span-2 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          {copiedField === "batch_infos" ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-400">Đã Copy {batchOrderInfos.length} Info Đơn</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                              <span>Copy Info Đơn ({batchOrderInfos.length})</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
 
