@@ -34,6 +34,8 @@ import {
 } from "./PersonalCategoryManageModal";
 import { PersonalTransactionCreateModal } from "./PersonalTransactionCreateModal";
 import { VpbankMailboxConfigModal } from "./VpbankMailboxConfigModal";
+import { PersonalBalanceRecoveryPanel } from "./PersonalBalanceRecoveryPanel";
+import { useRealtimeEvent } from "@/shared/context/RealtimeContext";
 
 interface Props {
   selectedDate: string | null;
@@ -102,10 +104,14 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+  useRealtimeEvent(["FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED", "FINANCIAL_ACCOUNT_MUTATED"], () => {
+    void loadWorkspace();
+  });
   // Modals state
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [mailboxModalOpen, setMailboxModalOpen] = useState(false);
+  const [recoveryPanelOpen, setRecoveryPanelOpen] = useState(false);
 
   // Filter states
   const [accountFilter, setAccountFilter] = useState<string>("ALL");
@@ -355,6 +361,15 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
           >
             <Mail className="w-3.5 h-3.5 text-pink-400" />
             <span className="hidden sm:inline">Mailbox VPBank</span>
+          </button>
+
+          <button
+            onClick={() => setRecoveryPanelOpen(true)}
+            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 border border-amber-500/30 flex items-center gap-1.5 transition-all cursor-pointer"
+            title="Đồng bộ và phân bổ chênh lệch số dư VPBank"
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Đồng bộ số dư</span>
           </button>
 
           <button
@@ -708,6 +723,16 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
         onClose={() => setMailboxModalOpen(false)}
         onSaved={() => void loadWorkspace()}
       />
+
+      {recoveryPanelOpen && (
+        <PersonalBalanceRecoveryPanel
+          onClose={() => setRecoveryPanelOpen(false)}
+          initialAccountId={accountFilter !== "ALL" ? Number(accountFilter) : null}
+          categories={categories}
+          accounts={accounts}
+          onChanged={loadWorkspace}
+        />
+      )}
     </Container>
   );
 };

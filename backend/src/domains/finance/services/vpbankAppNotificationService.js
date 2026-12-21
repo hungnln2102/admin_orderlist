@@ -384,7 +384,9 @@ async function matchSpendingCategoryInTrx(trx, content) {
 async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
   const account = await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId)
     .where(A.ACCOUNT_TYPE, "bank").where(A.IS_ACTIVE, true).where(A.IS_DELETED, false).forUpdate().first();
-  const reject = (reason) => ({ applied: false, duplicate: false, reason, accountMask: normalized.accountMask });
+  const reject = (reason, financialAccountId = null) => ({
+    applied: false, duplicate: false, reason, accountMask: normalized.accountMask, financialAccountId,
+  });
   if (!account || !await usesVpbankNotificationBalance(trx, account)) return reject("ACCOUNT_NOT_FOUND");
   const scope = account[A.ACCOUNT_SCOPE];
   if (!["SHOP", "PERSONAL"].includes(scope)) return reject("INVALID_ACCOUNT_SCOPE");
@@ -394,8 +396,8 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
   const occurredAt = new Date(normalized.occurredAt);
   if (!Number.isFinite(occurredAt.getTime()) || !Number.isSafeInteger(normalized.amount) || normalized.amount <= 0
       || !["INFLOW", "OUTFLOW"].includes(normalized.direction) || !normalized.businessKey) return reject("INVALID_MOVEMENT");
-  if (!account[A.BANK_MOVEMENT_CUTOVER_AT] || !Number.isSafeInteger(account[A.BANK_MOVEMENT_BASELINE]?.balance)) return reject("BASELINE_REQUIRED");
-  if (occurredAt <= new Date(account[A.BANK_MOVEMENT_CUTOVER_AT])) return reject("BEFORE_CUTOVER_REVIEW");
+  if (!account[A.BANK_MOVEMENT_CUTOVER_AT] || !Number.isSafeInteger(account[A.BANK_MOVEMENT_BASELINE]?.balance)) return reject("BASELINE_REQUIRED", accountId);
+  if (occurredAt <= new Date(account[A.BANK_MOVEMENT_CUTOVER_AT])) return reject("BEFORE_CUTOVER_REVIEW", accountId);
   const { findMovement, reconcileMovement, movementEvidence } = require("./vpbankBankMovementEvidence");
   const evidence = movementEvidence(normalized, source, occurredAt);
   const { ledger, reason } = await findMovement(trx, accountId, evidence);
@@ -445,9 +447,12 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
     action: ledger ? "VPBANK_MOVEMENT_CORROBORATED" : "VPBANK_MOVEMENT_BOOKED", source,
     payload: { accountId, receiptId, transactionId, ledgerId: ledgerRow[L.ID], amount: normalized.amount, direction: normalized.direction },
   });
+  const finalBalance = scope === "PERSONAL" && changed
+    ? Number((await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId).first(A.BALANCE))[A.BALANCE])
+    : ledger ? current : Number(ledgerRow[L.BALANCE_AFTER]);
   return { applied: true, duplicate: Boolean(ledger), financialAccountId: accountId, accountLabel: account[A.LABEL],
     accountScope: scope, ledgerId: Number(ledgerRow[L.ID]), transactionId, receiptId,
-    balanceAfter: ledger ? current : Number(ledgerRow[L.BALANCE_AFTER]) };
+    balanceAfter: finalBalance };
 }
 
 async function routeNotificationInTrx(trx, normalized) {

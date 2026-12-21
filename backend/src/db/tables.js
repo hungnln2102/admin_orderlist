@@ -66,6 +66,8 @@ const TABLES = {
   USDT_WALLETS: formatTable(SCHEMAS.FINANCE, "financial_accounts"),
   FINANCIAL_ACCOUNTS: formatTable(SCHEMAS.FINANCE, "financial_accounts"),
   VPBANK_APP_EVIDENCE: formatTable(SCHEMAS.FINANCE, "vpbank_app_evidence"),
+  VPBANK_RECOVERY_CASES: formatTable(SCHEMAS.FINANCE, "vpbank_recovery_cases"),
+  VPBANK_RECOVERY_ALLOCATIONS: formatTable(SCHEMAS.FINANCE, "vpbank_recovery_allocations"),
   SHOP_BANK_ACCOUNT_LEDGER: formatTable(SCHEMAS.FINANCE, "financial_account_ledger"),
   USDT_WALLET_LEDGER: formatTable(SCHEMAS.FINANCE, "financial_account_ledger"),
   FINANCIAL_ACCOUNT_LEDGER: formatTable(SCHEMAS.FINANCE, "financial_account_ledger"),
@@ -424,6 +426,17 @@ const COLS = {
     KEY: "evidence_key", MASK: "account_mask", OCCURRED_AT: "occurred_at", DIRECTION: "direction",
     AMOUNT: "amount", OBSERVED: "observed_balance", REFERENCE: "bank_reference", CONTENT: "content",
     INSTRUMENT: "instrument_kind", STATUS: "status", REASON: "reason", ACCOUNT_ID: "financial_account_id", LEDGER_ID: "ledger_id",
+  },
+  VPBANK_RECOVERY_CASES: {
+    ID: "id", ACCOUNT_ID: "account_id", LEDGER_ID: "ledger_id", OBSERVED_AT: "observed_at",
+    OBSERVED_BALANCE: "observed_balance", SYSTEM_BALANCE: "system_balance", ADJUSTMENT: "adjustment",
+    CREATED_AT: "created_at", ORDER_UNVERIFIED: "order_unverified", HAD_ADJUSTMENT: "had_adjustment",
+  },
+  VPBANK_RECOVERY_ALLOCATIONS: {
+    ID: "id", CASE_ID: "case_id", AMOUNT: "amount", DESCRIPTION: "description", CATEGORY_ID: "category_id",
+    IDEMPOTENCY_KEY: "idempotency_key", ACTOR_ID: "actor_id", DIRECTION: "direction", CREATED_AT: "created_at",
+    REVERSED_AT: "reversed_at", REVERSED_BY: "reversed_by", REVERSAL_REASON: "reversal_reason",
+    REVERSAL_KEY: "reversal_key",
   },
   FINANCIAL_ACCOUNTS: {
     ID: "id",

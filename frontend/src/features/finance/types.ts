@@ -359,6 +359,33 @@ export interface PersonalFinancialAccount {
   bankDisplayName?: string | null;
   balance: number;
 }
+
+export interface PersonalBalanceRecoveryAllocation {
+  id: number;
+  amount: number;
+  description: string;
+  direction: PersonalTransactionDirection;
+  categoryId: number | null;
+  actorId: string;
+  createdAt: string;
+  reversedAt: string | null;
+  reversedBy: string | null;
+  reversalReason: string | null;
+}
+
+export interface PersonalBalanceRecoveryCase {
+  id: number;
+  accountId: number;
+  observedAt: string;
+  observedBalance: number;
+  systemBalanceAtCheckpoint: number;
+  adjustmentAmount: number;
+  direction: PersonalTransactionDirection;
+  allocatedAmount: number;
+  remainingAmount: number;
+  status: "OPEN" | "RESOLVED" | "REVIEW_REQUIRED";
+  allocations: PersonalBalanceRecoveryAllocation[];
+}
 export interface PersonalDebitTransactionLog {
   id: number;
   financialAccountId?: number | null;

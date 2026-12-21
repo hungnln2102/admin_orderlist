@@ -35,3 +35,15 @@
 - Deploy bổ sung sao lưu sau khi dừng backend ghi dữ liệu, kiểm tra danh sách dump và hash dữ liệu trước/sau migration. Giữ PostgreSQL/Redis và volume profile trình duyệt; không chạy down migration không thể đảo an toàn.
 - Kết quả kiểm chứng hiện tại: 279 unit đạt, 15 kiểm thử nhóm Kho đạt, 1 rehearsal catalog có rollback/idempotence/CRUD đạt; frontend build đạt. CI bổ sung sáu kiểm thử nguồn thủ công và tài nguyên.
 - CI #71 vượt qua lỗi ban đầu và nhóm ngân hàng; phát hiện fixture package_storage_links phụ thuộc catalog local. Sửa dùng catalogTermFixture để tự tạo term trong transaction. Chạy toàn bộ 17 file tích hợp đúng thứ tự CI trên database trống sau 95 migration: tất cả đạt. Bộ kiểm thử trình duyệt Kho đạt 5/5 sau cài dependency và Chromium headless cho kiểm thử.
+
+## Nghiệm thu triển khai production — 00:46 ngày 2026-12-21 (Asia/Bangkok)
+
+- Commit production: `02af06ed90ae2335792eca8bfc048e63cecd0115` (gồm bản sửa `b2a6b172`). GitHub Actions #72 thành công cả validate và deploy: https://github.com/hungnln2102/admin_orderlist/actions/runs/50657985853.
+- VPS đã chạy 14 migration batch 48; không còn migration chờ. Kiểm tra hash dữ liệu nghiệp vụ và toàn bộ cột tài chính có trước migration trả `verified: true`; giữ 955 đơn bán, 83 đơn nhập, 32 key, 40 gói kho, 59 tài khoản, 74 dịch vụ kho. Catalog hiện có 125 thời hạn / 74 gói bán.
+- Xác minh lại 23 đơn: #239 có 3 đơn, #240 có 14 đơn, #13 có 6 đơn; không còn tham chiếu #257/#258/#259. Không xóa đơn hoặc nhật ký. 25 nhật ký chi phí và số dư đã đối chiếu nguyên vẹn trong transaction sửa dữ liệu.
+- Bản backup cuối sau tạm dừng writer: `/var/backups/admin_orderlist/deploy-20261220T174453Z/` gồm database.dump, danh sách dump, manifest hash trước migration, cấu hình, image rollback và profile trình duyệt. Dump trước chuyển Renew2 được phục hồi thử thành công trên database tạm riêng trong PostgreSQL VPS rồi xóa database tạm đó.
+- Cấu hình VPS riêng đã sao lưu trong `/var/backups/admin_orderlist/deploy-20261221/` và Git stash `preserve-vps-browser-customizations-before-20261221-deploy`; các tính năng tương ứng được hợp nhất từ commit mới. Giữ các file dữ liệu/cấu hình ngoài Git. Chuẩn hóa root .env để giữ `GOOGLE_ONE_STORAGE_CRON_ENABLED=true` như container cũ vốn dùng compose override.
+- Kiểm tra production bằng service thật: prices=125, packages=40, accounts=59, package rules=74, tags=13, term options=125; sidecar `/health` trả ready=true. Chỉ đọc dữ liệu, không tạo đơn/key thử hoặc gọi provider.
+- Nginx kiểm tra cấu hình đạt. `https://admin.mavrykpremium.com/` và `/api/health` HTTP 200/database connected; bốn asset entry trả 200. API Kho và bảng giá khi chưa đăng nhập trả 401 như kỳ vọng. Backend và PostgreSQL healthy; log khởi động không có lỗi. Chưa thực hiện thao tác UI có đăng nhập hoặc mở Chrome/login nhà cung cấp thật sau deploy.
+- Thời gian tạm dừng backend cho backup/migration khoảng 23 giây (17:44:55–17:45:18 UTC). Frontend và trình duyệt Kho đã thay image; volume profile giữ nguyên.
+- Kiểm tra text trên file sửa đạt UTF-8/BOM/mojibake và diff-check; script scan_text_errors.py không có trong checkout nên dùng kiểm tra tương đương.

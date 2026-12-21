@@ -73,6 +73,9 @@ router.put("/personal-balance-snapshots/:id", financeHubController.updatePersona
 router.delete("/personal-balance-snapshots/:id", financeHubController.deletePersonalBalanceSnapshot);
 
 // Biến động thẻ debit và danh mục chi tiêu cá nhân.
+router.get("/personal-balance-recoveries", personalDebitTransactionController.getBalanceRecoveries);
+router.post("/personal-balance-recoveries/:id/allocations", personalDebitTransactionController.allocateBalanceRecovery);
+router.post("/personal-balance-recoveries/:id/allocations/:allocationId/reverse", personalDebitTransactionController.reverseBalanceRecoveryAllocation);
 router.get("/personal-debit-transactions", personalDebitTransactionController.getWorkspace);
 router.post("/personal-debit-transactions", personalDebitTransactionController.createTransaction);
 router.patch("/personal-debit-transactions/:id/category", personalDebitTransactionController.updateTransactionCategory);

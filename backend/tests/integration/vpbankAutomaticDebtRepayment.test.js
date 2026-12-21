@@ -2,7 +2,7 @@ require("module-alias/register");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const { db, TABLES, withTransaction } = require("../../src/db");
+const { db, TABLES, COLS, withTransaction } = require("../../src/db");
 const { activateVpbankBaselineInTrx } = require("../../src/domains/finance/services/vpbankBalanceSource");
 const { processVpbankAppNotification } = require("../../src/domains/finance/services/vpbankAppNotificationService");
 const { ingestEmailMessage } = require("../../src/domains/finance/services/vpbankEmailIngestionService");
@@ -44,6 +44,7 @@ test("committed App/email arrivals automatically repay exactly once through dura
       await db(TABLES.CREDIT_RECONCILIATION_RECORDS).where("personal_debt_id", debt.id).del();
       await db(TABLES.DEBT_PAYMENT_LOGS).where({ target_type: "PERSONAL_DEBT", target_id: debt.id }).del();
       await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("financial_account_id", account.id).del();
+      await db(TABLES.VPBANK_RECOVERY_CASES).where(COLS.VPBANK_RECOVERY_CASES.ACCOUNT_ID, account.id).del();
       await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", account.id).del();
       await db(TABLES.BANK_INSTRUMENT_MAPPINGS).where("linked_financial_account_id", account.id).del();
       await db(TABLES.FINANCIAL_OBLIGATIONS).where({ obligation_type: "PERSONAL_DEBT", legacy_target_id: debt.id }).del();

@@ -90,7 +90,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         }, { mailboxAlias: "transfer-fixture@example.test", folderName: "INBOX", uidValidity: 1 });
         const app = (offset = 0) => applyVpbankBankMovementInTrx(trx, account.id, validateAndNormalizePayload({
           accountMask: accountNumber, direction, amount: 10000, content: "fixturekeyword",
-          balance: 190000 + index * 10000 - offset,
+          balance: expectedBalance + (isOutgoing ? -10000 : 10000) * (offset ? 2 : 1),
           occurredAt: new Date(new Date(time).getTime() + 3000 + offset).toISOString(),
           ...(!scenario.ambiguous ? { bankReference: reference } : {}),
         }));
@@ -192,11 +192,11 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       assert.equal(firstResult.applied, true);
       assert.equal(firstResult.duplicate, false);
       assert.equal(firstResult.financialAccountId, personalId);
-      assert.equal(firstResult.balanceAfter, 1200000);
+      assert.equal(firstResult.balanceAfter, 1180000);
       assert.equal(firstResult.receiptId, null);
 
       const personalAfter1 = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
-      assert.equal(Number(personalAfter1.balance), 1200000);
+      assert.equal(Number(personalAfter1.balance), 1180000);
       assert.equal(Number(personalAfter1.total_withdrawn), 50000);
 
       const log1 = await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
@@ -253,9 +253,9 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         fingerprint: fpLate,
       });
       assert.equal(lateResult.applied, true);
-      assert.equal(lateResult.balanceAfter, 1300000);
+      assert.equal(lateResult.balanceAfter, 1180000);
       const personalAfterLate = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, personalId).first();
-      assert.equal(Number(personalAfterLate.balance), 1300000);
+      assert.equal(Number(personalAfterLate.balance), 1180000);
 
       await Promise.all([
         processVpbankAppNotification({
@@ -268,7 +268,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       const personalAfterConcurrent = await db(TABLES.FINANCIAL_ACCOUNTS)
         .where(COLS.FINANCIAL_ACCOUNTS.ID, personalId)
         .first();
-      assert.equal(Number(personalAfterConcurrent.balance), 1310000);
+      assert.equal(Number(personalAfterConcurrent.balance), 1190000);
       assert.equal(Number(personalAfterConcurrent.total_received), 120000);
       assert.equal(Number(personalAfterConcurrent.total_withdrawn), 60000);
 
@@ -406,6 +406,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
           .whereIn(COLS.PAYMENT_RECEIPT.FINANCIAL_ACCOUNT_ID, createdAccountIds)
           .pluck(COLS.PAYMENT_RECEIPT.ID);
         await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).whereIn("financial_account_id", createdAccountIds).del();
+        await db(TABLES.VPBANK_RECOVERY_CASES).whereIn(COLS.VPBANK_RECOVERY_CASES.ACCOUNT_ID, createdAccountIds).del();
         await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).whereIn("financial_account_id", createdAccountIds).del();
         await db(TABLES.DOMAIN_EVENT_STORE)
           .where("aggregate_type", "FINANCIAL_ACCOUNT")

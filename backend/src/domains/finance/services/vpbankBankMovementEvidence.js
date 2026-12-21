@@ -1,7 +1,9 @@
 const { TABLES, COLS } = require("@/db");
+const { syncRecoveryInTrx } = require("./vpbankPersonalBalanceRecoveryService");
 
 const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
 const T = COLS.PERSONAL_DEBIT_TRANSACTION_LOGS;
+const C = COLS.VPBANK_RECOVERY_CASES;
 const APP = "VPBANK_APP_NOTIFICATION";
 
 function movementEvidence(input, source, occurredAt) {
@@ -65,7 +67,9 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
   await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.ID, ledger[L.ID]).update({
     [L.METADATA]: { ...meta, bankMovement: movement },
   });
-  const start = previous && previous.occurredAt < occurredAt ? previous.occurredAt : occurredAt;
+  const personal = account[A.ACCOUNT_SCOPE] === "PERSONAL";
+  const start = personal ? new Date(account[A.BANK_MOVEMENT_CUTOVER_AT]).toISOString()
+    : previous && previous.occurredAt < occurredAt ? previous.occurredAt : occurredAt;
   const timeline = () => trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.FINANCIAL_ACCOUNT_ID, account[A.ID])
     .whereRaw("??->'bankMovement' IS NOT NULL", [L.METADATA]);
   const before = await timeline().whereRaw("?? #>> ? < ?", [L.METADATA, ["bankMovement", "occurredAt"], start])
@@ -75,6 +79,15 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
   let systemBalance = Number(account[A.BANK_MOVEMENT_BASELINE].balance) + Number(before.net || 0);
   const rows = await timeline().whereRaw("?? #>> ? >= ?", [L.METADATA, ["bankMovement", "occurredAt"], start])
     .orderByRaw("?? #>> ? asc, ?? asc", [L.METADATA, ["bankMovement", "occurredAt"], L.ID]);
+  const cases = personal ? await trx(TABLES.VPBANK_RECOVERY_CASES).where(C.ACCOUNT_ID, account[A.ID]).forUpdate() : [];
+  const caseByLedger = new Map(cases.map((recoveryCase) => [String(recoveryCase[C.LEDGER_ID]), recoveryCase]));
+  const latestCheckpoint = cases.reduce((latest, recoveryCase) => Math.max(latest, new Date(recoveryCase[C.OBSERVED_AT]).getTime()), 0);
+  const observationCounts = new Map();
+  for (const row of rows) {
+    const observation = row[L.METADATA].bankMovement.events[APP];
+    if (observation) observationCounts.set(observation.occurredAt, (observationCounts.get(observation.occurredAt) || 0) + 1);
+  }
+  const checkpoints = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const metadata = row[L.METADATA];
@@ -82,17 +95,36 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
     const observation = current.events[APP];
     const primarySource = current.direction === "INFLOW" ? "SEPAY" : "VPBANK_EMAIL_SYNC";
     systemBalance += current.direction === "INFLOW" ? current.amount : -current.amount;
-    const tied = [rows[i - 1], rows[i + 1]].some((neighbor) => neighbor?.[L.METADATA]?.bankMovement.occurredAt === current.occurredAt);
+    const previousMovement = rows[i - 1]?.[L.METADATA].bankMovement;
+    const nextMovement = rows[i + 1]?.[L.METADATA].bankMovement;
+    const tied = previousMovement?.occurredAt === current.occurredAt || nextMovement?.occurredAt === current.occurredAt
+      || (personal && observation && (observationCounts.get(observation.occurredAt) > 1
+        || (previousMovement && observation.occurredAt <= previousMovement.occurredAt)
+        || (nextMovement && observation.occurredAt >= nextMovement.occurredAt)));
     const observedBalanceAfter = observation?.observed ?? null;
     const delta = tied || observedBalanceAfter == null ? null : observedBalanceAfter - systemBalance;
     const reconciliation = { source: current.events[primarySource] ? primarySource : APP, systemBalanceAfter: systemBalance,
       observedBalanceAfter, observedAt: observation?.occurredAt ?? null, observationSource: observation ? APP : null, delta,
       status: tied ? "UNVERIFIED_ORDER" : delta == null ? "AWAITING_OBSERVATION" : delta === 0 ? "MATCHED" : "DISCREPANCY" };
-    await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.ID, row[L.ID]).update({
-      [L.METADATA]: { ...metadata, bankReconciliation: reconciliation },
-    });
-    if (row[L.REFERENCE_TYPE] === "personal_debit_transaction") await updatePersonal(trx, row[L.REFERENCE_ID], reconciliation, current.reference, current.occurredAt);
+    const prior = metadata.bankReconciliation;
+    if (String(row[L.ID]) === String(ledger[L.ID]) || !prior
+        || Object.keys(reconciliation).some((field) => reconciliation[field] !== prior[field])) {
+      await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.ID, row[L.ID]).update({
+        [L.METADATA]: { ...metadata, bankReconciliation: reconciliation },
+      });
+      if (row[L.REFERENCE_TYPE] === "personal_debit_transaction") {
+        await updatePersonal(trx, row[L.REFERENCE_ID], reconciliation, current.reference, current.occurredAt);
+      }
+    }
+    const recoveryCase = caseByLedger.get(String(row[L.ID]));
+    const incomingCheckpoint = personal && event.source === APP && String(row[L.ID]) === String(ledger[L.ID])
+      && Date.parse(observation?.occurredAt) > latestCheckpoint;
+    if (Number.isSafeInteger(observation?.observed) && (recoveryCase || (incomingCheckpoint && !tied))) {
+      checkpoints.push({ row: recoveryCase, ledgerId: row[L.ID], observation, systemBalance, orderUnverified: Boolean(tied) });
+      if (!tied) systemBalance = observation.observed;
+    }
   }
+  await syncRecoveryInTrx(trx, account[A.ID], checkpoints);
   return true;
 }
 

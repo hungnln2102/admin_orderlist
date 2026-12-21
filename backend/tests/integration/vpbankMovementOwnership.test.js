@@ -34,7 +34,8 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
       id_order: "TEST-" + stamp, customer: "Fixture", status: ORDER_STATUS.UNPAID, price: amount, days: 30,
     }).returning("*");
   });
-  const ledgers = () => db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", account.id);
+  const allLedgers = () => db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", account.id);
+  const ledgers = () => allLedgers().whereNot("entry_type", "vpbank_recovery_adj");
   const accountState = () => db(TABLES.FINANCIAL_ACCOUNTS).where("id", account.id).first();
   test.after(async () => {
     try {
@@ -43,7 +44,12 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
       if (order) await db(TABLES.ORDER_LIST).where("id", order.id).del();
       if (account) {
         await db(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where("financial_account_id", account.id).del();
-        await ledgers().del();
+        const C = COLS.VPBANK_RECOVERY_CASES;
+        const P = COLS.VPBANK_RECOVERY_ALLOCATIONS;
+        const cases = () => db(TABLES.VPBANK_RECOVERY_CASES).where(C.ACCOUNT_ID, account.id);
+        await db(TABLES.VPBANK_RECOVERY_ALLOCATIONS).whereIn(P.CASE_ID, cases().select(C.ID)).del();
+        await cases().del();
+        await allLedgers().del();
         await db(TABLES.DOMAIN_EVENT_STORE).where("aggregate_type", "FINANCIAL_ACCOUNT").where("aggregate_id", String(account.id)).del();
         await db(TABLES.DOMAIN_EVENT_STORE).whereRaw("payload->>'financialAccountId' = ?", [String(account.id)]).del();
         await db(TABLES.DOMAIN_EVENT_STORE).whereLike("aggregate_id", stamp + "%").del();
@@ -76,10 +82,10 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
       assert.equal(replay.duplicate, true, mode);
       assert.equal((await ledgers()).length, index + 1, mode);
       const row = await ledgers().orderBy("id", "desc").first();
-      assert.equal(row.metadata.bankReconciliation.status, "DISCREPANCY", mode);
-      assert.equal(row.metadata.bankReconciliation.delta, 1, mode);
+      assert.equal(row.metadata.bankReconciliation.status, index === 0 ? "DISCREPANCY" : "MATCHED", mode);
+      assert.equal(row.metadata.bankReconciliation.delta, index === 0 ? 1 : 0, mode);
       assert.equal(row.metadata.bankReconciliation.source, "SEPAY", mode);
-      assert.equal(Number((await accountState()).balance), 100000 + amount * (index + 1), mode);
+      assert.equal(Number((await accountState()).balance), 100001 + amount * (index + 1), mode);
     }
     const other = incoming("DISTINCT", 4);
     await processPaymentWebhook(other);
@@ -89,7 +95,7 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
       assert.equal((await processPaymentWebhook({ ...other, ...patch })).reviewRequired, true);
     }
     assert.equal((await ledgers()).length, 4);
-    assert.equal(Number((await accountState()).balance), 100000 + amount * 4);
+    assert.equal(Number((await accountState()).balance), 100001 + amount * 4);
     const original = await db(TABLES.SEPAY_WEBHOOK_INBOX).where("transaction_id", "provider:" + other.transaction_id).first();
     assert.equal(original.account_number, number);
     assert.equal(Number(original.amount), amount);
@@ -171,7 +177,7 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
     assert.equal((await projection()).delta, 197);
     const repeat = await processVpbankAppNotification({ ...lateApp, occurredAt: incoming("LATER", 21).transactionDate });
     assert.equal(repeat.reason, "AMBIGUOUS_TRANSACTION");
-    assert.equal(Number((await accountState()).balance), opening + 321);
+    assert.equal(Number((await accountState()).balance), opening + 518);
     await processPaymentWebhook({ ...incoming("EARLIER", 15), transferAmount: 197 });
     assert.equal((await projection()).delta, 0);
     assert.equal((await projection()).status, "MATCHED");
