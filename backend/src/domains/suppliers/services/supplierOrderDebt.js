@@ -45,13 +45,19 @@ async function lockAllocatableSupplierOrder(trx, costId, amount) {
 }
 
 async function assertSupplierCostLogsUnallocated(trx, where) {
-  const ids = await trx(TABLES.SUPPLIER_ORDER_COST_LOG).where(where).forUpdate().pluck(log.ID);
-  if (!ids.length) return;
-  const payment = await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
-    .where(allocation.ALLOCATION_TYPE, ALLOCATION_TYPE.SUPPLIER_ORDER)
-    .whereIn(allocation.TARGET_CODE, ids.map(String))
-    .first(allocation.ID);
-  if (payment) throw new Error("Khoản công nợ NCC đã có biên lai tiền ra được gán.");
+  const logs = await trx(TABLES.SUPPLIER_ORDER_COST_LOG).where(where).forUpdate();
+  for (const costLog of logs) {
+    const allocations = await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
+      .where(allocation.ALLOCATION_TYPE, ALLOCATION_TYPE.SUPPLIER_ORDER)
+      .where(allocation.TARGET_CODE, String(costLog[log.ID]))
+      .select(allocation.AMOUNT);
+    const allocated = allocations.reduce((sum, item) => sum + Number(item[allocation.AMOUNT] || 0), 0);
+    const remaining = Number(costLog[log.IMPORT_COST] || 0) - allocated;
+    const status = String(costLog[log.NCC_PAYMENT_STATUS] || SUPPLIER_PAYMENT_STATUS.UNPAID).toUpperCase();
+    if (status === SUPPLIER_PAYMENT_STATUS.UNPAID || remaining > 0) {
+      throw new Error("Khoản công nợ NCC đã có biên lai tiền ra được gán.");
+    }
+  }
 }
 
 module.exports = {

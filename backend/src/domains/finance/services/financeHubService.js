@@ -234,6 +234,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     .whereRaw("summary_date >= ? AND summary_date <= ?", [startDateStr, endDateStr])
     .select(
       db.raw("COALESCE(SUM(dashboard_orders_count), 0)::int as count"),
+      db.raw("COALESCE(SUM(dashboard_canceled_count), 0)::int as canceled_count"),
       db.raw("COALESCE(SUM(earned_revenue), 0)::numeric as total_revenue"),
       db.raw("COALESCE(SUM(total_shop_cost), 0)::numeric as total_cost"),
       db.raw("COALESCE(SUM(slot_vacant_cost), 0)::numeric as total_slot_vacant_cost"),
@@ -258,6 +259,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
   const totalPostedOperationalExpenses = toNumber(expenseStats?.total_all_expenses || 0);
 
   const shopOrdersCount = Number(summaryStats?.count || 0);
+  const shopCanceledOrdersCount = Number(summaryStats?.canceled_count || 0);
   const shopRevenue = toNumber(summaryStats?.total_revenue || 0);
   const shopCogs = toNumber(summaryStats?.total_cost || 0);
   const totalSlotVacantCost = toNumber(summaryStats?.total_slot_vacant_cost || 0);
@@ -285,9 +287,11 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       .select(
         db.raw("TO_CHAR(summary_date, 'YYYY-MM-DD') as day_str"),
         db.raw("COALESCE(dashboard_orders_count, 0)::int as count"),
+        db.raw("COALESCE(dashboard_canceled_count, 0)::int as canceled_count"),
         db.raw("COALESCE(earned_revenue, 0)::numeric as daily_revenue"),
         db.raw("COALESCE(total_shop_cost, 0)::numeric as daily_cost"),
-        db.raw("COALESCE(slot_vacant_cost, 0)::numeric as daily_slot_vacant_cost")
+        db.raw("COALESCE(slot_vacant_cost, 0)::numeric as daily_slot_vacant_cost"),
+        db.raw("COALESCE(revenue_reversed, 0)::numeric as daily_refund")
       ),
     db(TABLES.STORE_PROFIT_EXPENSES)
       .leftJoin(TABLES.FINANCIAL_ACCOUNTS, `${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id`, `${TABLES.FINANCIAL_ACCOUNTS}.id`)
@@ -316,10 +320,13 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     const rev = toNumber(r.daily_revenue);
     const cost = toNumber(r.daily_cost);
     const slotVacantCost = toNumber(r.daily_slot_vacant_cost);
+    const refund = toNumber(r.daily_refund);
     const exp = dailyExpenseMap.get(r.day_str) || { externalImport: 0, monthlyExpense: 0, totalExpense: 0 };
     dailyMap.set(r.day_str, {
       count: Number(r.count || 0),
+      canceledCount: Number(r.canceled_count || 0),
       revenue: rev,
+      refund,
       cost: cost + slotVacantCost + exp.totalExpense,
       externalImport: exp.externalImport,
       monthlyExpense: exp.monthlyExpense,
@@ -580,7 +587,9 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       day: d,
       dateStr: dayStr,
       ordersCount: dayData.count,
+      canceledCount: dayData.canceledCount || 0,
       dailyRevenue: dayData.revenue,
+      dailyRefund: dayData.refund || 0,
       dailyCost: dayData.cost,
       todayProfit,
       dailyQuota: dailyBurden,
@@ -642,6 +651,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       totalSlotVacantCost,
       shopRefunds,
       shopOrdersCount,
+      shopCanceledOrdersCount,
       netProfit,
       breakEvenPercent,
       remainingToBreakEven,

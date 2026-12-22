@@ -5,7 +5,6 @@ import { routeLoaders } from "./routeLoaders";
 import { getDefaultAdminRoute, isMobileAdminRoute, isMobileWebView } from "./mobileWebView";
 
 // Code-splitting bằng React.lazy giúp tối ưu tải trang và giảm bundle size ban đầu
-const DashboardPage = React.lazy(routeLoaders["/dashboard"]);
 const OrdersPage = React.lazy(routeLoaders["/orders"]);
 const PricingPage = React.lazy(routeLoaders["/pricing"]);
 const SuppliersPage = React.lazy(routeLoaders["/sources"]);
@@ -83,7 +82,7 @@ export const AppRoutes: React.FC = () => {
 
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<Navigate to={getDefaultAdminRoute()} replace />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/dashboard" element={<Navigate to="/finance" replace />} />
 
           {/* 1. Tổng quan & Báo cáo */}
           <Route path="/finance" element={<FinanceHubPage />} />

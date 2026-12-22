@@ -229,7 +229,9 @@ async function createOrder(payload, purchase = false) {
       throw error;
     }
 
-    if (!isMavn) {
+    // Auto-generated activation keys belong to the shop-owned Mavryk supplier only.
+    // External suppliers provide their own credentials and must not receive a key.
+    if (await isMavrykSupplier(trx, newOrderData)) {
       const { adobeSource, rule } = await resolveOrderActivationRule({
         variantId: newOrderData.id_product,
         supplierId: newOrderData.supply_id,
@@ -710,13 +712,16 @@ async function updateOrder(id, payload, purchase = false) {
         updateFields.cost = 0;
       }
     } else if (!isOrderPaid && isSupplierChanged && resolvedNewSupplyId) {
-      await assertSupplierCostLogsUnallocated(trx, { [logOrderColumn]: existingOrder.id });
-      await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
-        .where({ [logOrderColumn]: existingOrder.id, ncc_payment_status: SUPPLIER_PAYMENT_STATUS.UNPAID })
-        .update({
-          supply_id: resolvedNewSupplyId,
-          ...(updateFields.cost !== undefined ? { import_cost: updateFields.cost } : {}),
-        });
+      // Keep every historical cost log intact. A new renewal cycle creates its own log.
+      if (nextStatus !== ORDER_STATUS.RENEW_REQUIRED) {
+        await assertSupplierCostLogsUnallocated(trx, { [logOrderColumn]: existingOrder.id });
+        await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
+          .where({ [logOrderColumn]: existingOrder.id, ncc_payment_status: SUPPLIER_PAYMENT_STATUS.UNPAID })
+          .update({
+            supply_id: resolvedNewSupplyId,
+            ...(updateFields.cost !== undefined ? { import_cost: updateFields.cost } : {}),
+          });
+      }
     }
 
     const [row] = await getOrderTable(trx, purchase)

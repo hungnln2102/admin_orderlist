@@ -142,6 +142,7 @@ export interface BreakEvenMetrics {
   shopRefunds?: number;
   totalSlotVacantCost?: number;
   shopOrdersCount: number;
+  shopCanceledOrdersCount?: number;
   netProfit: number;
   breakEvenPercent: number;
   remainingToBreakEven: number;
@@ -183,7 +184,9 @@ export interface DailyBreakEvenPoint {
   day: number;
   dateStr: string;
   ordersCount: number;
+  canceledCount?: number;
   dailyRevenue: number;
+  dailyRefund?: number;
   dailyCost: number;
   todayProfit: number;
   dailyQuota: number;

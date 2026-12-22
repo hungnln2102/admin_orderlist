@@ -14,7 +14,6 @@ declare global {
 
 const navigation = NAVIGATION_GROUPS.flatMap(group => group.items);
 const primaryLabels: Record<string, string> = {
-  "/dashboard": "Tổng quan",
   "/finance": "Tài chính",
   "/orders": "Đơn hàng",
   "/credit": "Credit",

@@ -1,5 +1,4 @@
 import {
-  LayoutDashboard,
   BarChart3,
   DollarSign,
   Receipt,
@@ -40,7 +39,6 @@ export const NAVIGATION_GROUPS: MenuGroup[] = [
     shortLabel: "Báo cáo",
     accent: "cyan",
     items: [
-      { name: "Tổng quan", path: "/dashboard", icon: LayoutDashboard },
       { name: "Tài Chính", path: "/finance", icon: DollarSign },
       { name: "Traffic & Analytics", path: "/traffic", icon: BarChart3 },
     ],

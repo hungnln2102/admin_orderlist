@@ -25,6 +25,8 @@ import {
   PricingStatusTab,
   PricingCounts,
 } from "../features/pricing";
+import type { PricingSortKey } from "../features/pricing/components/PricingFilterBar";
+import { buildPricingProductHierarchy } from "../features/pricing/utils/variantGroup";
 
 export interface PricingPageProps {
   embedded?: boolean;
@@ -42,6 +44,8 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
   const [pageSize, setPageSize] = useState<number>(15);
   const [activeTab, setActiveTab] = useState<PricingStatusTab>("all");
   const [counts, setCounts] = useState<PricingCounts>({ total: 0, active: 0, inactive: 0 });
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [sortBy, setSortBy] = useState<PricingSortKey>("default");
 
   // Expandable Row state for 3-level Hierarchy & Supplier Prices
   const [expandedProductKeys, setExpandedProductKeys] = useState<Record<string, boolean>>({});
@@ -546,6 +550,57 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
     }
   };
 
+  const allProductGroups = useMemo(() => buildPricingProductHierarchy(items), [items]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    allProductGroups.forEach((p) => {
+      if (p.category) set.add(p.category);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "vi"));
+  }, [allProductGroups]);
+
+  const filteredProductGroups = useMemo(() => {
+    const list =
+      selectedCategory === "ALL"
+        ? [...allProductGroups]
+        : allProductGroups.filter((p) => p.category === selectedCategory);
+
+    if (sortBy === "orders_desc") {
+      list.sort((a, b) => b.totalOrders - a.totalOrders);
+    } else if (sortBy === "margin_desc") {
+      list.sort((a, b) => (b.maxMarginPct ?? 0) - (a.maxMarginPct ?? 0));
+    } else if (sortBy === "name_asc") {
+      list.sort((a, b) => a.productName.localeCompare(b.productName, "vi"));
+    }
+    return list;
+  }, [allProductGroups, selectedCategory, sortBy]);
+
+  const displayVariantCount = useMemo(
+    () => filteredProductGroups.reduce((sum, p) => sum + p.totalVariants, 0),
+    [filteredProductGroups]
+  );
+
+  const isAllExpanded = useMemo(
+    () =>
+      filteredProductGroups.length > 0 &&
+      filteredProductGroups.every((p) => Boolean(expandedProductKeys[p.productKey])),
+    [filteredProductGroups, expandedProductKeys]
+  );
+
+  const handleToggleExpandAll = () => {
+    if (isAllExpanded) {
+      setExpandedProductKeys({});
+      setExpandedGroupKey(null);
+      return;
+    }
+    const next: Record<string, boolean> = {};
+    filteredProductGroups.forEach((p) => {
+      next[p.productKey] = true;
+    });
+    setExpandedProductKeys(next);
+  };
+
   return (
     <div className={embedded ? "space-y-6" : "p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12"}>
       {/* Header & Filter Toolbar */}
@@ -557,23 +612,30 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
         onExportExcel={handleExportExcel}
         onOpenCreateModal={handleOpenCreateModal}
         onOpenMergeSplitModal={() => setMergeSplitState({ mode: "merge" })}
-        displayCount={items.length}
+        onOpenPackageManager={() => setIsPackageManagerOpen(true)}
+        displayProductCount={filteredProductGroups.length}
+        displayVariantCount={displayVariantCount}
         totalCount={totalItems}
         activeTab={activeTab}
         onTabChange={handleTabChange}
         counts={counts}
+        categories={categories}
+        selectedCategory={selectedCategory}
+        onCategoryChange={setSelectedCategory}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        isAllExpanded={isAllExpanded}
+        onToggleExpandAll={handleToggleExpandAll}
       />
 
       {/* Main Container */}
-      <div className="flex justify-end">
-        <button type="button" onClick={() => setIsPackageManagerOpen(true)} className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-cyan-300">Quản lý gói sản phẩm</button>
-      </div>
       <CatalogPackageModal isOpen={isPackageManagerOpen} onClose={() => setIsPackageManagerOpen(false)}
         products={catalogProducts} onChanged={() => { void fetchPricingData(); void fetchCatalogProducts(); }} />
       <div className="bg-[#0b0f19]/90 border border-slate-800/80 rounded-2xl p-5 shadow-2xl backdrop-blur-xl space-y-4">
         {/* Pricing Data Table Component */}
         <PricingTable
           items={items}
+          productsOverride={filteredProductGroups}
           loading={loading}
           expandedProductKeys={resolvedExpandedProductKeys}
           onToggleProduct={toggleExpandProduct}

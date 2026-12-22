@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   PackagePlus,
   Plus,
@@ -15,7 +15,11 @@ import {
   Loader2,
   Tag,
   Landmark,
+  ChevronLeft,
+  ChevronRight,
+  EyeOff,
 } from "lucide-react";
+import { CustomSelect } from "@/shared/components";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
 import { TablePagination } from "@/shared/components/TablePagination";
@@ -38,6 +42,8 @@ export const ExternalImportsFeature: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [activeTab, setActiveTab] = useState<"all" | "external_import" | "monthly_expense">("all");
   const [search, setSearch] = useState<string>("");
+  const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
+  const [hideZeroAmount, setHideZeroAmount] = useState<boolean>(false);
 
   // Data States
   const [items, setItems] = useState<StoreExpenseItem[]>([]);
@@ -50,8 +56,46 @@ export const ExternalImportsFeature: React.FC = () => {
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [pageSize, setPageSize] = useState<number>(20);
-  const { page, setPage, resetPage } = useUrlPagination(Math.ceil(items.length / pageSize) || 1);
-  const pagedItems = items.slice((page - 1) * pageSize, page * pageSize);
+
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      if (hideZeroAmount && Number(item.amount || 0) === 0) return false;
+      if (selectedAccountId !== "ALL" && String(item.shopBankAccountId || "") !== selectedAccountId) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, hideZeroAmount, selectedAccountId]);
+
+  const { page, setPage, resetPage } = useUrlPagination(Math.ceil(filteredItems.length / pageSize) || 1);
+  const pagedItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
+
+  const handlePrevMonth = () => {
+    const [y, m] = selectedMonth.split("-").map(Number);
+    const prev = new Date(y, m - 2, 1);
+    setSelectedMonth(`${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`);
+  };
+
+  const handleNextMonth = () => {
+    const [y, m] = selectedMonth.split("-").map(Number);
+    const next = new Date(y, m, 1);
+    setSelectedMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+  };
+
+  const accountOptions = useMemo(
+    () => [
+      { value: "ALL", label: "Tất cả tài khoản chi" },
+      ...accounts.map((acc) => ({
+        value: String(acc.id),
+        label: `${acc.bankShortCode || acc.label} (${acc.accountNumber})`,
+      })),
+    ],
+    [accounts]
+  );
+
+  const externalSharePct = stats.totalAmount > 0 ? Math.round((stats.externalImportTotal / stats.totalAmount) * 100) : 0;
+  const monthlySharePct = stats.totalAmount > 0 ? Math.round((stats.monthlyExpenseTotal / stats.totalAmount) * 100) : 0;
+  const zeroAmountCount = useMemo(() => items.filter((i) => Number(i.amount || 0) === 0).length, [items]);
 
   // Modal States
   const [createModalOpen, setCreateModalOpen] = useState<boolean>(false);
@@ -292,15 +336,33 @@ export const ExternalImportsFeature: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Bộ chọn Tháng */}
-          <div className="flex items-center gap-1.5 bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-700/80 text-xs">
-            <Calendar className="w-4 h-4 text-cyan-400" />
-            <input
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="bg-transparent text-white font-medium focus:outline-none cursor-pointer"
-            />
+          {/* Bộ chọn Tháng kèm nút < / > */}
+          <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/80 text-xs">
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/70 transition-colors cursor-pointer"
+              title="Tháng trước"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <div className="flex items-center gap-1.5 px-1.5">
+              <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="bg-transparent text-white font-medium focus:outline-none cursor-pointer"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/70 transition-colors cursor-pointer"
+              title="Tháng sau"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <button
@@ -325,8 +387,9 @@ export const ExternalImportsFeature: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Card 1: Tổng Chi Tiêu Tháng */}
         <div className="relative overflow-hidden p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-slate-800/80 backdrop-blur-md shadow-lg">
+          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-rose-500 to-amber-500 opacity-85" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Tổng Chi Phí Tháng {selectedMonth.slice(5)}/{selectedMonth.slice(0, 4)}
             </span>
             <div className="p-2 bg-rose-500/10 text-rose-400 rounded-lg border border-rose-500/20">
@@ -334,35 +397,41 @@ export const ExternalImportsFeature: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-black text-rose-400 tracking-tight">
+            <div className="text-2xl font-black font-mono text-rose-400 tracking-tight">
               {formatVND(stats.totalAmount)}
             </div>
             <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
-              <span>Đã ghi nhận {stats.totalCount} khoản chi trong tháng</span>
+              <span>Đã ghi nhận <strong className="text-slate-200 font-mono">{stats.totalCount}</strong> khoản chi trong tháng</span>
             </div>
           </div>
         </div>
 
         {/* Card 2: Nhập ngoài luồng */}
         <div className="relative overflow-hidden p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-cyan-500/20 backdrop-blur-md shadow-lg">
+          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-cyan-400 to-blue-500 opacity-85" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-              Chi Phí Nhập Ngoài Luồng
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                Chi Phí Nhập Ngoài Luồng
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                {externalSharePct}%
+              </span>
+            </div>
             <div className="p-2 bg-cyan-500/10 text-cyan-400 rounded-lg border border-cyan-500/20">
               <Boxes className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-black text-cyan-400 tracking-tight">
+            <div className="text-2xl font-black font-mono text-cyan-400 tracking-tight">
               {formatVND(stats.externalImportTotal)}
             </div>
-            <div className="text-[11px] text-slate-300 mt-1 flex flex-col gap-0.5">
+            <div className="text-[11px] text-slate-300 mt-1 flex flex-col gap-0.5 font-mono">
               <span className="text-emerald-400 font-medium">
-                🏦 TK Shop (Có BĐ Tháng): {formatVND(stats.externalImportShopTotal || 0)}
+                🏦 TK Shop (Có BĐ): {formatVND(stats.externalImportShopTotal || 0)}
               </span>
               <span className="text-slate-400">
-                💵 Ví Cá Nhân (Ko BĐ Tháng): {formatVND(Math.max(0, stats.externalImportTotal - (stats.externalImportShopTotal || 0)))}
+                💵 Ví Cá Nhân (Ko BĐ): {formatVND(Math.max(0, stats.externalImportTotal - (stats.externalImportShopTotal || 0)))}
               </span>
             </div>
           </div>
@@ -370,16 +439,22 @@ export const ExternalImportsFeature: React.FC = () => {
 
         {/* Card 3: Chi phí biến đổi & sinh hoạt */}
         <div className="relative overflow-hidden p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-amber-500/20 backdrop-blur-md shadow-lg">
+          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-amber-400 to-orange-500 opacity-85" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-              Chi Phí Biến Đổi & Sinh Hoạt
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                Chi Phí Biến Đổi &amp; Sinh Hoạt
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                {monthlySharePct}%
+              </span>
+            </div>
             <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg border border-amber-500/20">
               <Coffee className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-black text-amber-400 tracking-tight">
+            <div className="text-2xl font-black font-mono text-amber-400 tracking-tight">
               {formatVND(stats.monthlyExpenseTotal)}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">
@@ -389,27 +464,27 @@ export const ExternalImportsFeature: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabs & Search Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Tabs, Account Filter, Hide Zero & Search Controls */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-slate-900/50 p-3 rounded-2xl border border-slate-800/80">
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-900/80 rounded-xl border border-slate-800 w-fit">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-950/80 rounded-xl border border-slate-800 w-fit">
           <button
             onClick={() => setActiveTab("all")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
               activeTab === "all"
                 ? "bg-slate-800 text-white shadow-md border border-slate-700/80"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <span>Tất Cả Khoản Chi</span>
-            <span className="px-1.5 py-0.2 bg-slate-700/60 rounded text-[10px]">
+            <span className="px-1.5 py-0.2 bg-slate-700/60 rounded font-mono text-[10px]">
               {stats.totalCount}
             </span>
           </button>
 
           <button
             onClick={() => setActiveTab("external_import")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
               activeTab === "external_import"
                 ? "bg-cyan-500/20 text-cyan-300 shadow-md border border-cyan-500/30"
                 : "text-slate-400 hover:text-slate-200"
@@ -421,7 +496,7 @@ export const ExternalImportsFeature: React.FC = () => {
 
           <button
             onClick={() => setActiveTab("monthly_expense")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
               activeTab === "monthly_expense"
                 ? "bg-amber-500/20 text-amber-300 shadow-md border border-amber-500/30"
                 : "text-slate-400 hover:text-slate-200"
@@ -432,16 +507,56 @@ export const ExternalImportsFeature: React.FC = () => {
           </button>
         </div>
 
-        {/* Search Bar */}
-        <div className="relative min-w-[280px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo lý do, mã trace, tài khoản..."
-            className="w-full bg-slate-900/80 pl-10 pr-4 py-2 rounded-xl border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50"
-          />
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 xl:justify-end">
+          <div className="min-w-[200px]">
+            <CustomSelect
+              value={selectedAccountId}
+              onChange={(val) => {
+                setSelectedAccountId(val);
+                resetPage();
+              }}
+              options={accountOptions}
+              size="sm"
+              accent="cyan"
+              leadingIcon={<Landmark className="w-3.5 h-3.5 text-cyan-400" />}
+              ariaLabel="Lọc theo tài khoản chi"
+            />
+          </div>
+
+          {zeroAmountCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setHideZeroAmount((prev) => !prev);
+                resetPage();
+              }}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                hideZeroAmount
+                  ? "bg-amber-500/20 text-amber-200 border-amber-500/40"
+                  : "bg-slate-950/70 text-slate-300 border-slate-800 hover:bg-slate-800"
+              }`}
+              title="Ẩn các giao dịch có số tiền bằng 0 đ"
+            >
+              <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+              <span>Ẩn dòng 0 đ ({zeroAmountCount})</span>
+            </button>
+          )}
+
+          {/* Search Bar */}
+          <div className="relative flex-1 min-w-[220px] max-w-[280px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm lý do, mã trace, tài khoản..."
+              className="w-full bg-slate-950/70 pl-10 pr-4 py-2 rounded-xl border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50"
+            />
+          </div>
+
+          <span className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/80 text-[11px] font-mono text-slate-400">
+            Hiển thị: <strong className="text-cyan-300 font-bold">{filteredItems.length}</strong> / {items.length}
+          </span>
         </div>
       </div>
 
@@ -488,10 +603,11 @@ export const ExternalImportsFeature: React.FC = () => {
               <tbody className="divide-y divide-slate-800/50">
                 {pagedItems.map((item) => {
                   const isExternal = ["external_import", "mavn_import"].includes(item.expenseType);
+                  const isZero = Number(item.amount || 0) === 0;
                   return (
                     <tr
                       key={item.id}
-                      className="hover:bg-slate-800/40 transition-colors group"
+                      className={`hover:bg-slate-800/40 transition-colors group ${isZero ? "opacity-60" : ""}`}
                     >
                       {/* Ngày Chi Phí */}
                       <td className="py-3.5 px-4 font-mono font-medium text-slate-200">
@@ -517,8 +633,8 @@ export const ExternalImportsFeature: React.FC = () => {
                       </td>
 
                       {/* Số Tiền */}
-                      <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-400">
-                        -{formatVND(item.amount)}
+                      <td className={`py-3.5 px-4 text-right font-mono font-bold ${isZero ? "text-slate-500" : "text-rose-400"}`}>
+                        {isZero ? formatVND(0) : `-${formatVND(item.amount)}`}
                       </td>
 
                       {/* Lý Do */}
@@ -609,11 +725,11 @@ export const ExternalImportsFeature: React.FC = () => {
         )}
       </div>
 
-      {!loading && items.length > 0 && (
+      {!loading && filteredItems.length > 0 && (
         <div className="pt-2">
           <TablePagination
             currentPage={page}
-            totalPages={Math.ceil(items.length / pageSize) || 1}
+            totalPages={Math.ceil(filteredItems.length / pageSize) || 1}
             pageSize={pageSize}
             onPageChange={setPage}
             onPageSizeChange={(newSize) => {

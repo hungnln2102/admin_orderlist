@@ -1,5 +1,4 @@
 export const MOBILE_PRIMARY_ROUTES = [
-  "/dashboard",
   "/finance",
   "/orders",
   "/credit",
@@ -22,7 +21,7 @@ const mobileRoutes = new Set<string>([
 export const isMobileWebView = () =>
   typeof navigator !== "undefined" && /(?:^|\s)MavrykAdminMobile\/1(?:\s|$)/.test(navigator.userAgent);
 
-export const getDefaultAdminRoute = () => "/dashboard";
+export const getDefaultAdminRoute = () => "/finance";
 
 export const isMobileAdminRoute = (pathname: string) =>
   mobileRoutes.has(pathname.toLowerCase().replace(/\/+$/, ""));

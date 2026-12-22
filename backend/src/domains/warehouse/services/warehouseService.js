@@ -161,6 +161,7 @@ const createWarehouseAccount = async (payload) => {
 
   return await withTransaction(async (trx) => {
     const now = new Date();
+    const slotIdsByService = new Map();
 
     const [stock] = await trx(TABLES.PRODUCT_KEYS)
       .insert({
@@ -237,6 +238,7 @@ const createWarehouseAccount = async (payload) => {
           });
         if (slot.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, existingService.id, slot.tagIds);
         else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, existingService.id, variantTag);
+        slotIdsByService.set(`${nameId}:${variantTag}`, existingService.id);
       } else {
         const [insertedService] = await trx(TABLES.STOCK_SERVICES).insert({
           account_id: stockId,
@@ -254,6 +256,7 @@ const createWarehouseAccount = async (payload) => {
         }).returning(SS.ID);
         if (slot.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, insertedService[SS.ID], slot.tagIds);
         else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, insertedService[SS.ID], variantTag);
+        slotIdsByService.set(`${nameId}:${variantTag}`, insertedService[SS.ID]);
       }
     }
 
@@ -296,17 +299,21 @@ const createWarehouseAccount = async (payload) => {
       }
 
       const defaultSlots = 1;
-      const packageSlots = await trx(TABLES.ACCOUNT_SLOTS)
-        .where({ [SS.ACCOUNT_ID]: pnRecord.requires_storage ? resolvedStorageAccountId : resolvedMainAccountId, [SS.NAME_ID]: pnRecord.id })
-        .modify((query) => { if (variantTag) query.where(SS.VARIANT_TAG, variantTag.trim()); })
-        .forUpdate().limit(2);
-      if (packageSlots.length !== 1) throw new Error("Gói phải liên kết với đúng một dịch vụ trong Kho Hàng.");
+      let packageSlotId = slotIdsByService.get(`${pnRecord.id}:${formatVariantTags(variantTag) || ""}`);
+      if (!packageSlotId && linkedAccountId) {
+        const linkedSlots = await trx(TABLES.ACCOUNT_SLOTS)
+          .where({ [SS.ACCOUNT_ID]: pnRecord.requires_storage ? resolvedStorageAccountId : resolvedMainAccountId, [SS.NAME_ID]: pnRecord.id })
+          .modify((query) => { if (variantTag) query.where(SS.VARIANT_TAG, variantTag.trim()); })
+          .forUpdate().limit(2);
+        if (linkedSlots.length === 1) packageSlotId = linkedSlots[0][SS.ID];
+      }
+      if (!packageSlotId) throw new Error("Gói phải liên kết với đúng một dịch vụ trong Kho Hàng.");
 
       // TUYỆT ĐỐI KHÔNG LƯU id_order theo chỉ đạo của Master
       await trx(TABLES.PACKAGE_PRODUCT).insert({
         product_name_id: pnRecord.id,
         account_id: resolvedMainAccountId,
-        [COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]: packageSlots[0][SS.ID],
+        [COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]: packageSlotId,
         storage_account_id: resolvedStorageAccountId,
         storage_total: null,
         supplier: "Mavryk",

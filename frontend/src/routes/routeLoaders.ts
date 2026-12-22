@@ -4,7 +4,6 @@ type RouteModule = { default: ComponentType };
 type RouteImporter = () => Promise<RouteModule>;
 
 export const routeLoaders: Record<string, RouteImporter> = {
-  "/dashboard": () => import("@/features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })),
   "/finance": () => import("@/features/finance/FinanceHubPage").then((module) => ({ default: module.FinanceHubPage })),
   "/traffic": () => import("@/features/traffic/TrafficPage").then((module) => ({ default: module.TrafficPage })),
   "/orders": () => import("@/pages/OrdersPage").then((module) => ({ default: module.OrdersPage })),

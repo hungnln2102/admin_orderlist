@@ -1,5 +1,5 @@
 import { apiClient } from "@/shared/api/apiClient";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { useRealtimeEvent } from "@/shared/context/RealtimeContext";
 import {
@@ -23,6 +23,7 @@ export const SuppliersPage: React.FC = () => {
   const [searchOverview, setSearchOverview] = useState<string>("");
   const [activeFilter, setActiveFilter] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("priority");
+  const [onlyUnpaid, setOnlyUnpaid] = useState<boolean>(false);
 
   const [stats, setStats] = useState({
     totalOrders: 0,
@@ -323,6 +324,16 @@ export const SuppliersPage: React.FC = () => {
     }
   };
 
+  const unpaidSuppliersCount = useMemo(
+    () => suppliers.filter((s) => Number(s.total_debt || 0) > 0).length,
+    [suppliers]
+  );
+
+  const visibleSuppliers = useMemo(
+    () => (onlyUnpaid ? suppliers.filter((s) => Number(s.total_debt || 0) > 0) : suppliers),
+    [suppliers, onlyUnpaid]
+  );
+
   return (
     <div className="p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12">
       {/* Filter & Stat Bar */}
@@ -334,6 +345,10 @@ export const SuppliersPage: React.FC = () => {
         onFilterChange={(e) => setActiveFilter(e.target.value)}
         sortBy={sortBy}
         onSortChange={(e) => setSortBy(e.target.value)}
+        onlyUnpaid={onlyUnpaid}
+        onToggleOnlyUnpaid={() => setOnlyUnpaid((prev) => !prev)}
+        displayCount={visibleSuppliers.length}
+        unpaidSuppliersCount={unpaidSuppliersCount}
         loadingOverview={loadingOverview}
         onRefresh={fetchSuppliersOverview}
         onOpenCreateModal={handleOpenCreateModal}
@@ -343,7 +358,7 @@ export const SuppliersPage: React.FC = () => {
       {/* Main Container: Master-Detail Table */}
       <div className="bg-[#0b0f19]/90 border border-slate-800/80 rounded-2xl p-5 shadow-2xl backdrop-blur-xl space-y-4">
         <SupplierOverviewTable
-          suppliers={suppliers}
+          suppliers={visibleSuppliers}
           loadingOverview={loadingOverview}
           expandedSupplierIds={expandedSupplierIds}
           toggleExpandSupplier={toggleExpandSupplier}

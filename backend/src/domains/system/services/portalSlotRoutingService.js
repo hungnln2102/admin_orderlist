@@ -313,6 +313,22 @@ async function resolveGptOtpSlot(code) {
 async function resolveAdobeKeyOtp(input) {
   if (input.includes("@")) return null;
   const P = COLS.PACKAGE_PRODUCT;
+  // A paid key may not have a warehouse slot yet. Resolve it to the package
+  // warehouse provider so the first customer lookup can allocate a slot
+  // atomically through activateKeyWithTransaction().
+  const pendingKey = await db({ k: TABLES.ACTIVATION_KEYS })
+    .join({ o: TABLES.ORDER_LIST }, `o.${ORD.ID_ORDER}`, `k.${AK.ID_ORDER}`)
+    .join({ n: TABLES.PRODUCT_NAMES }, `n.${PN.ID}`, `k.${AK.PRODUCT_NAME_ID}`)
+    .whereRaw("LOWER(BTRIM(??)) = ?", [`k.${AK.KEY_CODE}`, input.toLowerCase()])
+    .where(`k.${AK.STATUS}`, "ACTIVATED")
+    .whereIn(`o.${ORD.STATUS}`, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED])
+    .whereRaw("?? > NOW()", [`o.${ORD.EXPIRED_AT}`])
+    .whereNull(`k.${AK.ACCOUNT_SLOT_ID}`)
+    .whereNull(`k.${AK.ASSIGNED_ACCOUNT}`)
+    .whereRaw("LOWER(??) LIKE 'adobe%'", [`n.${PN.NAME}`])
+    .select(`k.${AK.ID}`)
+    .first();
+  if (pendingKey) return { provider_key: "package_warehouse" };
   const slot = requireUniqueMatch(await db({ k: TABLES.ACTIVATION_KEYS })
     .join({ o: TABLES.ORDER_LIST }, `o.${ORD.ID_ORDER}`, `k.${AK.ID_ORDER}`)
     .join({ s: TABLES.ACCOUNT_SLOTS }, `s.${SS.ID}`, `k.${AK.ACCOUNT_SLOT_ID}`)
@@ -343,6 +359,20 @@ async function resolveAdobeKeyOtp(input) {
     .limit(2));
 
   if (!slot) {
+    const lazyKey = await db({ k: TABLES.ACTIVATION_KEYS })
+      .join({ o: TABLES.ORDER_LIST }, `o.${ORD.ID_ORDER}`, `k.${AK.ID_ORDER}`)
+      .join({ n: TABLES.PRODUCT_NAMES }, `n.${PN.ID}`, `k.${AK.PRODUCT_NAME_ID}`)
+      .modify(excludeLegacyPurchases, `o.${ORD.ID_ORDER}`)
+      .whereRaw("LOWER(BTRIM(??)) = ?", [`k.${AK.KEY_CODE}`, input.toLowerCase()])
+      .where(`k.${AK.STATUS}`, "ACTIVATED")
+      .whereNull(`k.${AK.ACCOUNT_SLOT_ID}`)
+      .whereIn(`o.${ORD.STATUS}`, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED])
+      .whereRaw("?? > NOW()", [`o.${ORD.EXPIRED_AT}`])
+      .whereRaw("?? ILIKE 'Adobe %' OR ?? ILIKE 'Adobe'", [`n.${PN.NAME}`, `n.${PN.NAME}`])
+      .select(`n.${PN.NAME} as productName`).first();
+    if (lazyKey && /^adobe\b/i.test(lazyKey.productName || "")) {
+      return { provider_key: "package_warehouse" };
+    }
     const { resolveAdobeRecoveryOrder } = require("./adobeOrderSourceService");
     const direct = await resolveAdobeRecoveryOrder({ code: input });
     return direct?.source === "yuna" && direct.providerInput === input

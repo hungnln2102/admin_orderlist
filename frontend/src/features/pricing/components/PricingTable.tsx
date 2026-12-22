@@ -27,6 +27,7 @@ import { buildPricingProductHierarchy } from "../utils/variantGroup";
 
 interface PricingTableProps {
   items: PricingItem[];
+  productsOverride?: PricingProductGroup[];
   loading: boolean;
   expandedProductKeys: Record<string, boolean>;
   onToggleProduct: (productKey: string) => void;
@@ -54,6 +55,7 @@ interface PricingTableProps {
 
 export const PricingTable: React.FC<PricingTableProps> = ({
   items,
+  productsOverride,
   loading,
   expandedProductKeys,
   onToggleProduct,
@@ -77,7 +79,10 @@ export const PricingTable: React.FC<PricingTableProps> = ({
   onToggleActive,
   togglingId,
 }) => {
-  const products = useMemo(() => buildPricingProductHierarchy(items), [items]);
+  const products = useMemo(
+    () => productsOverride ?? buildPricingProductHierarchy(items),
+    [items, productsOverride]
+  );
 
   const renderOrderBadge = (orderCount: number) => (
     <span
@@ -100,33 +105,45 @@ export const PricingTable: React.FC<PricingTableProps> = ({
     maxProfit: number | undefined,
     fallbackMargin: string,
     tooltip?: string
-  ) => (
-    <div className="flex flex-col items-center justify-center gap-1" title={tooltip}>
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 whitespace-nowrap shadow-sm">
-        {minPct !== undefined && maxPct !== undefined && minPct !== maxPct ? (
-          <>
-            <span className="text-indigo-300">{minPct}%</span>
-            <span className="text-slate-500 font-normal">~</span>
-            <span className="text-cyan-300">{maxPct}%</span>
-          </>
-        ) : (
-          <span>{minPct !== undefined ? `${minPct}%` : fallbackMargin}</span>
-        )}
-      </span>
+  ) => {
+    const isZeroMargin =
+      (minPct !== undefined && maxPct !== undefined && minPct <= 0 && maxPct <= 0) ||
+      (minPct === undefined && fallbackMargin === "0%");
 
-      {((minProfit || 0) > 0 || (maxProfit || 0) > 0) && (
-        <span className="text-[10px] font-semibold text-emerald-400/90 whitespace-nowrap">
-          {formatCurrency(minProfit || 0)}
-          {minProfit !== maxProfit && (
+    return (
+      <div className="flex flex-col items-center justify-center gap-1" title={tooltip}>
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold border whitespace-nowrap shadow-sm ${
+            isZeroMargin
+              ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+              : "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
+          }`}
+        >
+          {minPct !== undefined && maxPct !== undefined && minPct !== maxPct ? (
             <>
-              <span className="text-slate-500 font-normal mx-0.5">~</span>
-              <span>{formatCurrency(maxProfit || 0)}</span>
+              <span className="text-indigo-300">{minPct}%</span>
+              <span className="text-slate-500 font-normal">~</span>
+              <span className="text-cyan-300">{maxPct}%</span>
             </>
+          ) : (
+            <span>{minPct !== undefined ? `${minPct}%` : fallbackMargin}</span>
           )}
         </span>
-      )}
-    </div>
-  );
+
+        {((minProfit || 0) > 0 || (maxProfit || 0) > 0) && (
+          <span className="text-[10px] font-semibold text-emerald-400/90 whitespace-nowrap">
+            {formatCurrency(minProfit || 0)}
+            {minProfit !== maxProfit && (
+              <>
+                <span className="text-slate-500 font-normal mx-0.5">~</span>
+                <span>{formatCurrency(maxProfit || 0)}</span>
+              </>
+            )}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   const renderVariantTag = (
     group: PricingGroup,

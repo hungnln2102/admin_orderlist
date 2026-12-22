@@ -44,7 +44,6 @@ const DRAWER_GROUPS: DrawerModuleGroup[] = [
     id: "reports",
     title: "BÁO CÁO",
     items: [
-      { label: "Tổng Quan", path: "/dashboard", icon: LayoutDashboard, accentClass: "text-cyan-300" },
       { label: "Tài Chính", path: "/finance", icon: DollarSign, accentClass: "text-emerald-300" },
     ],
   },
