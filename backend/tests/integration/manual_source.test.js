@@ -39,7 +39,13 @@ test('manual slot source, Pro/Plus validation, shared resources, source changes 
     await allocation.syncOrderInTrx(trx, order);
     assert.equal(await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', order.id_order).first(), undefined, 'information_order never selects source');
     const [key] = await trx(T.ACTIVATION_KEYS).insert({ key_code: `KEY-${token}`, id_order: order.id_order, product_name_id: name.id, status: 'ACTIVATED' }).returning('*');
-    await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /chờ chỉ định/);
+    const autoAssigned = await activation.activateKeyWithTransaction({ keyCode: key.key_code });
+    assert.equal(autoAssigned.account, sources[0].account.account_username);
+    assert.equal((await trx(T.ORDER_LIST).where('id', order.id).first()).slot, sources[0].account.account_username);
+    assert.equal((await activation.activateKeyWithTransaction({ keyCode: key.key_code })).already_activated, true);
+    await allocation.releaseOrderInTrx(trx, order.id_order);
+    await trx(T.ORDER_LIST).where('id', order.id).update({ slot: '' });
+    await trx(T.ACTIVATION_KEYS).where('id', key.id).update({ account_slot_id: null, package_product_id: null, assigned_account: null });
     const setSource = async (account) => {
       const before = await trx(T.ORDER_LIST).where('id', order.id).first();
       return trx.transaction(async (savepoint) => {
@@ -63,6 +69,12 @@ test('manual slot source, Pro/Plus validation, shared resources, source changes 
     assert.equal(recovery.waitingForSource, true);
     assert.equal(recovery.outOfStock, true);
     await resources.savePackageRule(group.id, { ...config, tagId: '', manageResource: true, resourceKey: 'storage', unit: 'GB', amount: 1000 });
+    const replaced = await require('@/domains/warehouse/services/manualSourceKeyService').activateAssignedSourceInTrx(trx, {
+      key: await trx(T.ACTIVATION_KEYS).where('id', key.id).first(), order: await trx(T.ORDER_LIST).where('id', order.id).first(),
+      rule: await resources.getRuleForTerm(trx, term.id), recovery: 'replace', rejectedSlot: { id: sources[0].slot.id }, resolveStatusProvider: async () => null,
+    });
+    assert.equal(replaced.replaced, true);
+    assert.equal(replaced.account, sources[1].account.account_username);
     await setSource(sources[1].account.account_username);
     let reservation = await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', order.id_order).first();
     assert.equal(reservation.source_id, sources[1].slot.id); assert.equal(Number(reservation.amount), 1000);
@@ -76,7 +88,8 @@ test('manual slot source, Pro/Plus validation, shared resources, source changes 
     await setSource('');
     assert((await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', order.id_order).first()).released_at);
     assert.equal((await trx(T.ACTIVATION_KEYS).where('id', key.id).first()).account_slot_id, null);
-    await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /chờ chỉ định/);
+    await trx(T.ACCOUNT_SLOTS).whereIn('id', sources.map((s) => s.slot.id)).update({ status: 'UNAVAILABLE' });
+    await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /hết tài khoản nguồn/);
     throw rollback;
   }), (error) => { if (error !== rollback) console.error(error); return error === rollback; }); }
   finally { await db.destroy(); }

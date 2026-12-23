@@ -301,9 +301,10 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
         status: details.status || "CHƯA XÁC MINH ĐƯỢC",
       },
     });
-  } catch {
-    console.warn("[Adobe Recovery] Không lấy được tài khoản.");
-    return res.status(400).json({ success: false, error: supportMessage });
+  } catch (err) {
+    console.warn("[Adobe Recovery] Không lấy được tài khoản.", err?.message);
+    const status = Number(err?.status) === 409 ? 409 : 400;
+    return res.status(status).json({ success: false, error: status === 409 ? err.message : supportMessage });
   }
 });
 

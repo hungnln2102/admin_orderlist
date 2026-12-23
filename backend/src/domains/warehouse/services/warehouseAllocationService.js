@@ -22,6 +22,65 @@ async function resolveOrderSourceInTrx(trx, order, rule) {
     error("Nguồn không đáp ứng dịch vụ yêu cầu của gói bán.");
   return matches[0];
 }
+async function selectAvailablePackageInTrx(trx, { order, key = null, rule = null, excludeSlotIds = [] }) {
+  const K = C.ACTIVATION_KEYS;
+  let candidatesQuery = trx({ p: T.PACKAGE_PRODUCT })
+    .join({ s: T.ACCOUNT_SLOTS }, `s.${S.ID}`, `p.${P.ACCOUNT_SLOT_ID}`)
+    .join({ n: T.PRODUCT_NAMES }, `n.${C.PRODUCT_NAMES.ID}`, `p.${P.PRODUCT_NAME_ID}`)
+    .whereNotNull(`p.${P.ACCOUNT_SLOT_ID}`)
+    .orderByRaw(`s.${S.EXPIRED_AT} ASC NULLS LAST, p.${P.ID} ASC`)
+    .select("p.*");
+  if (order?.[O.ID_PRODUCT]) {
+    const term = await trx(T.PACKAGE_TERM).where(C.PACKAGE_TERM.ID, order[O.ID_PRODUCT]).first();
+    const group = term && await trx(T.PRODUCT_PACKAGE).where(C.PRODUCT_PACKAGE.ID, term[C.PACKAGE_TERM.PACKAGE_ID]).first();
+    if (!group) error("Không tìm thấy gói bán của đơn.");
+    candidatesQuery = candidatesQuery.where(`n.${C.PRODUCT_NAMES.PRODUCT_ID}`, group[C.PRODUCT_PACKAGE.PRODUCT_ID]);
+  } else if (key?.[K.PRODUCT_NAME_ID]) {
+    candidatesQuery = candidatesQuery.where(`p.${P.PRODUCT_NAME_ID}`, key[K.PRODUCT_NAME_ID]);
+  } else {
+    return null;
+  }
+  const candidates = await candidatesQuery;
+  const productNameIds = [...new Set(candidates.map((c) => c[P.PRODUCT_NAME_ID]).filter(Boolean))];
+  if (!productNameIds.length) return null;
+  await lockAssignmentProductsInTrx(trx, productNameIds);
+  const { getVietnamDateString } = require("@/utils/time");
+  const { isAdobeManualProfileAvailable } = require("./slotProviderSettings");
+  const { hasVariantTag } = require("../utils/variantTags");
+  const today = getVietnamDateString();
+  const excluded = new Set(excludeSlotIds.map((id) => String(id)));
+  const requiredTagId = rule?.[R.TAG_ID] ?? null;
+  const requiredTagName = !rule?.[R.ENABLED] ? key?.[K.TARGET_VARIANT_TAG] : null;
+  for (const candidate of candidates) {
+    if (excluded.has(String(candidate[P.ACCOUNT_SLOT_ID]))) continue;
+    const slot = await trx(T.ACCOUNT_SLOTS).where(S.ID, candidate[P.ACCOUNT_SLOT_ID]).forUpdate().first();
+    const productName = slot ? await trx(T.PRODUCT_NAMES).where(C.PRODUCT_NAMES.ID, slot[S.NAME_ID]).first() : null;
+    const manual = slot && isAdobeManualProfileAvailable(slot, productName?.[C.PRODUCT_NAMES.NAME]);
+    if (!slot || (String(slot[S.STATUS]).toUpperCase() === "UNAVAILABLE" && !manual)
+      || (slot[S.EXPIRED_AT] && getVietnamDateString(slot[S.EXPIRED_AT]) < today)) continue;
+    if (requiredTagName && !hasVariantTag(slot[S.VARIANT_TAG], requiredTagName)) continue;
+    const tags = await resources.sourceTags(trx, slot[S.ID]);
+    if (requiredTagId != null && !tags.some((t) => t[C.WAREHOUSE_TAGS.KIND] === "service" && String(t[C.WAREHOUSE_TAGS.ID]) === String(requiredTagId))) continue;
+    const activeAllocs = await trx(T.WAREHOUSE_ALLOCATIONS).where(Q.SOURCE_ID, slot[S.ID]).modify(resources.active, trx);
+    const usedSlots = activeAllocs.reduce((sum, a) => sum + Number(a[Q.SLOTS]), 0);
+    const siblings = await trx(T.PACKAGE_PRODUCT).where(P.ACCOUNT_SLOT_ID, slot[S.ID]);
+    const limit = Math.max(...siblings.map((p) => Number(p[P.SLOT] || 0)));
+    const packageUsed = activeAllocs.filter((a) => String(a[Q.PACKAGE_PRODUCT_ID]) === String(candidate[P.ID])).reduce((sum, a) => sum + Number(a[Q.SLOTS]), 0);
+    const neededSlots = Number(rule?.[R.SLOTS] || 1);
+    if (packageUsed + neededSlots > Number(candidate[P.SLOT] || 0)) continue;
+    if (usedSlots + neededSlots > limit) continue;
+    const additional = rule?.[R.AMOUNT] != null
+      ? { [Q.RESOURCE_KEY]: rule[R.RESOURCE_KEY], [Q.UNIT]: rule[R.UNIT], [Q.AMOUNT]: rule[R.AMOUNT] }
+      : null;
+    try {
+      await resources.assertSourceCapacity(trx, slot[S.ID], tags, additional);
+    } catch {
+      continue;
+    }
+    return candidate;
+  }
+  return null;
+}
 const restoringExpired = (before, after) => {
   const { getVietnamDateString } = require("@/utils/time");
   const today = getVietnamDateString();
@@ -137,4 +196,4 @@ async function movePackageSourceInTrx(trx, packageId, targetSlotId) {
   if (existing.reduce((sum, a) => sum + Number(a[Q.SLOTS]), 0) > limit) error("Nguồn mới không đủ slot.");
   if (rows.length) await trx(T.WAREHOUSE_ALLOCATIONS).whereIn(Q.ID, rows.map((r) => r[Q.ID])).update({ [Q.SOURCE_ID]: targetSlotId });
 }
-module.exports = { allocateInTrx, syncOrderInTrx, releaseOrderInTrx, movePackageSourceInTrx, resolveOrderSourceInTrx, normalizeAccount };
+module.exports = { allocateInTrx, syncOrderInTrx, releaseOrderInTrx, movePackageSourceInTrx, resolveOrderSourceInTrx, selectAvailablePackageInTrx, normalizeAccount };
