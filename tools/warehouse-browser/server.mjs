@@ -48,7 +48,10 @@ const server = http.createServer(async (req,res) => {
       res.writeHead(200,{'Content-Type':types[path.extname(target)] || 'application/octet-stream','Cache-Control':'no-store'}); return createReadStream(target).pipe(res);
     }
     json(res,404,{error:'not_found'});
-  } catch(e) { json(res,e.status || 503,{error:e.status ? e.message : 'browser_operation_failed'}); }
+  } catch(e) {
+    console.error('[warehouse-browser] request error:', e?.message || e);
+    json(res,e.status || 503,{error:e.status ? e.message : 'browser_operation_failed'});
+  }
 });
 const wss = new WebSocketServer({noServer:true, maxPayload: 1024*1024});
 server.on('upgrade',(req,socket,head) => {

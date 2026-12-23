@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { chromium } from 'playwright';
@@ -50,12 +50,13 @@ export class Sessions {
         }
       }
       await mkdir(profile, { recursive: true, mode: 0o700 });
+      await Promise.all(['SingletonLock', 'SingletonCookie', 'SingletonSocket'].map(f => rm(`${profile}/${f}`, { force: true })));
       const display = `:${100 + slot}`;
       s.x = launch('Xvfb', [display, '-screen','0','1440x1000x24','-nolisten','tcp']);
       await this.waitReady(async () => { await stat(`/tmp/.X11-unix/X${100 + slot}`); return true; }, s);
       launch('openbox', [], { DISPLAY: display });
       if (purpose === 'interactive') launch('x11vnc', ['-display',display,'-localhost','-rfbport',String(s.vnc),'-forever','-shared','-nopw']);
-      s.chrome = launch('google-chrome-stable', [`--user-data-dir=${profile}`,'--remote-debugging-address=127.0.0.1',`--remote-debugging-port=${s.port}`,
+      s.chrome = launch('google-chrome-stable', [`--user-data-dir=${profile}`,'--no-sandbox','--disable-dev-shm-usage','--remote-debugging-address=127.0.0.1',`--remote-debugging-port=${s.port}`,
         ...(this.proxyUrl ? [`--proxy-server=${this.proxyUrl}`, '--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : []),
         '--no-first-run','--start-maximized',parsed.href], { DISPLAY: display });
       s.chrome.once('exit', () => { void this.cleanup(s); });

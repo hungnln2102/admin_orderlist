@@ -15,10 +15,16 @@ async function request(path, method = 'GET', body) {
     });
     const data = await response.json();
     if (!response.ok) {
+      console.error(`[warehouseBrowserClient] ${method} ${path} -> ${response.status}:`, data);
       const messages = {
         invalid_url: 'Link đăng nhập không hợp lệ hoặc trỏ tới địa chỉ nội bộ.',
         profile_busy: 'Profile đang khởi chạy hoặc kiểm tra. Vui lòng thử lại sau.',
         capacity_reached: 'Đã đạt giới hạn phiên Chrome. Hãy đóng một phiên trước khi mở thêm.',
+        unauthorized: 'Xác thực dịch vụ trình duyệt máy chủ thất bại (sai token).',
+        browser_operation_failed: 'Không thể khởi chạy trình duyệt Chrome trên máy chủ.',
+        session_closed: 'Phiên trình duyệt đã đóng hoặc hết hạn.',
+        not_found: 'Không tìm thấy phiên trình duyệt yêu cầu.',
+        invalid_email: 'Địa chỉ email kiểm tra không hợp lệ.',
       };
       throw Object.assign(new Error(messages[data.error] || 'Không thể thao tác profile trình duyệt.'), { status: response.status, code: data.error });
     }
