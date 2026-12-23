@@ -102,6 +102,9 @@ async function getUsedSuffixes(trxContext = null, excludeOrderId = null) {
  */
 async function getAvailableSuffix(trxContext = null, excludeOrderId = null) {
   try {
+    if (typeof trxContext?.raw === "function") {
+      await trxContext.raw("SELECT pg_advisory_xact_lock(hashtext(?))", ["slot_suffix_allocation"]);
+    }
     const usedSuffixes = await getUsedSuffixes(trxContext, excludeOrderId);
 
     // Tìm số đầu tiên từ 1..100 chưa nằm trong usedSuffixes

@@ -286,14 +286,11 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
                   accent="cyan"
                   size="sm"
                   onChange={(selectedName) => {
-                    const foundCat = catalogItems.find((c) => c.name === selectedName);
-                    const shouldCreatePkg = Boolean(foundCat?.isPackage);
                     onFormChange({
                       ...formData,
                       serviceName: selectedName,
                       category: selectedName,
                       variantTag: "",
-                      createPackage: shouldCreatePkg ? true : formData.createPackage,
                     });
                   }}
                   options={

@@ -89,4 +89,27 @@ describe("Slot Suffix Immutability & Unrounded Pricing Tests", () => {
     const slotReused = await getAvailableSuffix(mockDb, 4);
     assert.strictEqual(slotReused, 4);
   });
+
+  it("getAvailableSuffix should acquire transaction advisory lock when trx.raw exists", async () => {
+    const rawCalls = [];
+    const mockTrx = (table) => ({
+      modify: function () { return this; },
+      select: function () { return this; },
+      whereIn: function () { return this; },
+      whereNot: function () { return this; },
+      andWhere: function () { return this; },
+      then: (resolve) => resolve([]),
+    });
+    mockTrx.fn = { now: () => new Date() };
+    mockTrx.raw = async (sql, bindings) => {
+      rawCalls.push({ sql, bindings });
+      return { rows: [] };
+    };
+
+    const suffix = await getAvailableSuffix(mockTrx);
+    assert.strictEqual(suffix, 1);
+    assert.strictEqual(rawCalls.length, 1);
+    assert.match(rawCalls[0].sql, /pg_advisory_xact_lock/);
+    assert.deepStrictEqual(rawCalls[0].bindings, ["slot_suffix_allocation"]);
+  });
 });

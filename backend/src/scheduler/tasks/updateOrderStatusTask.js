@@ -1,7 +1,16 @@
 const { COLS } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const systemConfigService = require("@/domains/system/services/systemConfigService");
-const { syncRenewRequiredOrdersPricing } = require("@/domains/products/services/catalogPricingService");
+const {
+  getOrderPrefix,
+  resolveOrderCatalogPricing,
+  syncRenewRequiredOrdersPricing,
+} = require("@/domains/products/services/catalogPricingService");
+const {
+  getAvailableSuffix,
+  applySuffixToPrice,
+  extractSlotSuffix,
+} = require("@/domains/payments/services/slotSuffixService");
 const { withAdvisoryLock } = require("../withAdvisoryLock");
 
 const { orderTable } = require("@/domains/orders/services/orderStorage");
@@ -32,13 +41,65 @@ async function updateOrderStatusTask(trigger = "cron") {
           .whereIn(column.STATUS, [ORDER_STATUS.PAID, ORDER_STATUS.RENEW_REQUIRED, "Đã Thanh Toán", "Cần Gia Hạn"])
           .update({ [column.STATUS]: ORDER_STATUS.EXPIRED });
 
-        renewalCount += await orderTable(trx, purchase)
-          .whereRaw(`(??::date - ${todaySql}) BETWEEN 0 AND ?`, [column.EXPIRED_AT, warnDays])
-          .whereIn(column.STATUS, [ORDER_STATUS.PAID, "Đã Thanh Toán"])
-          .update({
-            [column.STATUS]: ORDER_STATUS.RENEW_REQUIRED,
-            ...(!purchase && { [column.PAYMENT_CYCLE]: null, [column.CREDIT_PAID_AMOUNT]: 0 }),
-          });
+        if (purchase) {
+          renewalCount += await orderTable(trx, true)
+            .whereRaw(`(??::date - ${todaySql}) BETWEEN 0 AND ?`, [column.EXPIRED_AT, warnDays])
+            .whereIn(column.STATUS, [ORDER_STATUS.PAID, "Đã Thanh Toán"])
+            .update({ [column.STATUS]: ORDER_STATUS.RENEW_REQUIRED });
+        } else {
+          const dueOrders = await orderTable(trx, false)
+            .whereRaw(`(??::date - ${todaySql}) BETWEEN 0 AND ?`, [column.EXPIRED_AT, warnDays])
+            .whereIn(column.STATUS, [ORDER_STATUS.PAID, "Đã Thanh Toán"])
+            .select(
+              column.ID,
+              column.ID_ORDER,
+              column.ID_PRODUCT,
+              column.INFORMATION_ORDER,
+              column.PRICE,
+              column.GROSS_SELLING_PRICE,
+              column.COST,
+              column.SUPPLY_ID,
+              column.STATUS
+            )
+            .forUpdate();
+
+          for (const order of dueOrders) {
+            const { catalogBasePrice, catalogCostPrice } = await resolveOrderCatalogPricing(trx, order);
+            let basePrice = 0;
+            if (catalogBasePrice > 0) {
+              basePrice = catalogBasePrice;
+            } else if (getOrderPrefix(order[column.ID_ORDER]) !== "MAVT") {
+              if (order[column.GROSS_SELLING_PRICE] != null) {
+                basePrice = Number(order[column.GROSS_SELLING_PRICE] || 0);
+              } else {
+                const rawPrice = Number(order[column.PRICE] || 0);
+                const oldSuffix = extractSlotSuffix(order) || 0;
+                basePrice = Math.max(0, rawPrice - oldSuffix);
+              }
+            }
+
+            let finalPrice = 0;
+            if (basePrice > 0) {
+              const newSuffix = await getAvailableSuffix(trx, order[column.ID]);
+              finalPrice = applySuffixToPrice(basePrice, newSuffix);
+            }
+
+            const updateData = {
+              [column.STATUS]: ORDER_STATUS.RENEW_REQUIRED,
+              [column.PAYMENT_CYCLE]: null,
+              [column.CREDIT_PAID_AMOUNT]: 0,
+              [column.GROSS_SELLING_PRICE]: basePrice,
+              [column.PRICE]: finalPrice,
+            };
+            if (catalogCostPrice != null && Number.isFinite(catalogCostPrice)) {
+              updateData[column.COST] = catalogCostPrice;
+            }
+
+            renewalCount += await orderTable(trx, false)
+              .where({ [column.ID]: order[column.ID] })
+              .update(updateData);
+          }
+        }
       }
       console.log(`[CRON 0H] Expiration transition completed for ${expiredCount} orders.`);
       console.log(`[CRON 0H] Renewal transition completed for ${renewalCount} orders.`);

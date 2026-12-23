@@ -1,4 +1,4 @@
-const { TABLES, COLS } = require("@/db");
+const { TABLES, COLS, withTransaction } = require("@/db");
 
 const A = COLS.FINANCIAL_ACCOUNTS;
 const M = COLS.BANK_INSTRUMENT_MAPPINGS;
@@ -44,4 +44,34 @@ async function activateVpbankBaselineInTrx(trx, accountId, { balance, observedAt
   return evidence;
 }
 
-module.exports = { activateVpbankBaselineInTrx, isVpbankAccountRow, usesVpbankNotificationBalance, VPBANK_APP_SOURCE };
+async function activateVpbankBaseline(accountId, payload = {}) {
+  const id = Number(accountId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    const err = new Error("ID tài khoản VPBank không hợp lệ.");
+    err.status = 400;
+    throw err;
+  }
+  const balance = Number(payload.balance);
+  try {
+    return await withTransaction((trx) => activateVpbankBaselineInTrx(trx, id, {
+      balance,
+      observedAt: payload.observedAt,
+      evidenceId: payload.evidenceId,
+      verifiedBy: payload.verifiedBy,
+      lastReference: payload.lastReference ?? null,
+    }));
+  } catch (error) {
+    if (error.message === "INVALID_BASELINE_EVIDENCE") error.status = 400;
+    else if (error.message === "INVALID_BASELINE_ACCOUNT") error.status = 404;
+    else if (error.message === "BASELINE_ALREADY_ACTIVE" || error.message === "BASELINE_BALANCE_MISMATCH") error.status = 409;
+    throw error;
+  }
+}
+
+module.exports = {
+  activateVpbankBaseline,
+  activateVpbankBaselineInTrx,
+  isVpbankAccountRow,
+  usesVpbankNotificationBalance,
+  VPBANK_APP_SOURCE,
+};

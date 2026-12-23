@@ -4,7 +4,7 @@ import { CurrencyInputVN } from "@/shared/components";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { formatVND } from "@/shared/utils";
 import { useNotification } from "@/shared/context/NotificationContext";
-import { DebtPaymentLogItem, FixedCostPaymentLog, Installment, PersonalAsset } from "../types";
+import { DebtDailyProgress, DebtPaymentLogItem, FixedCostPaymentLog, Installment, PersonalAsset } from "../types";
 import {
   Calendar,
   CheckCircle2,
@@ -24,6 +24,29 @@ import { InstallmentModal } from "./InstallmentModal";
 const PersonalAssetsModal = lazy(() => import("./PersonalAssetsModal").then((module) => ({ default: module.PersonalAssetsModal })));
 import { DebtPaymentModal } from "./DebtPaymentModal";
 import { VpbankInstrumentConfigModal } from "./VpbankInstrumentConfigModal";
+
+/** Chuẩn hóa nhãn và màu sắc cho ô Lũy kế (N ngày) để phân biệt rõ thiếu (-), vượt (+), hay đủ. */
+const getDailyCumulativeDisplay = (dailyProgress: DebtDailyProgress) => {
+  if (dailyProgress.aheadAmount > 0) {
+    return {
+      labelClass: "text-emerald-300/85",
+      valueClass: "text-emerald-300",
+      text: `Vượt +${formatVND(dailyProgress.aheadAmount)}`,
+    };
+  }
+  if (dailyProgress.dueToday > 0) {
+    return {
+      labelClass: "text-rose-300/85",
+      valueClass: "text-rose-400",
+      text: `Thiếu -${formatVND(dailyProgress.dueToday)}`,
+    };
+  }
+  return {
+    labelClass: "text-emerald-300/85",
+    valueClass: "text-emerald-300",
+    text: `Đủ ${formatVND(0)}`,
+  };
+};
 
 interface Props {
   installments: Installment[];
@@ -718,16 +741,19 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                             </div>
                           </div>
                           <div className="pl-2.5 min-w-0">
-                            <div className={`text-[10px] ${dailyProgress.dueToday > 0 ? "text-amber-300/85" : "text-emerald-300/85"}`}>
-                              Lũy kế ({dailyProgress.elapsedDays} ngày)
-                            </div>
-                            <div className={`font-mono font-black whitespace-nowrap truncate ${
-                              dailyProgress.dueToday > 0 ? "text-amber-300" : "text-emerald-300"
-                            }`}>
-                              {dailyProgress.aheadAmount > 0
-                                ? `Vượt +${formatVND(dailyProgress.aheadAmount)}`
-                                : formatVND(dailyProgress.dueToday)}
-                            </div>
+                            {(() => {
+                              const cumulative = getDailyCumulativeDisplay(dailyProgress);
+                              return (
+                                <>
+                                  <div className={`text-[10px] ${cumulative.labelClass}`}>
+                                    Lũy kế ({dailyProgress.elapsedDays} ngày)
+                                  </div>
+                                  <div className={`font-mono font-black whitespace-nowrap truncate ${cumulative.valueClass}`}>
+                                    {cumulative.text}
+                                  </div>
+                                </>
+                              );
+                            })()}
                           </div>
                         </div>
                       ) : isEditingThisDaily ? (
@@ -787,16 +813,19 @@ export const DebtsAndInstallmentsSection: React.FC<Props> = ({
                             </div>
                             <div className="h-6 w-px bg-white/[0.08]" />
                             <div>
-                              <span className={`text-[10px] block ${dailyProgress.dueToday > 0 ? "text-amber-300/85" : "text-emerald-300/85"}`}>
-                                Lũy kế ({dailyProgress.elapsedDays} ngày)
-                              </span>
-                              <span className={`font-mono font-black whitespace-nowrap ${
-                                dailyProgress.dueToday > 0 ? "text-amber-300" : "text-emerald-300"
-                              }`}>
-                                {dailyProgress.aheadAmount > 0
-                                  ? `Vượt +${formatVND(dailyProgress.aheadAmount)}`
-                                  : formatVND(dailyProgress.dueToday)}
-                              </span>
+                              {(() => {
+                                const cumulative = getDailyCumulativeDisplay(dailyProgress);
+                                return (
+                                  <>
+                                    <span className={`text-[10px] block ${cumulative.labelClass}`}>
+                                      Lũy kế ({dailyProgress.elapsedDays} ngày)
+                                    </span>
+                                    <span className={`font-mono font-black whitespace-nowrap ${cumulative.valueClass}`}>
+                                      {cumulative.text}
+                                    </span>
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                           <button

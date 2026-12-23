@@ -147,10 +147,6 @@ const createWarehouseAccount = async (payload) => {
     note,
     variantTag,
     services = [],
-    createPackage = false,
-    linkedAccountRole = "storage", // "storage" | "main" (Chỉ đạo của Master)
-    linkedAccountId = null,
-    storageTotal = null,
   } = payload;
 
   if (!account || !String(account).trim()) {
@@ -161,7 +157,6 @@ const createWarehouseAccount = async (payload) => {
 
   return await withTransaction(async (trx) => {
     const now = new Date();
-    const slotIdsByService = new Map();
 
     const [stock] = await trx(TABLES.PRODUCT_KEYS)
       .insert({
@@ -238,7 +233,6 @@ const createWarehouseAccount = async (payload) => {
           });
         if (slot.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, existingService.id, slot.tagIds);
         else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, existingService.id, variantTag);
-        slotIdsByService.set(`${nameId}:${variantTag}`, existingService.id);
       } else {
         const [insertedService] = await trx(TABLES.STOCK_SERVICES).insert({
           account_id: stockId,
@@ -256,73 +250,7 @@ const createWarehouseAccount = async (payload) => {
         }).returning(SS.ID);
         if (slot.tagIds !== undefined) await require("./warehouseResourceService").setSourceTagsInTrx(trx, insertedService[SS.ID], slot.tagIds);
         else await require("./warehouseResourceService").syncLegacyTagsInTrx(trx, insertedService[SS.ID], variantTag);
-        slotIdsByService.set(`${nameId}:${variantTag}`, insertedService[SS.ID]);
       }
-    }
-
-    // Nếu Master chọn tạo Gói Kho cho tài khoản này
-    if (createPackage) {
-      const slotName = serviceName || category || "Dịch vụ";
-      let pnRecord = await trx(TABLES.PRODUCT_NAMES)
-        .whereRaw("LOWER(name) = ?", [String(slotName).trim().toLowerCase()])
-        .first();
-
-      if (!pnRecord) {
-        const [createdPn] = await trx(TABLES.PRODUCT_NAMES)
-          .insert({
-            name: String(slotName).trim(),
-            is_package: true,
-          })
-          .returning("*");
-        pnRecord = createdPn;
-      } else if (!pnRecord.is_package) {
-        await trx(TABLES.PRODUCT_NAMES)
-          .where("id", pnRecord.id)
-          .update({ is_package: true, updated_at: now });
-      }
-
-      // Xác định rõ vai trò tài khoản liên kết (Chỉ đạo của Master: không mặc định là dung lượng)
-      let resolvedMainAccountId = stockId;
-      let resolvedStorageAccountId = null;
-
-      if (linkedAccountId) {
-        const parsedLinkedId = Number(linkedAccountId);
-        if (linkedAccountRole === "main") {
-          // Master chọn tài khoản liên kết từ kho là TÀI KHOẢN CHÍNH
-          resolvedMainAccountId = parsedLinkedId;
-          resolvedStorageAccountId = stockId; // tài khoản mới tạo là tài khoản phụ/dung lượng
-        } else {
-          // Mặc định hoặc Master chọn tài khoản liên kết là TÀI KHOẢN DUNG LƯỢNG
-          resolvedMainAccountId = stockId; // tài khoản mới tạo là tài khoản chính
-          resolvedStorageAccountId = parsedLinkedId;
-        }
-      }
-
-      const defaultSlots = 1;
-      let packageSlotId = slotIdsByService.get(`${pnRecord.id}:${formatVariantTags(variantTag) || ""}`);
-      if (!packageSlotId && linkedAccountId) {
-        const linkedSlots = await trx(TABLES.ACCOUNT_SLOTS)
-          .where({ [SS.ACCOUNT_ID]: pnRecord.requires_storage ? resolvedStorageAccountId : resolvedMainAccountId, [SS.NAME_ID]: pnRecord.id })
-          .modify((query) => { if (variantTag) query.where(SS.VARIANT_TAG, variantTag.trim()); })
-          .forUpdate().limit(2);
-        if (linkedSlots.length === 1) packageSlotId = linkedSlots[0][SS.ID];
-      }
-      if (!packageSlotId) throw new Error("Gói phải liên kết với đúng một dịch vụ trong Kho Hàng.");
-
-      // TUYỆT ĐỐI KHÔNG LƯU id_order theo chỉ đạo của Master
-      await trx(TABLES.PACKAGE_PRODUCT).insert({
-        product_name_id: pnRecord.id,
-        account_id: resolvedMainAccountId,
-        [COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID]: packageSlotId,
-        storage_account_id: resolvedStorageAccountId,
-        storage_total: null,
-        supplier: "Mavryk",
-        cost: 0,
-        slot: defaultSlots,
-        package_note: note || null,
-        created_at: now,
-        updated_at: now,
-      });
     }
 
     const result = { id: stockId, account: normalizedAccount };

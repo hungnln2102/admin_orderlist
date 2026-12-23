@@ -104,15 +104,7 @@ internal object VpbankSyncClient {
         }
         code in 200..299 && json?.has("applied") != true ->
           SyncOutcome("PENDING", "Phản hồi đồng bộ từ máy chủ không hợp lệ.", null)
-        code in 200..299 -> {
-          val reason = json?.optString("reason")
-          val message = when (reason) {
-            "ACCOUNT_NOT_FOUND" -> "Chưa tìm thấy tài khoản VPBank khớp $accountMask trên hệ thống."
-            "AMBIGUOUS_ACCOUNT" -> "Có nhiều hơn 1 tài khoản VPBank trùng mask $accountMask."
-            else -> json?.optString("message")?.takeIf { it.isNotBlank() } ?: "Không đối chiếu được tài khoản."
-          }
-          SyncOutcome("UNMAPPED", message, null)
-        }
+        code in 200..299 -> parseRejectedOutcome(body, accountMask)
         code == 401 -> SyncOutcome("FAILED", "Sai mã xác thực thiết bị (HTTP 401).", null)
         else -> {
           val msg = json?.optString("message")?.takeIf { it.isNotBlank() } ?: "Lỗi máy chủ HTTP $code."
@@ -128,6 +120,37 @@ internal object VpbankSyncClient {
       SyncOutcome("PENDING", "Lỗi kết nối tới máy chủ.", null)
     } finally {
       connection?.disconnect()
+    }
+  }
+
+  internal fun parseRejectedOutcome(body: String, accountMask: String): SyncOutcome {
+    val json = runCatching { JSONObject(body) }.getOrNull()
+    val reason = json?.optString("reason")?.takeIf { it.isNotBlank() }
+    val label = json?.optString("accountLabel")?.takeIf { it.isNotBlank() }
+    return when (reason) {
+      "ACCOUNT_NOT_FOUND" ->
+        SyncOutcome("UNMAPPED", "Chưa tìm thấy tài khoản VPBank khớp $accountMask trên hệ thống.", label)
+      "AMBIGUOUS_ACCOUNT" ->
+        SyncOutcome("UNMAPPED", "Có nhiều hơn 1 tài khoản VPBank trùng mask $accountMask.", label)
+      "BASELINE_REQUIRED" ->
+        SyncOutcome("FAILED", "Tài khoản VPBank đã khớp nhưng chưa chốt số dư ban đầu (baseline) trên hệ thống.", label)
+      "BEFORE_CUTOVER_REVIEW" ->
+        SyncOutcome("FAILED", "Giao dịch xảy ra trước mốc cutover của tài khoản.", label)
+      "SECONDARY_SOURCE" ->
+        SyncOutcome("FAILED", "Nguồn thông báo không phải nguồn chính cho chiều giao dịch này.", label)
+      "INVALID_PRODUCT_TARGET" ->
+        SyncOutcome("FAILED", "Sản phẩm VPBank liên kết không hợp lệ hoặc đã ngừng hoạt động.", label)
+      "INVALID_ACCOUNT_SCOPE" ->
+        SyncOutcome("FAILED", "Phạm vi tài khoản không hỗ trợ ghi nhận biến động tự động.", label)
+      "AMBIGUOUS_TRANSACTION" ->
+        SyncOutcome("FAILED", "Trùng lặp giao dịch cần kiểm tra thủ công.", label)
+      "LEGACY_TRANSACTION_REVIEW" ->
+        SyncOutcome("FAILED", "Giao dịch trùng bản ghi cũ, cần kiểm tra thủ công.", label)
+      else -> {
+        val message = json?.optString("message")?.takeIf { it.isNotBlank() }
+          ?: "Không ghi nhận được giao dịch (${reason ?: "UNKNOWN"})."
+        SyncOutcome("FAILED", message, label)
+      }
     }
   }
 

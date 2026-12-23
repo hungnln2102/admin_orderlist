@@ -50,6 +50,7 @@ router.post("/vpbank/mailbox-config", vpbankMailboxController.updateMailboxConfi
 router.post("/vpbank/mailbox-config/test-connection", vpbankMailboxController.testConnectionHandler);
 router.get("/vpbank/instrument-config/:targetKind/:targetId", vpbankInstrumentConfigController.get);
 router.put("/vpbank/instrument-config/:targetKind/:targetId", vpbankInstrumentConfigController.put);
+router.post("/vpbank/accounts/:id/baseline", vpbankInstrumentConfigController.activateBaseline);
 
 // binance_Provider Configuration, Rate & Deposit/Withdraw Sync
 router.get("/binance-provider/config", binanceProviderController.getConfigHandler);

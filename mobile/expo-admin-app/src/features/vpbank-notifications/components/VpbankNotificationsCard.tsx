@@ -172,25 +172,60 @@ export function VpbankNotificationsCard() {
             {accounts.length > 0 ? (
               accounts.map((item) => (
                 <View key={item.accountKey} style={styles.accountCard}>
-                  <Text style={styles.fieldLabel}>
-                    {item.accountLabel
-                      ? `${item.accountLabel} (${item.accountMask ?? item.accountKey})`
-                      : `${item.instrumentKind === "CARD" ? "Thẻ" : "Tài khoản"}: ${item.accountMask ?? "Chưa rõ số"}`}
-                  </Text>
-                  <Text style={styles.amount}>
-                    {item.direction === "in" ? "+" : "-"} {formatVnd.format(item.amount)}
-                  </Text>
+                  <View style={styles.fieldRow}>
+                    <Text style={styles.fieldLabel}>
+                      {item.accountLabel
+                        ? `${item.accountLabel} (${item.accountMask ?? item.accountKey})`
+                        : `${item.instrumentKind === "CARD" ? "Thẻ" : "Tài khoản"}: ${item.accountMask ?? "Chưa rõ số"}`}
+                    </Text>
+                    <Text selectable style={styles.schemaMeta}>
+                      finance.vpbank_app_evidence.account_mask → finance.financial_accounts.account_number
+                    </Text>
+                  </View>
+
+                  <View style={styles.fieldRow}>
+                    <Text style={styles.amount}>
+                      {item.direction === "in" ? "+" : "-"} {formatVnd.format(item.amount)}
+                    </Text>
+                    <Text selectable style={styles.schemaMeta}>
+                      finance.vpbank_app_evidence.direction, amount → finance.financial_account_ledger.amount
+                    </Text>
+                  </View>
+
                   {item.balance != null && (
-                    <Text>{item.instrumentKind === "CARD" ? "Giá trị VPBank báo" : "Số dư thực tế"}: {formatVnd.format(item.balance)}</Text>
+                    <View style={styles.fieldRow}>
+                      <Text>{item.instrumentKind === "CARD" ? "Giá trị VPBank báo" : "Số dư thực tế"}: {formatVnd.format(item.balance)}</Text>
+                      <Text selectable style={styles.schemaMeta}>
+                        finance.vpbank_app_evidence.observed_balance → finance.financial_accounts.balance
+                      </Text>
+                    </View>
                   )}
+
                   {item.content != null && (
-                    <Text selectable>Nội dung: {item.content}</Text>
+                    <View style={styles.fieldRow}>
+                      <Text selectable>Nội dung: {item.content}</Text>
+                      <Text selectable style={styles.schemaMeta}>
+                        finance.vpbank_app_evidence.content → finance.financial_account_ledger.description
+                      </Text>
+                    </View>
                   )}
-                  <Text>Nhận lúc {new Date(item.receivedAt).toLocaleString("vi-VN")}</Text>
-                  <Text style={styles.syncLabel}>
-                    {SYNC_STATUS_LABEL[item.syncStatus]}
-                    {item.syncError ? ` · ${item.syncError}` : ""}
-                  </Text>
+
+                  <View style={styles.fieldRow}>
+                    <Text>Nhận lúc {new Date(item.receivedAt).toLocaleString("vi-VN")}</Text>
+                    <Text selectable style={styles.schemaMeta}>
+                      finance.vpbank_app_evidence.occurred_at → finance.personal_debit_transaction_logs.occurred_at
+                    </Text>
+                  </View>
+
+                  <View style={styles.fieldRow}>
+                    <Text style={styles.syncLabel}>
+                      {SYNC_STATUS_LABEL[item.syncStatus]}
+                      {item.syncError ? ` · ${item.syncError}` : ""}
+                    </Text>
+                    <Text selectable style={styles.schemaMeta}>
+                      finance.vpbank_app_evidence.status, reason, financial_account_id, ledger_id
+                    </Text>
+                  </View>
                 </View>
               ))
             ) : (
@@ -273,14 +308,16 @@ const styles = StyleSheet.create({
   disabled: { backgroundColor: "#64748b" },
   capture: { gap: 8, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#cbd5e1" },
   accountCard: {
-    gap: 4,
+    gap: 8,
     padding: 12,
     borderRadius: 10,
     backgroundColor: "#f8fafc",
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "#cbd5e1",
   },
+  fieldRow: { gap: 2 },
   fieldLabel: { color: "#334155", fontWeight: "600" },
+  schemaMeta: { color: "#64748b", fontSize: 11, fontFamily: "monospace" },
   syncLabel: { color: "#1d4ed8", fontSize: 13, fontWeight: "500" },
   clearButton: { color: "#1d4ed8", fontWeight: "600", paddingVertical: 10 },
   details: { gap: 4 },

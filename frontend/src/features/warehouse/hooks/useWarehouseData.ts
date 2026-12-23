@@ -210,19 +210,69 @@ export function useWarehouseData() {
 
   const createAccount = useCallback(
     async (formData: WarehouseAccountFormData) => {
+      const {
+        createPackage,
+        hasLinkedAccount,
+        linkedAccountRole,
+        linkedAccountId,
+        storageTotal: _storageTotal,
+        ...warehousePayload
+      } = formData;
+
       const res = await fetch("/api/warehouse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(warehousePayload),
       });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Lỗi tạo tài khoản kho");
       }
-      notification.success("Đã tạo mới tài khoản kho thành công!", "Tạo tài khoản");
+      const createdAccount = await res.json();
+
+      if (createPackage) {
+        const linkedAcc =
+          hasLinkedAccount && linkedAccountId
+            ? accounts.find((acc) => Number(acc.id) === Number(linkedAccountId))
+            : null;
+        if (hasLinkedAccount && !linkedAcc) {
+          await invalidateAndReload();
+          throw new Error("Đã tạo tài khoản kho, nhưng chưa chọn tài khoản liên kết hợp lệ để tạo gói.");
+        }
+
+        const isLinkedMain = Boolean(linkedAcc && linkedAccountRole === "main");
+        const packagePayload = {
+          category: formData.serviceName || formData.category || "Dịch vụ",
+          name: formData.serviceName || formData.category || "Dịch vụ",
+          accountUsername: isLinkedMain ? linkedAcc!.account : createdAccount.account,
+          storageAccountUsername: linkedAcc
+            ? isLinkedMain
+              ? createdAccount.account
+              : linkedAcc.account
+            : undefined,
+          note: formData.note || "",
+        };
+
+        const pkgRes = await fetch("/api/products/packages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(packagePayload),
+        });
+        if (!pkgRes.ok) {
+          const pkgErr = await pkgRes.json().catch(() => ({}));
+          await invalidateAndReload();
+          throw new Error(
+            `Đã tạo tài khoản kho, nhưng tạo gói sản phẩm thất bại: ${pkgErr.error || "Lỗi không xác định"}`
+          );
+        }
+        notification.success("Đã tạo tài khoản kho và gói sản phẩm thành công!", "Tạo tài khoản & gói");
+      } else {
+        notification.success("Đã tạo mới tài khoản kho thành công!", "Tạo tài khoản");
+      }
+
       await invalidateAndReload();
     },
-    [notification, invalidateAndReload]
+    [accounts, notification, invalidateAndReload]
   );
 
   const updateAccount = useCallback(

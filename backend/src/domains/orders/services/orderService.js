@@ -1,7 +1,7 @@
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { positiveId } = require("@/domains/products/services/catalogPackageService");
 const { EVENTS } = require("@/events");
-const { getAvailableSuffix, applySuffixToPrice, extractSlotSuffix } = require("@/domains/payments/services/slotSuffixService");
+const { getAvailableSuffix, getUsedSuffixes, applySuffixToPrice, extractSlotSuffix } = require("@/domains/payments/services/slotSuffixService");
 const { ORDER_STATUS, getOrderStatusLabel } = require("@/constants/orderStatus");
 const { SUPPLIER_PAYMENT_STATUS } = require("@/constants/supplierStatus");
 const { isRenewalOrder, calculateNewExpiry } = require("./orderPaymentService");
@@ -571,7 +571,11 @@ async function updateOrder(id, payload, purchase = false) {
       if (payload.cost !== undefined) updateFields.cost = Number(payload.cost);
     } else if (isPendingPayment) {
       // Đơn bán hàng ở trạng thái chờ thanh toán / cần gia hạn:
-      // BẮT BUỘC CỐ ĐỊNH SLOT SUFFIX của đơn này (1..100)
+      // Nếu mới chuyển từ trạng thái khác sang (PAID/EXPIRED/CANCELED -> UNPAID/RENEW_REQUIRED)
+      // thì BẮT BUỘC cấp mới Slot Suffix, tuyệt đối không tận dụng slot cũ.
+      const wasPendingPayment =
+        existingOrder.status === ORDER_STATUS.UNPAID ||
+        existingOrder.status === ORDER_STATUS.RENEW_REQUIRED;
       const existingSuffix = extractSlotSuffix(existingOrder);
 
       // Xác định đúng giá gốc sản phẩm (KHÔNG LÀM TRÒN!)
@@ -593,8 +597,15 @@ async function updateOrder(id, payload, purchase = false) {
 
       // Giữ nguyên đúng giá sản phẩm không làm tròn
       if (basePrice > 0) {
-        // Cố định slot suffix: Nếu đơn đã có suffix thì giữ nguyên, chỉ cấp mới nếu đơn chưa hề có suffix
-        const suffixToUse = existingSuffix || (await getAvailableSuffix(trx, existingOrder.id));
+        let suffixToUse;
+        if (!wasPendingPayment || !existingSuffix) {
+          suffixToUse = await getAvailableSuffix(trx, existingOrder.id);
+        } else {
+          const usedSuffixes = await getUsedSuffixes(trx, existingOrder.id);
+          suffixToUse = !usedSuffixes.has(existingSuffix)
+            ? existingSuffix
+            : await getAvailableSuffix(trx, existingOrder.id);
+        }
         updateFields.gross_selling_price = basePrice;
         updateFields.price = applySuffixToPrice(basePrice, suffixToUse);
       } else {
