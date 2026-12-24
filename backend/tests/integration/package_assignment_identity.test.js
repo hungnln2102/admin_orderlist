@@ -134,7 +134,10 @@ test("package assignment identity, rollback and concurrent recovery", { timeout:
     package_product_id: null, account_slot_id: null, assigned_account: null, activated_at: null,
   });
   await db(TABLES.ORDER_LIST).where('id_order', pending.id_order).update({ slot: '' });
-  await assert.rejects(activation.activateKeyWithTransaction({ keyCode: pending.key_code }), /chờ chỉ định/);
+  const autoAllocated = await activation.activateKeyWithTransaction({ keyCode: pending.key_code });
+  assert.equal(autoAllocated.success, true);
+  assert.ok([accounts[0].account_username, accounts[1].account_username].includes(autoAllocated.account),
+    "A paid key without a slot auto-allocates from an available warehouse package");
   const manualAllocation = await activation.activateKeyWithTransaction({ keyCode: sibling.key_code });
   assert.equal(manualAllocation.account, accounts[1].account_username,
     "An explicitly assigned manual Adobe profile remains available without automatic selection");

@@ -36,8 +36,9 @@ test('separate warehouse fulfillment and automatic keys, preserving existing key
       await resources.savePackageRule(group.id, config);
       assert.equal((await resources.getRuleForTerm(trx, term.id)).auto_create_key, false, 'New configuration defaults to manual fulfillment');
       assert.equal((await activation.resolveOrderActivationRule({ variantId: term.id }, trx)).rule, null);
+      const [supplier] = await trx(T.SUPPLIER).insert({ [C.SUPPLIER.SUPPLIER_NAME]: `Mavryk ${token}` }).returning('*');
       const payload = (suffix, extra = {}) => ({ id_order: `AUTO-${suffix}-${token}`, customer: 'Shared key fixture',
-        id_product: term.id, status: 'PAID', price: 100000, days: 30, order_date: '2026-12-20', expired_at: '2099-01-01', ...extra });
+        id_product: term.id, supply_id: supplier.id, status: 'PAID', price: 100000, days: 30, order_date: '2026-12-20', expired_at: '2099-01-01', ...extra });
       const manual = await orders.createOrder(payload('MANUAL', { slot: account.account_username }));
       assert.equal(await trx(T.ACTIVATION_KEYS).where('id_order', manual.id_order).first(), undefined);
       assert.equal(Number((await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', manual.id_order).first()).amount), 10);
@@ -57,8 +58,6 @@ test('separate warehouse fulfillment and automatic keys, preserving existing key
       await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /chưa được thanh toán/);
       await resources.savePackageRule(group.id, { ...config, autoCreateKey: false });
       await trx(T.ORDER_LIST).where('id', automatic.id).update({ status: 'PAID' });
-      await assert.rejects(activation.activateKeyWithTransaction({ keyCode: key.key_code }), /chờ chỉ định/);
-      await trx(T.ORDER_LIST).where('id', automatic.id).update({ slot: account.account_username });
       const first = await activation.activateKeyWithTransaction({ keyCode: key.key_code });
       assert.equal(first.account, account.account_username);
       const second = await activation.activateKeyWithTransaction({ keyCode: key.key_code });
