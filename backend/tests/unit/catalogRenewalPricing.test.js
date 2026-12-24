@@ -124,6 +124,10 @@ describe("Catalog Renewal Pricing & Inactive Notification Suite", () => {
       const mockDb = (table) => {
         const builder = {
           _statusFilter: [],
+          modify: (fn) => {
+            if (typeof fn === "function") fn(builder);
+            return builder;
+          },
           whereNotExists: (build) => {
             const subquery = {
               select: () => subquery,
@@ -142,8 +146,18 @@ describe("Catalog Renewal Pricing & Inactive Notification Suite", () => {
             return builder;
           },
           andWhere: (fn) => builder,
-          select: async () => {
-            return ordersInDb.filter((o) => builder._statusFilter.includes(o.status) && !o.id_order.trim().toUpperCase().startsWith("MAVN"));
+          whereNot: () => builder,
+          select: (...cols) => {
+            if (cols.length === 3 && cols[1] === "price" && cols[2] === "gross_selling_price") {
+              return {
+                whereIn: () => builder,
+                whereNot: () => builder,
+                then: (resolve) => resolve([]),
+              };
+            }
+            return Promise.resolve(
+              ordersInDb.filter((o) => builder._statusFilter.includes(o.status) && !o.id_order.trim().toUpperCase().startsWith("MAVN"))
+            );
           },
           where: (crit) => ({
             first: async () => ({ id: 10, display_name: "Catalog Prod", base_price: 150000, is_active: true }),
@@ -157,6 +171,7 @@ describe("Catalog Renewal Pricing & Inactive Notification Suite", () => {
         };
         return builder;
       };
+      mockDb.fn = { now: () => new Date() };
 
       const result = await syncRenewRequiredOrdersPricing(mockDb, 10);
       assert.strictEqual(result.success, true);
