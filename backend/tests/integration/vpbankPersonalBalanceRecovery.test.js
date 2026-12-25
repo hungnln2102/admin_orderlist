@@ -187,7 +187,7 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
     assert.deepEqual((await account.adjustments()).map((row) => row.metadata.signedAmount), [300, -100]);
   });
 
-  test("an equal-time movement invalidates an adopted checkpoint and reverses its adjustment", async (t) => {
+  test("an equal-time movement keeps observed balance as source of truth and flags review", async (t) => {
     const account = await fixture(t);
     await account.notify(300);
     const original = await account.latest();
@@ -195,9 +195,49 @@ if (!database || !/(^|[_-])test([_-]|$)/i.test(new URL(database).pathname)) {
     const latest = await account.latest();
     assert.equal(latest.id, original.id);
     assert.equal(latest.status, "REVIEW_REQUIRED");
-    assert.equal(latest.adjustmentAmount, 0);
+    assert.equal(latest.adjustmentAmount, 150);
     assert.equal(latest.remainingAmount, 0);
-    assert.equal(Number((await account.state()).balance), opening + 250);
-    assert.deepEqual((await account.adjustments()).map((row) => row.metadata.signedAmount), [300, -300]);
+    assert.equal(Number((await account.state()).balance), opening + 400);
+    assert.deepEqual((await account.adjustments()).map((row) => row.metadata.signedAmount), [300, -150]);
+  });
+
+  test("SHOP account syncs balance to observed VPBank notification balance", async (t) => {
+    const reference = randomUUID().replaceAll("-", "");
+    const number = String(randomInt(1000000000, 9999999999));
+    const [shop] = await db(TABLES.FINANCIAL_ACCOUNTS).insert({
+      account_type: "bank", account_scope: "SHOP", account_number: number,
+      bank_bin: "970432", bank_short_code: "VPB", label: "VPBank SHOP recovery test",
+      balance: opening, is_active: true, is_deleted: false,
+    }).returning("id");
+    t.after(async () => {
+      const C = COLS.VPBANK_RECOVERY_CASES;
+      const P = COLS.VPBANK_RECOVERY_ALLOCATIONS;
+      const cases = () => db(TABLES.VPBANK_RECOVERY_CASES).where(C.ACCOUNT_ID, shop.id);
+      await db(TABLES.VPBANK_RECOVERY_ALLOCATIONS).whereIn(P.CASE_ID, cases().select(C.ID)).del();
+      await cases().del();
+      await db(TABLES.VPBANK_APP_EVIDENCE).where("account_mask", number).del();
+      await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where("financial_account_id", shop.id).del();
+      await db(TABLES.PAYMENT_RECEIPT).where("financial_account_id", shop.id).del();
+      await db(TABLES.DOMAIN_EVENT_STORE).where("aggregate_type", "FINANCIAL_ACCOUNT").where("aggregate_id", String(shop.id)).del();
+      await db(TABLES.DOMAIN_EVENT_STORE).where("aggregate_type", "PAYMENT_RECEIPT").del();
+      await db(TABLES.DOMAIN_EVENT_STORE).where("aggregate_type", "WEBHOOK").del();
+      await db(TABLES.FINANCIAL_ACCOUNTS).where("id", shop.id).del();
+    });
+    await withTransaction((trx) => activateVpbankBaselineInTrx(trx, shop.id, {
+      balance: opening, observedAt: cutover, evidenceId: reference, verifiedBy: "integration",
+    }));
+    const result = await processVpbankAppNotification({
+      accountMask: number, amount: 100, direction: "in", balance: opening + 250,
+      occurredAt: observedAt, bankReference: reference,
+    });
+    assert.equal(result.applied, true);
+    assert.equal(result.balanceAfter, opening + 250);
+    const state = await db(TABLES.FINANCIAL_ACCOUNTS).where("id", shop.id).first();
+    assert.equal(Number(state.balance), opening + 250);
+    assert.equal(Number(state.total_received), 100);
+    const latest = (await listRecoveryCases({ accountId: shop.id })).cases[0];
+    assert.equal(latest.adjustmentAmount, 150);
+    assert.equal(latest.observedBalance, opening + 250);
+    assert.equal(latest.systemBalanceAtCheckpoint, opening + 100);
   });
 }

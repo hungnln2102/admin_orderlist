@@ -81,7 +81,7 @@ async function syncRecoveryInTrx(trx, accountId, checkpoints) {
   const account = await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId).forUpdate().first(A.BALANCE);
   let balance = Number(account[A.BALANCE]);
   for (const { row, ledgerId, observation, systemBalance, orderUnverified } of checkpoints) {
-    const adjustment = orderUnverified ? 0 : observation.observed - systemBalance;
+    const adjustment = observation.observed - systemBalance;
     const difference = adjustment - Number(row?.[C.ADJUSTMENT] ?? 0);
     const observedAt = new Date(observation.occurredAt);
     if (row && !difference && row[C.ORDER_UNVERIFIED] === orderUnverified

@@ -329,8 +329,8 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         });
       const earlyShop = await notifyShop(t1 - 120000, 600000);
       const middleShop = await notifyShop(t1 - 60000, 650000);
-      assert.equal(earlyShop.balanceAfter, 710000);
-      assert.equal(middleShop.balanceAfter, 720000);
+      assert.equal(earlyShop.balanceAfter, 700000);
+      assert.equal(middleShop.balanceAfter, 700000);
 
       const concurrentFingerprint = crypto.randomBytes(16).toString("hex");
       const concurrent = await Promise.all([
@@ -339,13 +339,14 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
       ]);
       assert.equal(concurrent.filter((result) => result.duplicate).length, 1);
       const shopAfter = await db(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, shopId).first();
-      assert.equal(Number(shopAfter.balance), 730000);
+      assert.equal(Number(shopAfter.balance), 710000);
       assert.equal(Number(shopAfter.total_received), 230000);
 
       for (const [index, appFirst] of [true, false].entries()) {
         const reference = `VPBTEST${crypto.randomBytes(8).toString("hex")}`;
+        const observedShopBalance = 730000 + index;
         const notify = () => processVpbankAppNotification({
-          accountMask: shopAccNum, direction: "in", amount: 10001, balance: 730000 + index,
+          accountMask: shopAccNum, direction: "in", amount: 10001, balance: observedShopBalance,
           bankReference: reference, receivedAt: t1 + (index + 3) * 60000,
         });
         const sepay = () => processPaymentWebhook({
@@ -360,7 +361,7 @@ if (!testDatabaseUrl || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
         const ledgers = await db(TABLES.FINANCIAL_ACCOUNT_LEDGER).where({ receipt_id: first.receiptId });
         assert.equal(ledgers.length, 1);
         const account = await db(TABLES.FINANCIAL_ACCOUNTS).where({ id: shopId }).first();
-        assert.equal(Number(account.balance), 730000 + 10001 * (index + 1));
+        assert.equal(Number(account.balance), observedShopBalance);
         assert.equal(Number(account.total_received), 230000 + 10001 * (index + 1));
       }
 

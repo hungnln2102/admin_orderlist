@@ -447,7 +447,7 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
     action: ledger ? "VPBANK_MOVEMENT_CORROBORATED" : "VPBANK_MOVEMENT_BOOKED", source,
     payload: { accountId, receiptId, transactionId, ledgerId: ledgerRow[L.ID], amount: normalized.amount, direction: normalized.direction },
   });
-  const finalBalance = scope === "PERSONAL" && changed
+  const finalBalance = changed
     ? Number((await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId).first(A.BALANCE))[A.BALANCE])
     : ledger ? current : Number(ledgerRow[L.BALANCE_AFTER]);
   return { applied: true, duplicate: Boolean(ledger), financialAccountId: accountId, accountLabel: account[A.LABEL],

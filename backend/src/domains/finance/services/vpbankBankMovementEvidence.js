@@ -5,6 +5,17 @@ const L = COLS.FINANCIAL_ACCOUNT_LEDGER;
 const T = COLS.PERSONAL_DEBIT_TRANSACTION_LOGS;
 const C = COLS.VPBANK_RECOVERY_CASES;
 const APP = "VPBANK_APP_NOTIFICATION";
+const EMAIL = "VPBANK_EMAIL_SYNC";
+
+function selectObservation(events = {}) {
+  if (Number.isSafeInteger(events[APP]?.observed)) {
+    return { observation: events[APP], observationSource: APP };
+  }
+  if (Number.isSafeInteger(events[EMAIL]?.observed)) {
+    return { observation: events[EMAIL], observationSource: EMAIL };
+  }
+  return { observation: null, observationSource: null };
+}
 
 function movementEvidence(input, source, occurredAt) {
   return { source, key: input.businessKey, direction: input.direction, amount: input.amount,
@@ -67,9 +78,7 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
   await trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.ID, ledger[L.ID]).update({
     [L.METADATA]: { ...meta, bankMovement: movement },
   });
-  const personal = account[A.ACCOUNT_SCOPE] === "PERSONAL";
-  const start = personal ? new Date(account[A.BANK_MOVEMENT_CUTOVER_AT]).toISOString()
-    : previous && previous.occurredAt < occurredAt ? previous.occurredAt : occurredAt;
+  const start = new Date(account[A.BANK_MOVEMENT_CUTOVER_AT]).toISOString();
   const timeline = () => trx(TABLES.FINANCIAL_ACCOUNT_LEDGER).where(L.FINANCIAL_ACCOUNT_ID, account[A.ID])
     .whereRaw("??->'bankMovement' IS NOT NULL", [L.METADATA]);
   const before = await timeline().whereRaw("?? #>> ? < ?", [L.METADATA, ["bankMovement", "occurredAt"], start])
@@ -79,12 +88,12 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
   let systemBalance = Number(account[A.BANK_MOVEMENT_BASELINE].balance) + Number(before.net || 0);
   const rows = await timeline().whereRaw("?? #>> ? >= ?", [L.METADATA, ["bankMovement", "occurredAt"], start])
     .orderByRaw("?? #>> ? asc, ?? asc", [L.METADATA, ["bankMovement", "occurredAt"], L.ID]);
-  const cases = personal ? await trx(TABLES.VPBANK_RECOVERY_CASES).where(C.ACCOUNT_ID, account[A.ID]).forUpdate() : [];
+  const cases = await trx(TABLES.VPBANK_RECOVERY_CASES).where(C.ACCOUNT_ID, account[A.ID]).forUpdate();
   const caseByLedger = new Map(cases.map((recoveryCase) => [String(recoveryCase[C.LEDGER_ID]), recoveryCase]));
   const latestCheckpoint = cases.reduce((latest, recoveryCase) => Math.max(latest, new Date(recoveryCase[C.OBSERVED_AT]).getTime()), 0);
   const observationCounts = new Map();
   for (const row of rows) {
-    const observation = row[L.METADATA].bankMovement.events[APP];
+    const { observation } = selectObservation(row[L.METADATA].bankMovement.events);
     if (observation) observationCounts.set(observation.occurredAt, (observationCounts.get(observation.occurredAt) || 0) + 1);
   }
   const checkpoints = [];
@@ -92,19 +101,19 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
     const row = rows[i];
     const metadata = row[L.METADATA];
     const current = metadata.bankMovement;
-    const observation = current.events[APP];
-    const primarySource = current.direction === "INFLOW" ? "SEPAY" : "VPBANK_EMAIL_SYNC";
+    const { observation, observationSource } = selectObservation(current.events);
+    const primarySource = current.direction === "INFLOW" ? "SEPAY" : EMAIL;
     systemBalance += current.direction === "INFLOW" ? current.amount : -current.amount;
     const previousMovement = rows[i - 1]?.[L.METADATA].bankMovement;
     const nextMovement = rows[i + 1]?.[L.METADATA].bankMovement;
     const tied = previousMovement?.occurredAt === current.occurredAt || nextMovement?.occurredAt === current.occurredAt
-      || (personal && observation && (observationCounts.get(observation.occurredAt) > 1
+      || Boolean(observation && (observationCounts.get(observation.occurredAt) > 1
         || (previousMovement && observation.occurredAt <= previousMovement.occurredAt)
         || (nextMovement && observation.occurredAt >= nextMovement.occurredAt)));
     const observedBalanceAfter = observation?.observed ?? null;
-    const delta = tied || observedBalanceAfter == null ? null : observedBalanceAfter - systemBalance;
-    const reconciliation = { source: current.events[primarySource] ? primarySource : APP, systemBalanceAfter: systemBalance,
-      observedBalanceAfter, observedAt: observation?.occurredAt ?? null, observationSource: observation ? APP : null, delta,
+    const delta = observedBalanceAfter == null ? null : observedBalanceAfter - systemBalance;
+    const reconciliation = { source: current.events[primarySource] ? primarySource : (observationSource || event.source), systemBalanceAfter: systemBalance,
+      observedBalanceAfter, observedAt: observation?.occurredAt ?? null, observationSource, delta,
       status: tied ? "UNVERIFIED_ORDER" : delta == null ? "AWAITING_OBSERVATION" : delta === 0 ? "MATCHED" : "DISCREPANCY" };
     const prior = metadata.bankReconciliation;
     if (String(row[L.ID]) === String(ledger[L.ID]) || !prior
@@ -117,11 +126,13 @@ async function reconcileMovement(trx, account, ledger, event, primary) {
       }
     }
     const recoveryCase = caseByLedger.get(String(row[L.ID]));
-    const incomingCheckpoint = personal && event.source === APP && String(row[L.ID]) === String(ledger[L.ID])
+    const isObservationEvent = (event.source === APP || event.source === EMAIL) && Number.isSafeInteger(event.observed);
+    const incomingCheckpoint = isObservationEvent && observationSource === event.source
+      && String(row[L.ID]) === String(ledger[L.ID])
       && Date.parse(observation?.occurredAt) > latestCheckpoint;
-    if (Number.isSafeInteger(observation?.observed) && (recoveryCase || (incomingCheckpoint && !tied))) {
+    if (Number.isSafeInteger(observation?.observed) && (recoveryCase || incomingCheckpoint)) {
       checkpoints.push({ row: recoveryCase, ledgerId: row[L.ID], observation, systemBalance, orderUnverified: Boolean(tied) });
-      if (!tied) systemBalance = observation.observed;
+      systemBalance = observation.observed;
     }
   }
   await syncRecoveryInTrx(trx, account[A.ID], checkpoints);
