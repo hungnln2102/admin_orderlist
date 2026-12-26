@@ -4,7 +4,7 @@ const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { getVietnamDateString } = require("@/utils/time");
 const { matchesPackageOrderRule } = require("../utils/packageMatchRule");
-const { loadConfigMap } = require("./packageVariantConfigService");
+const { loadProductTermMatchMap } = require("./packageVariantConfigService");
 
 function validateProviderBySlot(value, productName) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -53,7 +53,21 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   const query = `
     SELECT
       pp.id,
+      pp.account_id,
+      pp.storage_account_id,
       acc_slot.${slot.ID} AS warehouse_slot_id,
+      acc_slot.${slot.SESSION_IS_AUTHENTICATED} AS session_is_authenticated,
+      acc_slot.${slot.SESSION_AUTH_STATE} AS session_auth_state,
+      EXISTS (
+        SELECT 1 FROM ${TABLES.ACCOUNT_SLOTS} s_fam
+        WHERE s_fam.${slot.ACCOUNT_ID} = pp.account_id
+          AND (COALESCE(s_fam.${slot.SESSION_IS_AUTHENTICATED}, false) OR UPPER(COALESCE(s_fam.${slot.SESSION_AUTH_STATE}, '')) = 'AUTHENTICATED')
+      ) AS fam_authenticated,
+      EXISTS (
+        SELECT 1 FROM ${TABLES.ACCOUNT_SLOTS} s_sto
+        WHERE s_sto.${slot.ACCOUNT_ID} = pp.storage_account_id
+          AND (COALESCE(s_sto.${slot.SESSION_IS_AUTHENTICATED}, false) OR UPPER(COALESCE(s_sto.${slot.SESSION_AUTH_STATE}, '')) = 'AUTHENTICATED')
+      ) AS storage_authenticated,
       pp.product_name_id,
       pn.name AS product_name,
       COALESCE(pn.name, 'Khác') AS category,
@@ -68,9 +82,12 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       acc_slot.${slot.OTP_ENABLED} AS otp_enabled,
       ARRAY(SELECT NULLIF(BTRIM(t), '') FROM unnest(string_to_array(COALESCE(acc_slot.${slot.VARIANT_TAG}, ''), ',')) AS t WHERE BTRIM(t) <> '') AS variant_tags,
       storage_acc.account_username AS storage_account_info,
+      storage_slot.storage_slot_id,
       COALESCE(storage_slot.password, storage_acc.password) AS storage_password,
       storage_slot.two_fa AS storage_two_fa,
       storage_slot.backup_email AS storage_backup_email,
+      storage_slot.session_is_authenticated AS storage_session_is_authenticated,
+      storage_slot.session_auth_state AS storage_session_auth_state,
       COALESCE(pp.supplier, 'Mavryk') AS supplier,
       COALESCE(pp.cost, 0) AS cost_price,
       COALESCE(pp.slot, 2) AS total_slots,
@@ -90,7 +107,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       LIMIT 1
     ) main_slot ON true
     LEFT JOIN LATERAL (
-      SELECT password, two_fa, backup_email
+      SELECT id AS storage_slot_id, password, two_fa, backup_email, session_is_authenticated, session_auth_state
       FROM ${TABLES.STOCK_SERVICES}
       WHERE account_id = pp.storage_account_id
       ORDER BY id ASC
@@ -106,7 +123,8 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   const linkedRows = rows.filter((row) => row.warehouse_slot_id != null);
   const resourceState = legacyUsage ? null : await require("@/domains/warehouse/services/warehouseResourceService").sourceState(connection);
   const resourceAllocations = resourceState?.allocations || [];
-  const variantConfigs = legacyUsage ? await loadConfigMap(connection, [...new Set(linkedRows.map((row) => row.product_name_id))]) : new Map();
+  const variantConfigs = await loadProductTermMatchMap(connection, [...new Set(linkedRows.map((row) => row.product_name_id))]);
+  const allocatedOrderCodes = new Set(resourceAllocations.map((a) => String(a.order_code || "").trim().toUpperCase()).filter(Boolean));
 
   const key = COLS.ACTIVATION_KEYS;
   const allocations = linkedRows.length === 0 ? [] : await connection(TABLES.ACTIVATION_KEYS)
@@ -292,11 +310,13 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
     }
 
       const ledger = resourceAllocations.filter((a) => String(a.package_product_id) === String(r.id));
+      const ledgerOrderCodes = new Set(ledger.map((a) => String(a.order_code || "").trim().toUpperCase()).filter(Boolean));
       const packageOrderCodes = new Set([...ledger.map((a) => a.order_code), ...(allocationsByPackage.get(String(r.id)) || [])].filter(Boolean).map((code) => String(code).trim().toUpperCase()));
+      const sourceTags = resourceState?.links.filter((t) => String(t.slot_id) === String(r.warehouse_slot_id)) || [];
     const matchingOrders = ordersList.filter((o) => {
       const orderCode = String(o.id_order || "").trim().toUpperCase();
       if (packageOrderCodes.has(orderCode)) return true;
-      if (resourceState) return false;
+      if (allocatedOrderCodes.has(orderCode)) return false;
       if (keyedOrderCodes.has(orderCode)) return false;
       if (!r.account_info) return false;
 
@@ -322,7 +342,11 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
         }
       }
 
-      if (!variantConfigs.has(`${r.product_name_id}:${o.id_product}`)) return false;
+      const termConfig = variantConfigs.get(`${r.product_name_id}:${o.id_product}`);
+      if (!termConfig) return false;
+      if (termConfig.tagId != null && sourceTags.length > 0 && !sourceTags.some((t) => String(t.id) === String(termConfig.tagId))) {
+        return false;
+      }
 
       const targetUser = r.account_info.toLowerCase();
       const claim = `${r.warehouse_slot_id}:${String(o.id_order).trim().toUpperCase()}`;
@@ -343,14 +367,25 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       if (orderCode) assignedCodes.add(String(orderCode).trim().toUpperCase());
       else standaloneKeys += 1;
     }
-    const usedSlots = resourceState ? ledger.reduce((sum, a) => sum + Number(a.slots), 0) + assignedCodes.size + standaloneKeys
+    const implicitMatchedSlots = matchingOrders.reduce((sum, ord) => {
+      const code = String(ord.id_order || "").trim().toUpperCase();
+      if (ledgerOrderCodes.has(code) || assignedCodes.has(code)) return sum;
+      const cfg = variantConfigs.get(`${r.product_name_id}:${ord.id_product}`);
+      return sum + Number(cfg?.slots || 1);
+    }, 0);
+    const usedSlots = resourceState
+      ? ledger.reduce((sum, a) => sum + Number(a.slots), 0) + implicitMatchedSlots + assignedCodes.size + standaloneKeys
       : new Set([...matchedCodes, ...assignedCodes]).size + standaloneKeys;
     if (usageOnly) return { packageProductId: Number(r.id), warehouseSlotId: Number(r.warehouse_slot_id), usedSlots, totalSlots };
 
     const slotAssignments = matchingOrders.map((ord, idx) => {
       const config = variantConfigs.get(`${r.product_name_id}:${ord.id_product}`);
       const snapshot = ledger.find((a) => String(a.order_code).toUpperCase() === String(ord.id_order).toUpperCase());
-      const capacity = resourceState ? (snapshot?.unit === "GB" ? Number(snapshot.amount || 0) : null) : config?.capacityGb ?? null;
+      const nonResourceConfigured = Boolean(config?.hasRule && !config?.managesResource);
+      const capacity = snapshot
+        ? (snapshot.unit === "GB" ? Number(snapshot.amount || 0) : 0)
+        : (config?.capacityGb ?? (nonResourceConfigured ? 0 : null));
+      const capacityMissing = Boolean(r.storage_total) && capacity == null && !nonResourceConfigured;
 
       const targetUser = r.account_info ? String(r.account_info).trim().toLowerCase() : "";
       const isMatchedBySlot = Boolean(ord.slot && String(ord.slot).toLowerCase().includes(targetUser));
@@ -375,11 +410,10 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
         matchedBy: isMatchedBySlot ? "slot" : "information",
         slotLabel: resolvedSlotLabel,
         capacity,
-        capacityMissing: Boolean(r.storage_total) && capacity == null,
+        capacityMissing,
       };
     });
 
-    const sourceTags = resourceState?.links.filter((t) => String(t.slot_id) === String(r.warehouse_slot_id)) || [];
     const sourceResources = sourceTags.filter((t) => t.kind === "resource").map((t) => {
       const used = resourceAllocations.filter((a) => String(a.source_id) === String(r.warehouse_slot_id)
         && a.resource_key === t.resource_key && a.unit === t.unit).reduce((sum, a) => sum + Number(a.amount || 0), 0);
@@ -391,7 +425,13 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
     if (capacityLimit && capacityLimit > 0) {
       capacityUsed = slotAssignments.reduce((acc, s) => acc + (s.capacity || 0), 0);
     }
-    if (resourceState && gbResource) capacityUsed = gbResource.used;
+    if (resourceState && gbResource) {
+      const implicitCapacity = slotAssignments.reduce((acc, s) => {
+        const code = String(s.orderCode || "").trim().toUpperCase();
+        return ledgerOrderCodes.has(code) ? acc : acc + (s.capacity || 0);
+      }, 0);
+      capacityUsed = gbResource.used + implicitCapacity;
+    }
     const remainingCapacity = capacityLimit && capacityLimit > 0 ? Math.max(0, capacityLimit - capacityUsed) : null;
 
         const targetUser = r.account_info ? String(r.account_info).trim().toLowerCase() : "";
@@ -425,8 +465,28 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
             : Math.round(vacantSlots * costPerSlotDay * 100) / 100;
         }
 
+        const famAuthenticated = Boolean(r.session_is_authenticated) || String(r.session_auth_state || "").toUpperCase() === "AUTHENTICATED" || Boolean(r.fam_authenticated);
+        const storageSlotAuthenticated = Boolean(r.storage_session_is_authenticated) || String(r.storage_session_auth_state || "").toUpperCase() === "AUTHENTICATED";
+        const storageAuthenticated = Boolean(r.storage_account_id) && (storageSlotAuthenticated || Boolean(r.storage_authenticated));
+        const checkAccountId = famAuthenticated
+          ? (r.account_id ? Number(r.account_id) : null)
+          : (storageAuthenticated ? Number(r.storage_account_id) : (r.account_id ? Number(r.account_id) : (r.storage_account_id ? Number(r.storage_account_id) : null)));
+        const checkAccountEmail = famAuthenticated
+          ? (r.account_info || null)
+          : (storageAuthenticated ? (r.storage_account_info || null) : (r.account_info || r.storage_account_info || null));
+        const checkAccountSource = famAuthenticated ? "family" : (storageAuthenticated ? "storage" : null);
+
         return {
           id: r.id,
+          accountId: r.account_id ? Number(r.account_id) : null,
+          storageAccountId: r.storage_account_id ? Number(r.storage_account_id) : null,
+          storageSlotId: r.storage_slot_id ? Number(r.storage_slot_id) : null,
+          checkAccountId,
+          checkAccountEmail,
+          checkAccountSource,
+          famAuthenticated,
+          storageAuthenticated,
+          isAuthenticated: famAuthenticated || storageAuthenticated,
           productName: r.product_name || "",
           productNameId: Number(r.product_name_id),
           category: r.category || r.product_name || "Khác",

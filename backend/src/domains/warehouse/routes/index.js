@@ -20,6 +20,10 @@ router.get('/accounts/:id/google-one-storage', async (req,res,next) => {
   try { res.json(await require('../services/googleOneStorageService').getSnapshot(req.params.id) || null); }
   catch(error) { next(error); }
 });
+router.post('/accounts/:id/google-one-storage/check', async (req,res,next) => {
+  try { res.json(await require('../services/googleOneStorageService').checkAccountStorage(req.params.id, { requireAuthenticated: true })); }
+  catch(error) { next(error); }
+});
 
 router.get("/", controller.getWarehouseAccounts);
 router.post("/", controller.createWarehouseAccount);

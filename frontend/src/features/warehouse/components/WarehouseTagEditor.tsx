@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CustomSelect } from "@/shared/components";
+import { ToggleSwitch } from "@/shared/components";
 import { warehouseRequest, WarehouseTag } from "../api/warehouseResources";
 
 interface Props { productId?: number | string | null; sourceId?: number; value?: string[]; onChange: (ids: string[]) => void; }
@@ -7,8 +7,9 @@ export function WarehouseTagEditor({ productId, sourceId, value, onChange }: Pro
   const [tags, setTags] = useState<WarehouseTag[]>([]);
   const [selected, setSelected] = useState<string[]>(value || []);
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState(""); const [kind, setKind] = useState("service");
-  const [resourceKey, setResourceKey] = useState(""); const [unit, setUnit] = useState(""); const [amount, setAmount] = useState("");
+  const [name, setName] = useState("");
+  const [hasCapacity, setHasCapacity] = useState(false);
+  const [amount, setAmount] = useState("");
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
@@ -26,9 +27,15 @@ export function WarehouseTagEditor({ productId, sourceId, value, onChange }: Pro
   const create = async () => {
     setBusy(true); setError("");
     try {
-      const tag = await warehouseRequest<WarehouseTag>("/tags", "POST", { name, kind, productId,
-        resourceKey, unit, value: amount });
-      setTags((all) => [...all, tag]); choose(tag); setCreating(false); setName("");
+      const tag = await warehouseRequest<WarehouseTag>("/tags", "POST", {
+        name,
+        kind: hasCapacity ? "resource" : "service",
+        productId,
+        resourceKey: hasCapacity ? "storage" : "",
+        unit: hasCapacity ? "GB" : "",
+        value: hasCapacity ? amount : "",
+      });
+      setTags((all) => [...all, tag]); choose(tag); setCreating(false); setName(""); setHasCapacity(false); setAmount("");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const visible = tags.filter((t) => t.product_id == null || String(t.product_id) === String(productId));
@@ -39,13 +46,19 @@ export function WarehouseTagEditor({ productId, sourceId, value, onChange }: Pro
       className={`rounded-lg border px-2 py-1 text-xs ${selected.includes(String(tag.id)) ? "border-cyan-400 bg-cyan-500/20 text-cyan-200" : "border-slate-700 text-slate-300"}`}>
       {tag.name}{tag.kind === "resource" ? ` · ${Number(tag.value).toLocaleString("vi-VN")} ${tag.unit}` : " · Dịch vụ"}
     </button>)}<button type="button" onClick={() => setCreating(!creating)} className="text-xs text-amber-300">Mới +</button></div>
-    {creating && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      <label className="text-xs text-slate-300">Tên tag<input className={input} value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <CustomSelect ariaLabel="Loại tag" value={kind} onChange={setKind} options={[{ value: "service", label: "Dịch vụ" }, { value: "resource", label: "Tài nguyên" }]} />
-      {kind === "resource" && <><label className="text-xs text-slate-300">Loại tài nguyên<input className={input} placeholder="Tên dùng chung cho các mức" value={resourceKey} onChange={(e) => setResourceKey(e.target.value)} /></label>
-        <label className="text-xs text-slate-300">Đơn vị<input className={input} value={unit} onChange={(e) => setUnit(e.target.value)} /></label>
-        <label className="text-xs text-slate-300">Tổng tài nguyên<input type="number" min="0.001" step="0.001" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} /></label></>}
-      <button type="button" disabled={busy} onClick={create} className="rounded-lg bg-cyan-600 p-2 text-sm text-white disabled:opacity-50">Tạo tag</button>
+    {creating && <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 items-end">
+        <label className="text-xs text-slate-300">Tên tag<input className={input} placeholder="VD: 100gb, Gemini Pro..." value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <div className="pb-1.5">
+          <ToggleSwitch size="sm" variant="cyan" checked={hasCapacity} onChange={setHasCapacity} label="Tính dung lượng (GB)" />
+        </div>
+      </div>
+      {hasCapacity && (
+        <label className="block text-xs text-slate-300">Dung lượng (GB)
+          <input type="number" min="0.001" step="0.001" placeholder="VD: 100, 2000, 5000" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+      )}
+      <button type="button" disabled={busy} onClick={create} className="w-full sm:w-auto rounded-lg bg-cyan-600 hover:bg-cyan-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 cursor-pointer">Tạo tag</button>
     </div>}
     {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
     <p className="text-xs text-slate-400">Mỗi loại tài nguyên chọn một mức tổng. Gói kho tự nhận tài nguyên từ nguồn này.</p>

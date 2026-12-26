@@ -1,4 +1,4 @@
-import { CopyButton, CustomSelect, TablePagination } from "@/shared/components";
+import { CopyButton, TablePagination } from "@/shared/components";
 import React from "react";
 import {
   ChevronDown,
@@ -34,11 +34,11 @@ interface SupplierOverviewTableProps {
   loadingOverview: boolean;
   expandedSupplierIds: number[];
   toggleExpandSupplier: (id: number) => void;
-  supplierLogsMap: Record<number, { logs: SupplierCostLogItem[]; loading: boolean }>;
+  supplierLogsMap: Record<number, { logs: SupplierCostLogItem[]; total: number; totalPages: number; loading: boolean }>;
   supplierPageMap: Record<number, number>;
-  setSupplierPageMap: React.Dispatch<React.SetStateAction<Record<number, number>>>;
   supplierPageSizeMap: Record<number, number>;
-  setSupplierPageSizeMap: React.Dispatch<React.SetStateAction<Record<number, number>>>;
+  onLogPageChange: (supplierId: number, page: number) => void;
+  onLogPageSizeChange: (supplierId: number, pageSize: number) => void;
   formatCurrency: (val: number) => string;
   formatDate: (dateStr?: string | null) => string;
   onToggleStatus: (supplier: SupplierItem) => void;
@@ -54,9 +54,9 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
   toggleExpandSupplier,
   supplierLogsMap,
   supplierPageMap,
-  setSupplierPageMap,
   supplierPageSizeMap,
-  setSupplierPageSizeMap,
+  onLogPageChange,
+  onLogPageSizeChange,
   formatCurrency,
   formatDate,
   onToggleStatus,
@@ -297,12 +297,10 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                     {isExpanded && (() => {
                       const currentPage = supplierPageMap[s.id] || 1;
                       const pageSize = supplierPageSizeMap[s.id] || 10;
-                      const totalLogs = logsInfo?.logs ? logsInfo.logs.length : 0;
-                      const totalPages = Math.ceil(totalLogs / pageSize) || 1;
+                      const logs = logsInfo?.logs || [];
+                      const totalLogs = logsInfo?.total ?? logs.length;
+                      const totalPages = logsInfo?.totalPages || Math.ceil(totalLogs / pageSize) || 1;
                       const startIndex = (currentPage - 1) * pageSize;
-                      const paginatedLogs = logsInfo?.logs
-                        ? logsInfo.logs.slice(startIndex, startIndex + pageSize)
-                        : [];
 
                       return (
                         <tr className="bg-slate-950/80">
@@ -313,43 +311,17 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                   <FileText className="w-4 h-4 text-indigo-400" />
                                   <span>LỊCH SỬ ĐƠN HÀNG & CHI PHÍ: {s.supplier_name}</span>
                                 </div>
-                                <div className="flex items-center gap-3">
-                                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                                    <span>Hiển thị:</span>
-                                    <div className="w-[118px]">
-                                      <CustomSelect
-                                        value={String(pageSize)}
-                                        onChange={(val) => {
-                                          const newSize = Number(val);
-                                          setSupplierPageSizeMap((prev) => ({ ...prev, [s.id]: newSize }));
-                                          setSupplierPageMap((prev) => ({ ...prev, [s.id]: 1 }));
-                                        }}
-                                        size="xs"
-                                        accent="indigo"
-                                        searchable={false}
-                                        menuMinWidth={130}
-                                        ariaLabel="Số đơn mỗi trang"
-                                        className="border-slate-800"
-                                        options={[
-                                          { value: "5", label: "5 đơn / trang" },
-                                          { value: "10", label: "10 đơn / trang" },
-                                          { value: "20", label: "20 đơn / trang" },
-                                        ]}
-                                      />
-                                    </div>
-                                  </div>
-                                  <span className="text-[11px] text-slate-400 font-semibold">
-                                    Tổng {totalLogs} bản ghi
-                                  </span>
-                                </div>
+                                <span className="text-[11px] text-slate-400 font-semibold">
+                                  Tổng {totalLogs} bản ghi
+                                </span>
                               </div>
 
-                              {logsInfo?.loading ? (
+                              {logsInfo?.loading && logs.length === 0 ? (
                                 <div className="py-6 text-center text-slate-400 text-xs">
                                   <Loader2 className="w-5 h-5 text-indigo-400 animate-spin inline mr-2" />
                                   Đang tải lịch sử đơn hàng của nhà cung cấp...
                                 </div>
-                              ) : !logsInfo?.logs || logsInfo.logs.length === 0 ? (
+                              ) : logs.length === 0 ? (
                                 <div className="py-6 text-center text-slate-500 italic text-xs">
                                   Chưa có lịch sử đơn hàng phát sinh cho nhà cung cấp này
                                 </div>
@@ -368,7 +340,7 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                         </tr>
                                       </thead>
                                       <tbody className="divide-y divide-slate-800/40 text-slate-300 font-medium">
-                                        {paginatedLogs.map((log, idx) => (
+                                        {logs.map((log, idx) => (
                                           <tr
                                             key={log.id}
                                             className="hover:bg-slate-900/40 transition-colors"
@@ -445,18 +417,16 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                   </div>
 
                                   {/* Pagination Controls Footer for Expanded Log Table */}
-                                  {totalPages > 1 && (
+                                  {totalLogs > 0 && (
                                     <div className="pt-2">
                                       <TablePagination
                                         currentPage={currentPage}
                                         totalPages={totalPages}
                                         pageSize={pageSize}
-                                        onPageChange={(p: number) =>
-                                          setSupplierPageMap((prev) => ({
-                                            ...prev,
-                                            [s.id]: p,
-                                          }))
-                                        }
+                                        pageSizeOptions={[5, 10, 20, 50, 100]}
+                                        onPageChange={(p: number) => onLogPageChange(s.id, p)}
+                                        onPageSizeChange={(size: number) => onLogPageSizeChange(s.id, size)}
+                                        disabled={Boolean(logsInfo?.loading)}
                                         className="pt-2 border-t-0"
                                       />
                                     </div>

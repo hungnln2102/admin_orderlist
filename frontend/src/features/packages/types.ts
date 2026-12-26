@@ -3,6 +3,8 @@ export interface SlotAssignment {
   orderCode?: string;
   customerName?: string;
   customerContact?: string;
+  informationOrder?: string;
+  orderSlot?: string;
   slotLabel?: string;
   capacity?: number | null;
   capacityMissing?: boolean;
@@ -10,6 +12,16 @@ export interface SlotAssignment {
 
 interface PackageItemFields {
   id: number;
+  accountId?: number | null;
+  storageAccountId?: number | null;
+  storageSlotId?: number | null;
+  checkAccountId?: number | null;
+  checkAccountEmail?: string | null;
+  checkAccountSource?: "family" | "storage" | null;
+  famAuthenticated?: boolean;
+  storageAuthenticated?: boolean;
+  isAuthenticated?: boolean;
+  productName?: string;
   category: string;
   name: string;
   accountInfo: string;

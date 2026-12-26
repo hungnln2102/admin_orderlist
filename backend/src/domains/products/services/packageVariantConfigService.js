@@ -161,4 +161,49 @@ async function deleteConfig(id, actorId) {
   });
 }
 
-module.exports = { positiveId, parseCapacity, loadConfigMap, listConfigs, listVariantOptions, saveConfig, bulkUpdateCapacity, deleteConfig };
+async function loadProductTermMatchMap(connection = db, nameIds) {
+  const configMap = await loadConfigMap(connection, nameIds);
+  const result = new Map();
+  for (const [key, value] of configMap.entries()) {
+    result.set(key, { capacityGb: value.capacityGb, tagId: null, slots: 1, hasRule: false, managesResource: value.capacityGb != null });
+  }
+  const ids = Array.isArray(nameIds) ? nameIds.map(Number).filter((id) => Number.isInteger(id) && id > 0) : null;
+  if (ids && ids.length === 0) return result;
+
+  const R = COLS.WAREHOUSE_PACKAGE_RULES;
+  const rows = await connection({ n: TABLES.PRODUCT_NAMES })
+    .join({ pkg: TABLES.PRODUCT_PACKAGE }, `pkg.${COLS.PRODUCT_PACKAGE.PRODUCT_ID}`, `n.${N.PRODUCT_ID}`)
+    .join({ term: TABLES.PACKAGE_TERM }, `term.${V.PACKAGE_ID}`, `pkg.${COLS.PRODUCT_PACKAGE.ID}`)
+    .leftJoin({ rule: TABLES.WAREHOUSE_PACKAGE_RULES }, `rule.${R.PACKAGE_ID}`, `pkg.${COLS.PRODUCT_PACKAGE.ID}`)
+    .whereNotNull(`n.${N.PRODUCT_ID}`)
+    .modify((q) => {
+      if (ids) q.whereIn(`n.${N.ID}`, ids);
+    })
+    .select(
+      `n.${N.ID} as product_name_id`,
+      `term.${V.ID} as package_term_id`,
+      `rule.${R.PACKAGE_ID} as rule_package_id`,
+      `rule.${R.TAG_ID} as tag_id`,
+      `rule.${R.SLOTS} as slots`,
+      `rule.${R.UNIT} as unit`,
+      `rule.${R.AMOUNT} as amount`
+    );
+
+  for (const row of rows) {
+    const key = `${row.product_name_id}:${row.package_term_id}`;
+    const existing = result.get(key);
+    const hasRule = row.rule_package_id != null;
+    const ruleCapacity = row.unit === "GB" && row.amount != null ? Number(row.amount) : null;
+    const capacityGb = existing?.capacityGb ?? ruleCapacity;
+    result.set(key, {
+      capacityGb,
+      tagId: row.tag_id != null ? Number(row.tag_id) : null,
+      slots: row.slots != null ? Number(row.slots) : 1,
+      hasRule,
+      managesResource: capacityGb != null || row.unit != null || row.amount != null,
+    });
+  }
+  return result;
+}
+
+module.exports = { positiveId, parseCapacity, loadConfigMap, loadProductTermMatchMap, listConfigs, listVariantOptions, saveConfig, bulkUpdateCapacity, deleteConfig };

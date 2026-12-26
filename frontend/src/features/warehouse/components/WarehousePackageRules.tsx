@@ -67,6 +67,7 @@ export function WarehousePackageRules({
   const [loading, setLoading] = useState(true);
   const [edit, setEdit] = useState<WarehousePackageRule | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingPackageId, setSavingPackageId] = useState<string | number | null>(null);
   const [form, setForm] = useState({
     tagId: "",
     enabled: true,
@@ -103,11 +104,12 @@ export function WarehousePackageRules({
   }, [load, refreshSignal]);
 
   const start = (row: WarehousePackageRule) => {
+    const autoCreateKey = Boolean(row.auto_create_key);
     setEdit(row);
     setForm({
       tagId: row.tag_id || "",
-      enabled: row.enabled ?? false,
-      autoCreateKey: row.auto_create_key ?? false,
+      enabled: autoCreateKey,
+      autoCreateKey,
       slots: String(row.slots || 1),
       manageResource: row.amount != null,
       resourceKey: row.resource_key || "",
@@ -121,13 +123,56 @@ export function WarehousePackageRules({
     setBusy(true);
     setError("");
     try {
-      await warehouseRequest(`/package-rules/${edit.package_id}`, "PUT", form);
+      await warehouseRequest(`/package-rules/${edit.package_id}`, "PUT", {
+        ...form,
+        enabled: form.autoCreateKey,
+      });
       setEdit(null);
       await load();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const updateRuleField = async (
+    row: WarehousePackageRule,
+    patch: { autoCreateKey?: boolean; tagId?: string }
+  ) => {
+    setSavingPackageId(row.package_id);
+    setError("");
+    const nextAutoCreateKey = patch.autoCreateKey ?? Boolean(row.auto_create_key);
+    const nextTagId = patch.tagId !== undefined ? patch.tagId : String(row.tag_id || "");
+    const selectedTag = nextTagId ? tagMap.get(String(nextTagId)) : undefined;
+    const isTagChanged = patch.tagId !== undefined;
+    const shouldInheritTagResource = isTagChanged && selectedTag?.kind === "resource";
+    const manageResource = shouldInheritTagResource ? true : row.amount != null;
+    const resourceKey = shouldInheritTagResource
+      ? selectedTag.resource_key || "storage"
+      : row.resource_key || "";
+    const unit = shouldInheritTagResource ? selectedTag.unit || "GB" : row.unit || "";
+    const amount = shouldInheritTagResource
+      ? selectedTag.value != null
+        ? String(Number(selectedTag.value))
+        : ""
+      : row.amount || "";
+    try {
+      await warehouseRequest(`/package-rules/${row.package_id}`, "PUT", {
+        tagId: nextTagId,
+        enabled: nextAutoCreateKey,
+        autoCreateKey: nextAutoCreateKey,
+        slots: String(row.slots || 1),
+        manageResource,
+        resourceKey,
+        unit,
+        amount,
+      });
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSavingPackageId(null);
     }
   };
 
@@ -169,8 +214,8 @@ export function WarehousePackageRules({
           .includes(keyword);
         if (!matchesText) return false;
       }
-      if (statusFilter === "enabled" && !r.enabled) return false;
-      if (statusFilter === "disabled" && (r.enabled || r.slots == null)) return false;
+      if (statusFilter === "enabled" && !r.auto_create_key) return false;
+      if (statusFilter === "disabled" && (r.auto_create_key || r.slots == null)) return false;
       if (statusFilter === "unconfigured" && r.slots != null) return false;
       return true;
     });
@@ -341,9 +386,9 @@ export function WarehousePackageRules({
             className="bg-slate-950/70 border-slate-800"
             options={[
               { value: "all", label: "Tất cả trạng thái" },
-              { value: "enabled", label: "Đang cấp từ kho" },
+              { value: "enabled", label: "Tự tạo key" },
+              { value: "disabled", label: "Match slot" },
               { value: "unconfigured", label: "Chưa cấu hình định mức" },
-              { value: "disabled", label: "Đã tắt cấp hàng" },
             ]}
           />
         </div>
@@ -457,7 +502,7 @@ export function WarehousePackageRules({
 
                 {productGroups.map((group) => {
                   const isProdOpen = Boolean(expandedProducts[group.productId]) || Boolean(search.trim());
-                  const enabledCount = group.items.filter((i) => i.enabled).length;
+                  const autoKeyCount = group.items.filter((i) => i.auto_create_key).length;
                   const unconfiguredCount = group.items.filter((i) => i.slots == null).length;
                   const linkedServices = catalogByProductId.get(group.productId) || [];
                   const primaryService = linkedServices[0] || null;
@@ -511,9 +556,9 @@ export function WarehousePackageRules({
                         </td>
                         <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {enabledCount > 0 && (
-                              <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums">
-                                {enabledCount} đang cấp
+                            {autoKeyCount > 0 && (
+                              <span className="rounded-full bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[10px] font-semibold text-purple-200 tabular-nums">
+                                {autoKeyCount} tự tạo key
                               </span>
                             )}
                             {unconfiguredCount > 0 && (
@@ -624,6 +669,21 @@ export function WarehousePackageRules({
                           const isPkgOpen = Boolean(expandedPackages[pkgKey]);
                           const matchedTag = row.tag_id ? tagMap.get(String(row.tag_id)) : undefined;
                           const sortedTerms = sortTerms(row.terms);
+                          const serviceTagOptions = [
+                            { value: "", label: "Không yêu cầu dịch vụ riêng" },
+                            ...tags
+                              .filter(
+                                (t) =>
+                                  t.product_id == null || String(t.product_id) === String(row.product_id)
+                              )
+                              .map((t) => ({
+                                value: String(t.id),
+                                label:
+                                  t.kind === "resource" && t.value != null
+                                    ? `${t.name} (${Number(t.value)} ${t.unit})`
+                                    : t.name,
+                              })),
+                          ];
 
                           return (
                             <React.Fragment key={pkgKey}>
@@ -670,34 +730,41 @@ export function WarehousePackageRules({
                                   </div>
                                 </td>
 
-                                <td className="py-2.5 px-4">
-                                  <span
-                                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
-                                      row.enabled
-                                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                                        : row.slots != null
-                                        ? "bg-slate-800 text-slate-300 border-slate-700"
-                                        : "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                                    }`}
-                                  >
-                                    {row.enabled
-                                      ? "Đang theo dõi kho"
-                                      : row.slots != null
-                                      ? "Đã tắt theo dõi kho"
-                                      : "Chưa cấu hình định mức"}
-                                  </span>
-                                  {row.auto_create_key && <span className="ml-1 inline-flex rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-[11px] text-purple-200">Tự tạo key</span>}
+                                <td className="py-2.5 px-4" onClick={(e) => e.stopPropagation()}>
+                                  <ToggleSwitch
+                                    size="sm"
+                                    variant="purple"
+                                    checked={Boolean(row.auto_create_key)}
+                                    disabled={savingPackageId === row.package_id}
+                                    onChange={(checked) => void updateRuleField(row, { autoCreateKey: checked })}
+                                    title={row.auto_create_key ? "Đang bật tự tạo key" : "Đang tắt tự tạo key"}
+                                    label={
+                                      row.auto_create_key ? (
+                                        <span className="text-[11px] font-semibold text-purple-200">
+                                          Tự tạo key
+                                        </span>
+                                      ) : row.slots == null ? (
+                                        <span className="text-[11px] font-semibold text-amber-300">
+                                          Chưa cấu hình
+                                        </span>
+                                      ) : undefined
+                                    }
+                                  />
                                 </td>
 
-                                <td className="py-2.5 px-4">
-                                  {matchedTag ? (
-                                    <span className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 text-[11px] font-semibold text-cyan-200">
-                                      <Tag className="w-3 h-3 text-cyan-400" />
-                                      <span>{matchedTag.name}</span>
-                                    </span>
-                                  ) : (
-                                    <span className="text-slate-500">—</span>
-                                  )}
+                                <td className="py-2.5 px-4" onClick={(e) => e.stopPropagation()}>
+                                  <CustomSelect
+                                    value={row.tag_id ? String(row.tag_id) : ""}
+                                    onChange={(tagId) => void updateRuleField(row, { tagId })}
+                                    disabled={savingPackageId === row.package_id}
+                                    size="sm"
+                                    accent="cyan"
+                                    searchable={false}
+                                    ariaLabel={`Chọn dịch vụ yêu cầu cho ${row.package_name}`}
+                                    leadingIcon={<Tag className="w-3.5 h-3.5 text-cyan-400" />}
+                                    className="w-full max-w-[220px] bg-slate-950/70 border-slate-800"
+                                    options={serviceTagOptions}
+                                  />
                                 </td>
 
                                 <td className="py-2.5 px-4 text-center text-slate-300 tabular-nums">
@@ -789,27 +856,41 @@ export function WarehousePackageRules({
       >
         <div className="space-y-4 text-sm text-slate-200">
           <ToggleSwitch
-            checked={form.enabled}
-            onChange={(enabled) => setForm({ ...form, enabled, autoCreateKey: enabled && form.autoCreateKey })}
-            label="Theo dõi sử dụng kho"
-          />
-          <ToggleSwitch
             checked={form.autoCreateKey}
-            disabled={!form.enabled}
-            onChange={(autoCreateKey) => setForm({ ...form, autoCreateKey })}
+            onChange={(autoCreateKey) => setForm({ ...form, autoCreateKey, enabled: autoCreateKey })}
             label="Tự tạo key cho đơn"
-            description="Key nhận đúng tài khoản bạn nhập trong slot của đơn. Chưa chỉ định nguồn thì chờ, không tự chọn."
+            description="Bật nếu sản phẩm tự tạo key từ kho theo NCC Mavryk. Tắt nếu chỉ match slot theo đơn hàng."
           />
           <label className="block space-y-1">
             <span className="text-xs text-slate-300">Dịch vụ yêu cầu</span>
             <CustomSelect
               ariaLabel="Dịch vụ yêu cầu"
               value={form.tagId}
-              onChange={(tagId) => setForm({ ...form, tagId })}
-              options={[{ value: "", label: "Không yêu cầu dịch vụ riêng" }, ...eligible.filter((t) => t.kind === "service").map((t) => ({
-                value: String(t.id),
-                label: t.name,
-              }))]}
+              onChange={(tagId) => {
+                const selectedTag = tagId ? tagMap.get(String(tagId)) : undefined;
+                if (selectedTag?.kind === "resource") {
+                  setForm({
+                    ...form,
+                    tagId,
+                    manageResource: true,
+                    resourceKey: selectedTag.resource_key || "storage",
+                    unit: selectedTag.unit || "GB",
+                    amount: selectedTag.value != null ? String(Number(selectedTag.value)) : "",
+                  });
+                } else {
+                  setForm({ ...form, tagId });
+                }
+              }}
+              options={[
+                { value: "", label: "Không yêu cầu dịch vụ riêng" },
+                ...eligible.map((t) => ({
+                  value: String(t.id),
+                  label:
+                    t.kind === "resource" && t.value != null
+                      ? `${t.name} (${Number(t.value)} ${t.unit})`
+                      : t.name,
+                })),
+              ]}
             />
             <p className="text-xs text-slate-400">Kiểm tra khả năng cung cấp như Pro/Plus. Nguồn do tài khoản trong slot của đơn quyết định.</p>
           </label>

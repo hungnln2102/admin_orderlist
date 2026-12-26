@@ -14,7 +14,7 @@ const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStora
  */
 const { db, TABLES, COLS } = require("@/db");
 const { getVietnamDateString } = require("@/utils/time");
-const { loadConfigMap } = require("@/domains/products/services/packageVariantConfigService");
+const { loadProductTermMatchMap } = require("@/domains/products/services/packageVariantConfigService");
 const { matchesPackageOrderRule } = require("@/domains/products/utils/packageMatchRule");
 const { syncSlotCostFinanceDelta } = require("./slotCostFinanceSyncService");
 const { persistDailySlotCostLogs } = require("./slotCostPersistenceService");
@@ -95,7 +95,7 @@ async function calculateDailySlotCosts(targetDateStr, { dryRun = false } = {}) {
   }
 
   // 2. Thu thập danh sách email tài khoản cần kiểm tra đơn khách thuê
-  const variantConfigs = await loadConfigMap(db, [...new Set(activePackages.map((pkg) => pkg.product_name_id))]);
+  const variantConfigs = await loadProductTermMatchMap(db, [...new Set(activePackages.map((pkg) => pkg.product_name_id))]);
   const K = COLS.ACTIVATION_KEYS;
   const keys = await db(TABLES.ACTIVATION_KEYS)
     .whereIn(K.PRODUCT_NAME_ID, [...new Set(activePackages.map((pkg) => pkg.product_name_id))])

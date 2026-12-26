@@ -507,6 +507,7 @@ export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({ em
       <PackageDetailModal
         item={viewingItem}
         onClose={() => setViewingItem(null)}
+        onRefresh={fetchPackageData}
       />
     </div>
   );

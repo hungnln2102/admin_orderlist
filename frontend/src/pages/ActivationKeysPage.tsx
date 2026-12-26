@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { KeyRound, ShieldCheck, Sparkles, Boxes, Sliders } from "lucide-react";
+import { KeyRound, ShieldCheck, Sparkles, Sliders } from "lucide-react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
@@ -12,7 +12,6 @@ import {
   ActivationKeyFilterBar,
   ActivationKeyTable,
   CreateActivationKeyModal,
-  ActivationKeyRulesTab,
 } from "@/features/activationKeys";
 
 export interface ActivationKeysPageProps {
@@ -21,7 +20,6 @@ export interface ActivationKeysPageProps {
 
 export const ActivationKeysPage: React.FC<ActivationKeysPageProps> = ({ embedded = false }) => {
   const notify = useNotification();
-  const [activeTab, setActiveTab] = useState<"keys" | "rules">("keys");
   const [items, setItems] = useState<ActivationKeyItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>("");
@@ -217,97 +215,56 @@ export const ActivationKeysPage: React.FC<ActivationKeysPageProps> = ({ embedded
         </div>
       </div>
 
-      {/* Tab Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-800">
-        <button
-          type="button"
-          onClick={() => setActiveTab("keys")}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition-all ${
-            activeTab === "keys"
-              ? "border-cyan-500 text-cyan-400 bg-cyan-500/10 rounded-t-xl"
-              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 rounded-t-xl"
-          }`}
-        >
-          <KeyRound className="w-4 h-4" />
-          <span>Danh Sách Mã Key</span>
-          <span className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono">
-            {counts.total}
-          </span>
-        </button>
+      {/* KPI Stats Cards */}
+      <ActivationKeyStatsCards
+        counts={counts}
+        activeStatus={statusFilter}
+        onSelectStatus={handleStatusChange}
+      />
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("rules")}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition-all ${
-            activeTab === "rules"
-              ? "border-cyan-500 text-cyan-400 bg-cyan-500/10 rounded-t-xl"
-              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 rounded-t-xl"
-          }`}
-        >
-          <Boxes className="w-4 h-4" />
-          <span>Cấu Hình Cấp Key (Variant + NCC)</span>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-            Tự Động
-          </span>
-        </button>
-      </div>
+      {/* Filter Bar */}
+      <ActivationKeyFilterBar
+        search={search}
+        onSearchChange={handleSearchChange}
+        selectedProductId={selectedProductId}
+        onProductChange={handleProductChange}
+        products={products}
+        onOpenCreateModal={() => setIsCreateModalOpen(true)}
+        onRefresh={fetchKeys}
+        loading={loading}
+      />
 
-      {activeTab === "keys" ? (
-        <>
-          {/* KPI Stats Cards */}
-          <ActivationKeyStatsCards
-            counts={counts}
-            activeStatus={statusFilter}
-            onSelectStatus={handleStatusChange}
+      {/* Data Table */}
+      <ActivationKeyTable
+        items={items}
+        loading={loading}
+        onRevoke={handleRevoke}
+        onDelete={handleDelete}
+        onCopyText={handleCopyText}
+      />
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="mt-4">
+          <TablePagination
+            currentPage={page}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            onPageChange={(p) => setPage(p)}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              resetPage();
+            }}
           />
+        </div>
+      )}
 
-          {/* Filter Bar */}
-          <ActivationKeyFilterBar
-            search={search}
-            onSearchChange={handleSearchChange}
-            selectedProductId={selectedProductId}
-            onProductChange={handleProductChange}
-            products={products}
-            onOpenCreateModal={() => setIsCreateModalOpen(true)}
-            onRefresh={fetchKeys}
-            loading={loading}
-          />
-
-          {/* Data Table */}
-          <ActivationKeyTable
-            items={items}
-            loading={loading}
-            onRevoke={handleRevoke}
-            onDelete={handleDelete}
-            onCopyText={handleCopyText}
-          />
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="mt-4">
-              <TablePagination
-                currentPage={page}
-                totalPages={totalPages}
-                pageSize={pageSize}
-                onPageChange={(p) => setPage(p)}
-                onPageSizeChange={(s) => {
-                  setPageSize(s);
-                  resetPage();
-                }}
-              />
-            </div>
-          )}
-
-          {/* Modal Tạo Key Mới */}
-          {isCreateModalOpen && (
-            <CreateActivationKeyModal
-              onClose={() => setIsCreateModalOpen(false)}
-              onSubmit={handleCreateSubmit}
-            />
-          )}
-        </>
-      ) : (
-        <ActivationKeyRulesTab warehouseProducts={products} />
+      {/* Modal Tạo Key Mới */}
+      {isCreateModalOpen && (
+        <CreateActivationKeyModal
+          onClose={() => setIsCreateModalOpen(false)}
+          onSubmit={handleCreateSubmit}
+        />
       )}
     </div>
   );

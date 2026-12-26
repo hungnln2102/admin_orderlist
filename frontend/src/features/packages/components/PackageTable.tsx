@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useCallback, useState } from "react";
+import { GoogleOne_check, GoogleOneMemberUsage, isGoogleOnePackage } from "./GoogleOne_check";
 import {
   Package,
   ChevronDown,
@@ -53,6 +54,20 @@ export const PackageTable: React.FC<PackageTableProps> = ({
   onViewItem,
   onDeleteItem,
 }) => {
+  const [googleOneMembersByPkg, setGoogleOneMembersByPkg] = useState<
+    Record<number, { byEmail: Record<string, GoogleOneMemberUsage>; list: GoogleOneMemberUsage[] }>
+  >({});
+
+  const handleGoogleOneMembersChange = useCallback(
+    (packageId: number, members: GoogleOneMemberUsage[]) => {
+      const byEmail: Record<string, GoogleOneMemberUsage> = {};
+      for (const m of members) {
+        if (m.email) byEmail[m.email.toLowerCase()] = m;
+      }
+      setGoogleOneMembersByPkg((prev) => ({ ...prev, [packageId]: { byEmail, list: members } }));
+    },
+    []
+  );
   return (
     <div className="bg-slate-900/60 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl overflow-hidden">
       {/* Desktop Table */}
@@ -258,18 +273,26 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                       <tr className="bg-slate-950/90 border-b border-cyan-500/20">
                         <td colSpan={8} className="p-4 sm:p-6">
                           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-2xl backdrop-blur-xl">
-                            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                              <div>
-                                <h4 className="text-base font-extrabold text-white flex items-center gap-2">
-                                  <Zap className="w-4 h-4 text-amber-400 fill-amber-400/20" />
-                                  Chi Tiết Các Vị Trí ({item.name})
-                                </h4>
-                                <p className="text-xs font-mono text-slate-400 mt-0.5">{item.accountInfo}</p>
+                            {isGoogleOnePackage(item) ? (
+                              <GoogleOne_check
+                                item={item}
+                                availSlots={availSlots}
+                                onMembersChange={handleGoogleOneMembersChange}
+                              />
+                            ) : (
+                              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                                <div>
+                                  <h4 className="text-base font-extrabold text-white flex items-center gap-2">
+                                    <Zap className="w-4 h-4 text-amber-400 fill-amber-400/20" />
+                                    Chi Tiết Các Vị Trí ({item.name})
+                                  </h4>
+                                  <p className="text-xs font-mono text-slate-400 mt-0.5">{item.accountInfo}</p>
+                                </div>
+                                <div className="px-3.5 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-[11px] font-extrabold tracking-wider uppercase text-cyan-300">
+                                  {item.usedSlots} DÙNG / {availSlots} TRỐNG
+                                </div>
                               </div>
-                              <div className="px-3.5 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-[11px] font-extrabold tracking-wider uppercase text-cyan-300">
-                                {item.usedSlots} DÙNG / {availSlots} TRỐNG
-                              </div>
-                            </div>
+                            )}
 
                             {/* Thanh Tiến Độ Dung Lượng (Nếu gói có giới hạn dung lượng) */}
                             {item.capacityLimit && item.capacityLimit > 0 && (
@@ -302,80 +325,154 @@ export const PackageTable: React.FC<PackageTableProps> = ({
 
                             {/* Slot Grid Cards */}
                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                              {Array.from({ length: item.totalSlots }, (_, idx) => {
-                                const slotNum = idx + 1;
-                                const assignment = item.slotAssignments?.[idx];
-                                const isUsed = Boolean(assignment) || (item.usedSlots != null && slotNum <= item.usedSlots);
-
-                                return (
-                                  <div
-                                    key={slotNum}
-                                    className={`p-3.5 rounded-xl border flex flex-col items-center justify-center text-center transition-all duration-300 hover:scale-[1.03] ${
-                                      isUsed
-                                        ? "bg-amber-500/10 border-amber-500/20 text-amber-200 shadow-lg shadow-amber-950/20"
-                                        : "bg-emerald-500/10 border-emerald-500/20 text-emerald-300 shadow-lg shadow-emerald-950/20"
-                                    }`}
-                                  >
-                                    <div className={`p-2 rounded-lg mb-1.5 ${isUsed ? "bg-amber-500/20 text-amber-400" : "bg-emerald-500/20 text-emerald-400"}`}>
-                                      <Zap className="w-4 h-4" />
-                                    </div>
-
-                                    {/* 1. MÃ ĐƠN */}
-                                    {isUsed ? (
-                                      <div
-                                        className="text-xs font-mono font-extrabold text-amber-300 tracking-wide truncate max-w-full"
-                                        title={assignment?.orderCode ? `Mã đơn: ${assignment.orderCode}` : undefined}
-                                      >
-                                        {assignment?.orderCode
-                                          ? assignment.orderCode.startsWith("#") || assignment.orderCode.startsWith("ĐƠN")
-                                            ? assignment.orderCode
-                                            : `#${assignment.orderCode}`
-                                          : "ĐÃ DÙNG"}
-                                      </div>
-                                    ) : (
-                                      <div className="text-xs font-bold text-emerald-300 font-mono">
-                                        Slot {slotNum}
-                                      </div>
-                                    )}
-
-                                    {/* 2. TÊN KHÁCH */}
-                                    {isUsed ? (
-                                      <div
-                                        className="text-[11px] font-bold text-white truncate max-w-full mt-0.5"
-                                        title={
-                                          assignment?.customerContact
-                                            ? `${assignment.customerName || "Khách"} (${assignment.customerContact})`
-                                            : assignment?.customerName
-                                        }
-                                      >
-                                        {assignment?.customerName || assignment?.customerContact || "Khách hàng"}
-                                      </div>
-                                    ) : (
-                                      <div className="text-[10px] font-bold text-emerald-400/90 uppercase tracking-widest mt-0.5">
-                                        AVAILABLE
-                                      </div>
-                                    )}
-
-                                    {/* 3. SLOT / THÔNG TIN VỊ TRÍ (Đảo slot/information theo chỉ đạo Master) */}
-                                    {isUsed && (
-                                      <div
-                                        className="text-[10px] font-bold text-amber-400/90 font-mono tracking-wide mt-1 truncate max-w-full"
-                                        title={assignment?.slotLabel || `Slot ${slotNum}`}
-                                      >
-                                        {assignment?.slotLabel || `Slot ${slotNum}`}
-                                      </div>
-                                    )}
-
-                                    {/* Hiển thị số GB mỗi slot đang mua */}
-                                    {assignment?.capacity != null && (
-                                      <span className="mt-1 px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[9.5px] font-mono font-bold tracking-wide">
-                                        {assignment.capacity} GB
-                                      </span>
-                                    )}
-                                    {assignment?.capacityMissing && <span className="text-xs text-amber-300">Chưa cấu hình dung lượng</span>}
-                                  </div>
+                              {(() => {
+                                const pkgMembers = googleOneMembersByPkg[item.id];
+                                const assignedEmails = new Set(
+                                  (item.slotAssignments || [])
+                                    .flatMap((a) =>
+                                      [a.slotLabel, a.informationOrder, a.orderSlot]
+                                        .filter(Boolean)
+                                        .flatMap((s) => String(s).match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) || [])
+                                    )
+                                    .map((e) => e.toLowerCase())
                                 );
-                              })}
+                                const unmatchedMembers = (pkgMembers?.list || []).filter(
+                                  (m) => m.email && !assignedEmails.has(m.email.toLowerCase())
+                                );
+                                const usedSlotCount = item.slotAssignments?.length || (item.usedSlots ?? 0);
+
+                                return Array.from({ length: item.totalSlots }, (_, idx) => {
+                                  const slotNum = idx + 1;
+                                  const assignment = item.slotAssignments?.[idx];
+                                  const isUsed = Boolean(assignment) || (item.usedSlots != null && slotNum <= item.usedSlots);
+                                  const unmatchedMember = !isUsed
+                                    ? unmatchedMembers[idx - usedSlotCount]
+                                    : undefined;
+
+                                  return (
+                                    <div
+                                      key={slotNum}
+                                      className={`p-3.5 rounded-xl border flex flex-col items-center justify-center text-center transition-all duration-300 hover:scale-[1.03] ${
+                                        isUsed
+                                          ? "bg-amber-500/10 border-amber-500/20 text-amber-200 shadow-lg shadow-amber-950/20"
+                                          : unmatchedMember
+                                          ? "bg-cyan-500/10 border-cyan-500/25 text-cyan-200 shadow-lg shadow-cyan-950/20"
+                                          : "bg-emerald-500/10 border-emerald-500/20 text-emerald-300 shadow-lg shadow-emerald-950/20"
+                                      }`}
+                                    >
+                                      <div
+                                        className={`p-2 rounded-lg mb-1.5 ${
+                                          isUsed
+                                            ? "bg-amber-500/20 text-amber-400"
+                                            : unmatchedMember
+                                            ? "bg-cyan-500/20 text-cyan-300"
+                                            : "bg-emerald-500/20 text-emerald-400"
+                                        }`}
+                                      >
+                                        <Zap className="w-4 h-4" />
+                                      </div>
+
+                                      {/* 1. MÃ ĐƠN */}
+                                      {isUsed ? (
+                                        <div
+                                          className="text-xs font-mono font-extrabold text-amber-300 tracking-wide truncate max-w-full"
+                                          title={assignment?.orderCode ? `Mã đơn: ${assignment.orderCode}` : undefined}
+                                        >
+                                          {assignment?.orderCode
+                                            ? assignment.orderCode.startsWith("#") || assignment.orderCode.startsWith("ĐƠN")
+                                              ? assignment.orderCode
+                                              : `#${assignment.orderCode}`
+                                            : "ĐÃ DÙNG"}
+                                        </div>
+                                      ) : (
+                                        <div
+                                          className={`text-xs font-bold font-mono ${
+                                            unmatchedMember ? "text-cyan-300" : "text-emerald-300"
+                                          }`}
+                                        >
+                                          Slot {slotNum}
+                                        </div>
+                                      )}
+
+                                      {/* 2. TÊN KHÁCH / TRẠNG THÁI */}
+                                      {isUsed ? (
+                                        <div
+                                          className="text-[11px] font-bold text-white truncate max-w-full mt-0.5"
+                                          title={
+                                            assignment?.customerContact
+                                              ? `${assignment.customerName || "Khách"} (${assignment.customerContact})`
+                                              : assignment?.customerName
+                                          }
+                                        >
+                                          {assignment?.customerName || assignment?.customerContact || "Khách hàng"}
+                                        </div>
+                                      ) : unmatchedMember ? (
+                                        <div className="text-[10px] font-bold text-amber-300 uppercase tracking-wider mt-0.5">
+                                          Chưa thanh toán
+                                        </div>
+                                      ) : (
+                                        <div className="text-[10px] font-bold text-emerald-400/90 uppercase tracking-widest mt-0.5">
+                                          AVAILABLE
+                                        </div>
+                                      )}
+
+                                      {/* 3. SLOT / THÔNG TIN VỊ TRÍ */}
+                                      {isUsed && (
+                                        <div
+                                          className="text-[10px] font-bold text-amber-400/90 font-mono tracking-wide mt-1 truncate max-w-full"
+                                          title={assignment?.slotLabel || `Slot ${slotNum}`}
+                                        >
+                                          {assignment?.slotLabel || `Slot ${slotNum}`}
+                                        </div>
+                                      )}
+                                      {unmatchedMember && (
+                                        <div
+                                          className="text-[10px] font-bold text-cyan-200 font-mono tracking-wide mt-1 truncate max-w-full"
+                                          title={unmatchedMember.email}
+                                        >
+                                          {unmatchedMember.email}
+                                        </div>
+                                      )}
+
+                                      {/* Hiển thị số GB đã dùng / tổng mua */}
+                                      {assignment?.capacity != null && (() => {
+                                        const memberMap = pkgMembers?.byEmail;
+                                        const emailMatch = [assignment.slotLabel, assignment.informationOrder, assignment.orderSlot]
+                                          .filter(Boolean)
+                                          .map((s) => String(s).match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0]?.toLowerCase())
+                                          .find(Boolean);
+                                        const usage = emailMatch && memberMap ? memberMap[emailMatch] : undefined;
+                                        const isOverLimit =
+                                          usage?.usedBytes != null &&
+                                          assignment.capacity > 0 &&
+                                          usage.usedBytes > assignment.capacity * 1e9;
+                                        return (
+                                          <span
+                                            className={`mt-1 px-2 py-0.5 rounded-md border text-[9.5px] font-mono font-bold tracking-wide ${
+                                              isOverLimit
+                                                ? "bg-rose-500/20 text-rose-200 border-rose-500/40"
+                                                : "bg-purple-500/20 text-purple-300 border-purple-500/30"
+                                            }`}
+                                            title={
+                                              usage
+                                                ? `Đã dùng ${usage.sharedStorageText} / Tổng mua ${assignment.capacity} GB`
+                                                : `Tổng mua ${assignment.capacity} GB`
+                                            }
+                                          >
+                                            {usage ? `${usage.sharedStorageText} / ${assignment.capacity} GB` : `${assignment.capacity} GB`}
+                                          </span>
+                                        );
+                                      })()}
+                                      {unmatchedMember && (
+                                        <span className="mt-1 px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 text-[9.5px] font-mono font-bold tracking-wide">
+                                          {unmatchedMember.sharedStorageText}
+                                        </span>
+                                      )}
+                                      {assignment?.capacityMissing && <span className="text-xs text-amber-300">Chưa cấu hình dung lượng</span>}
+                                    </div>
+                                  );
+                                });
+                              })()}
                             </div>
                           </div>
                         </td>

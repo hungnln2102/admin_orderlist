@@ -35,7 +35,7 @@ export const SuppliersPage: React.FC = () => {
   // Expandable Master-Detail Log State
   const [expandedSupplierIds, setExpandedSupplierIds] = useState<number[]>([]);
   const [supplierLogsMap, setSupplierLogsMap] = useState<
-    Record<number, { logs: SupplierCostLogItem[]; loading: boolean }>
+    Record<number, { logs: SupplierCostLogItem[]; total: number; totalPages: number; loading: boolean }>
   >({});
   const [supplierPageMap, setSupplierPageMap] = useState<Record<number, number>>({});
   const [supplierPageSizeMap, setSupplierPageSizeMap] = useState<Record<number, number>>({});
@@ -97,25 +97,46 @@ export const SuppliersPage: React.FC = () => {
     }
   }, [searchOverview, activeFilter, sortBy]);
 
-  const fetchSupplierLogs = async (supplierId: number) => {
+  const fetchSupplierLogs = async (supplierId: number, page = 1, limit = 10) => {
     setSupplierLogsMap((prev) => ({
       ...prev,
-      [supplierId]: { logs: prev[supplierId]?.logs || [], loading: true },
+      [supplierId]: {
+        logs: prev[supplierId]?.logs || [],
+        total: prev[supplierId]?.total ?? 0,
+        totalPages: prev[supplierId]?.totalPages ?? 1,
+        loading: true,
+      },
     }));
     try {
-      const res = await apiClient(`/api/suppliers/${supplierId}/logs`);
+      const res = await apiClient(`/api/suppliers/${supplierId}/logs?page=${page}&limit=${limit}`);
       const data = await res.json();
       if (res.ok) {
+        const logs = data.data || [];
         setSupplierLogsMap((prev) => ({
           ...prev,
-          [supplierId]: { logs: data.data || [], loading: false },
+          [supplierId]: {
+            logs,
+            total: data.pagination?.total ?? logs.length,
+            totalPages: data.pagination?.totalPages ?? 1,
+            loading: false,
+          },
+        }));
+      } else {
+        setSupplierLogsMap((prev) => ({
+          ...prev,
+          [supplierId]: {
+            logs: prev[supplierId]?.logs || [],
+            total: prev[supplierId]?.total ?? 0,
+            totalPages: prev[supplierId]?.totalPages ?? 1,
+            loading: false,
+          },
         }));
       }
     } catch (err) {
       console.error("Lỗi khi tải lịch sử đơn NCC:", err);
       setSupplierLogsMap((prev) => ({
         ...prev,
-        [supplierId]: { logs: [], loading: false },
+        [supplierId]: { logs: [], total: 0, totalPages: 1, loading: false },
       }));
     }
   };
@@ -159,7 +180,9 @@ export const SuppliersPage: React.FC = () => {
     (event) => {
       if (event.type === "PAYMENT_RECEIPT_MUTATED" && event.payload?.allocationType !== "SUPPLIER_ORDER") return;
       fetchSuppliersOverview();
-      expandedSupplierIds.forEach(fetchSupplierLogs);
+      expandedSupplierIds.forEach((id) => {
+        fetchSupplierLogs(id, supplierPageMap[id] || 1, supplierPageSizeMap[id] || 10);
+      });
       if (selectedSupplierDetailId !== null) {
         fetchSupplierDetail(selectedSupplierDetailId);
       }
@@ -180,9 +203,21 @@ export const SuppliersPage: React.FC = () => {
     } else {
       setExpandedSupplierIds((prev) => [...prev, supplierId]);
       if (!supplierLogsMap[supplierId]?.logs) {
-        fetchSupplierLogs(supplierId);
+        fetchSupplierLogs(supplierId, supplierPageMap[supplierId] || 1, supplierPageSizeMap[supplierId] || 10);
       }
     }
+  };
+
+  const handleLogPageChange = (supplierId: number, newPage: number) => {
+    const pageSize = supplierPageSizeMap[supplierId] || 10;
+    setSupplierPageMap((prev) => ({ ...prev, [supplierId]: newPage }));
+    fetchSupplierLogs(supplierId, newPage, pageSize);
+  };
+
+  const handleLogPageSizeChange = (supplierId: number, newSize: number) => {
+    setSupplierPageSizeMap((prev) => ({ ...prev, [supplierId]: newSize }));
+    setSupplierPageMap((prev) => ({ ...prev, [supplierId]: 1 }));
+    fetchSupplierLogs(supplierId, 1, newSize);
   };
 
   const handleOpenCreateModal = () => {
@@ -364,9 +399,9 @@ export const SuppliersPage: React.FC = () => {
           toggleExpandSupplier={toggleExpandSupplier}
           supplierLogsMap={supplierLogsMap}
           supplierPageMap={supplierPageMap}
-          setSupplierPageMap={setSupplierPageMap}
           supplierPageSizeMap={supplierPageSizeMap}
-          setSupplierPageSizeMap={setSupplierPageSizeMap}
+          onLogPageChange={handleLogPageChange}
+          onLogPageSizeChange={handleLogPageSizeChange}
           formatCurrency={formatCurrency}
           formatDate={formatDate}
           onToggleStatus={handleToggleStatus}

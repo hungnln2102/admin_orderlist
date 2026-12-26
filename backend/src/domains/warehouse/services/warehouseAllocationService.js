@@ -18,7 +18,7 @@ async function resolveOrderSourceInTrx(trx, order, rule) {
   if (matches.length !== 1) error("Tài khoản trong slot khớp nhiều gói kho; cần xác định nguồn duy nhất.");
   if (!matches[0][P.ACCOUNT_SLOT_ID]) error("Gói kho chưa liên kết dịch vụ nguồn.");
   const tags = await resources.sourceTags(trx, matches[0][P.ACCOUNT_SLOT_ID]);
-  if (rule[R.TAG_ID] != null && !tags.some((t) => t[C.WAREHOUSE_TAGS.KIND] === 'service' && String(t[C.WAREHOUSE_TAGS.ID]) === String(rule[R.TAG_ID])))
+  if (rule[R.TAG_ID] != null && !tags.some((t) => String(t[C.WAREHOUSE_TAGS.ID]) === String(rule[R.TAG_ID])))
     error("Nguồn không đáp ứng dịch vụ yêu cầu của gói bán.");
   return matches[0];
 }
@@ -60,7 +60,7 @@ async function selectAvailablePackageInTrx(trx, { order, key = null, rule = null
       || (slot[S.EXPIRED_AT] && getVietnamDateString(slot[S.EXPIRED_AT]) < today)) continue;
     if (requiredTagName && !hasVariantTag(slot[S.VARIANT_TAG], requiredTagName)) continue;
     const tags = await resources.sourceTags(trx, slot[S.ID]);
-    if (requiredTagId != null && !tags.some((t) => t[C.WAREHOUSE_TAGS.KIND] === "service" && String(t[C.WAREHOUSE_TAGS.ID]) === String(requiredTagId))) continue;
+    if (requiredTagId != null && !tags.some((t) => String(t[C.WAREHOUSE_TAGS.ID]) === String(requiredTagId))) continue;
     const activeAllocs = await trx(T.WAREHOUSE_ALLOCATIONS).where(Q.SOURCE_ID, slot[S.ID]).modify(resources.active, trx);
     const usedSlots = activeAllocs.reduce((sum, a) => sum + Number(a[Q.SLOTS]), 0);
     const siblings = await trx(T.PACKAGE_PRODUCT).where(P.ACCOUNT_SLOT_ID, slot[S.ID]);
@@ -115,7 +115,7 @@ async function allocateInTrx(trx, { rule, packageId, orderCode = null, keyId = n
     if (resumed.reduce((sum, a) => sum + Number(a[Q.SLOTS]), 0) > Math.max(...siblings.map((p) => Number(p[P.SLOT])))) error("Nguồn không đủ slot để gia hạn phân bổ.");
     return previous;
   }
-  if (rule[R.TAG_ID] != null && !tags.some((t) => t[C.WAREHOUSE_TAGS.KIND] === "service" && String(t[C.WAREHOUSE_TAGS.ID]) === String(rule[R.TAG_ID]))) error("Nguồn không đáp ứng dịch vụ yêu cầu của gói bán.");
+  if (rule[R.TAG_ID] != null && !tags.some((t) => String(t[C.WAREHOUSE_TAGS.ID]) === String(rule[R.TAG_ID]))) error("Nguồn không đáp ứng dịch vụ yêu cầu của gói bán.");
   const allocations = await trx(T.WAREHOUSE_ALLOCATIONS).where(Q.SOURCE_ID, source[S.ID]).modify(resources.active, trx);
   const usedSlots = allocations.reduce((sum, a) => sum + Number(a[Q.SLOTS]), 0);
   // Shared source capacity is the largest declared slot limit, never the sum of duplicate packages.

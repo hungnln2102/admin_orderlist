@@ -43,16 +43,30 @@ async function saveTag(input, id) {
     if (id) {
       const before = await trx(T.WAREHOUSE_TAGS).where(A.ID, id).forUpdate().first();
       if (!before) fail("Tag không tồn tại.");
-      // Identity/quantity is immutable once attached: a new level is a new tag.
-      const used = await trx(T.WAREHOUSE_SOURCE_TAGS).where(L.TAG_ID, id).first();
-      const rule = await trx(T.WAREHOUSE_PACKAGE_RULES).where(R.TAG_ID, id).first();
-      if ((used || rule) && [A.KIND, A.PRODUCT_ID, A.RESOURCE_KEY, A.UNIT, A.VALUE]
-        .some((key) => key === A.VALUE && before[key] != null && values[key] != null
-          ? Number(before[key]) !== Number(values[key]) : String(before[key] ?? "") !== String(values[key] ?? ""))) fail("Tag đang sử dụng chỉ được đổi tên; hãy tạo tag mới để đổi mức tài nguyên.");
       await trx(T.WAREHOUSE_TAGS).where(A.ID, id).update(values);
       // Existing integrations still display variant_tag; match logic uses IDs.
       const links = await trx(T.WAREHOUSE_SOURCE_TAGS).where(L.TAG_ID, id);
-      for (const link of links) await refreshTagLabel(trx, link[L.SLOT_ID]);
+      for (const link of links) {
+        await refreshTagLabel(trx, link[L.SLOT_ID]);
+        if (values[A.KIND] === "resource") {
+          await assertSourceCapacity(trx, link[L.SLOT_ID], await sourceTags(trx, link[L.SLOT_ID]));
+        }
+      }
+      if (values[A.KIND] === "resource") {
+        await trx(T.WAREHOUSE_PACKAGE_RULES).where(R.TAG_ID, id).update({
+          [R.RESOURCE_KEY]: values[A.RESOURCE_KEY],
+          [R.UNIT]: values[A.UNIT],
+          [R.AMOUNT]: values[A.VALUE],
+          [R.UPDATED_AT]: trx.fn.now(),
+        });
+      } else if (before[A.KIND] === "resource") {
+        await trx(T.WAREHOUSE_PACKAGE_RULES).where(R.TAG_ID, id).update({
+          [R.RESOURCE_KEY]: null,
+          [R.UNIT]: null,
+          [R.AMOUNT]: null,
+          [R.UPDATED_AT]: trx.fn.now(),
+        });
+      }
     } else {
       const [created] = await trx(T.WAREHOUSE_TAGS).insert(values).returning(A.ID); id = created[A.ID];
     }
@@ -146,12 +160,12 @@ async function savePackageRule(packageId, input) {
     if (autoCreateKey && !enabled) fail("Cần bật cấp hàng từ kho trước khi bật tự tạo key.");
     const tag = input.tagId ? await trx(T.WAREHOUSE_TAGS).where(A.ID, input.tagId).first() : null;
     if (input.tagId && !tag) fail("Dịch vụ yêu cầu không tồn tại.");
-    if (tag && tag[A.KIND] !== "service") fail("Dịch vụ yêu cầu phải là tag dịch vụ; khai báo dung lượng ở phần tài nguyên.");
     if (tag?.[A.PRODUCT_ID] != null && String(tag[A.PRODUCT_ID]) !== String(pack[C.PRODUCT_PACKAGE.PRODUCT_ID])) fail("Tag không thuộc sản phẩm.");
     const slots = positive(input.slots, "Slot"); if (!Number.isInteger(slots)) fail("Slot phải là số nguyên.");
-    const resourceKey = input.manageResource ? text(input.resourceKey, "Loại tài nguyên") : null;
-    const unit = input.manageResource ? text(input.unit, "Đơn vị") : null;
-    const amount = input.manageResource ? positive(input.amount, "Tài nguyên mỗi đơn", true) : null;
+    const inheritTagResource = tag?.[A.KIND] === "resource" && input.manageResource === undefined;
+    const resourceKey = inheritTagResource ? tag[A.RESOURCE_KEY] : (input.manageResource ? text(input.resourceKey, "Loại tài nguyên") : null);
+    const unit = inheritTagResource ? tag[A.UNIT] : (input.manageResource ? text(input.unit, "Đơn vị") : null);
+    const amount = inheritTagResource ? Number(tag[A.VALUE]) : (input.manageResource ? positive(input.amount, "Tài nguyên mỗi đơn", true) : null);
     if (resourceKey && !await trx(T.WAREHOUSE_TAGS).where({ [A.KIND]: "resource", [A.RESOURCE_KEY]: resourceKey, [A.UNIT]: unit })
       .where((q) => q.whereNull(A.PRODUCT_ID).orWhere(A.PRODUCT_ID, pack[C.PRODUCT_PACKAGE.PRODUCT_ID])).first()) fail("Chọn loại tài nguyên và đơn vị đã khai báo.");
     const values = { [R.PACKAGE_ID]: packageId, [R.TAG_ID]: tag?.[A.ID] || null, [R.ENABLED]: enabled, [R.AUTO_CREATE_KEY]: autoCreateKey,

@@ -16,22 +16,96 @@ import {
   ShieldAlert,
   Layers,
   Zap,
+  LogIn,
 } from "lucide-react";
+import { ToggleSwitch } from "@/shared/components";
+import { useNotification } from "@/shared/context/NotificationContext";
 import { PackageItem, UNLINKED_PACKAGE_LABEL } from "../types";
 
 interface PackageDetailModalProps {
   item: PackageItem | null;
   onClose: () => void;
+  onRefresh?: () => Promise<void> | void;
 }
 
 const fmt = (v: number) => new Intl.NumberFormat("vi-VN").format(v);
 
-export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, onClose }) => {
+export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, onClose, onRefresh }) => {
+  const notification = useNotification();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showStoragePassword, setShowStoragePassword] = useState(false);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [authOverrides, setAuthOverrides] = useState<Record<number, boolean>>({});
 
   if (!item) return null;
+
+  const isSlotAuthenticated = (slotId?: number | null, fallback?: boolean) => {
+    if (slotId && authOverrides[slotId] !== undefined) return authOverrides[slotId];
+    return Boolean(fallback);
+  };
+
+  const handleLaunchBrowser = async (accountId?: number | null, slotId?: number | null, key = "fam") => {
+    if (!accountId || !slotId || openingKey) return;
+    setOpeningKey(key);
+    const viewer = window.open("", "_blank");
+    if (viewer) viewer.opener = null;
+    try {
+      const res = await fetch(`/api/warehouse/accounts/${accountId}/slots/${slotId}/browser-session`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Không thể mở trình duyệt máy chủ.");
+      const url = new URL(data.viewerUrl, window.location.origin);
+      if (url.origin !== window.location.origin || !url.pathname.startsWith(`/api/warehouse/browser-viewer/${accountId}/`)) {
+        throw new Error("Đường dẫn trình duyệt không hợp lệ.");
+      }
+      if (viewer && !viewer.closed) {
+        viewer.location.replace(url.href);
+      } else {
+        notification.confirm({
+          title: "Mở trình duyệt máy chủ",
+          message: "Bấm mở trình duyệt để kết nối vào phiên đã chuẩn bị.",
+          confirmText: "Mở trình duyệt",
+          onConfirm: () => {
+            window.open(url.href, "_blank", "noopener,noreferrer");
+          },
+        });
+      }
+    } catch (e) {
+      viewer?.close();
+      notification.error(e instanceof Error ? e.message : "Không thể mở trình duyệt.");
+    } finally {
+      setOpeningKey(null);
+    }
+  };
+
+  const handleToggleSessionAuth = async (slotId?: number | null, nextChecked = false, key = "fam") => {
+    if (!slotId || togglingKey) return;
+    setTogglingKey(key);
+    try {
+      const nextState = nextChecked ? "AUTHENTICATED" : "IDLE";
+      const res = await fetch(`/api/warehouse/services/${slotId}/session-state`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ state: nextState }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Không thể cập nhật trạng thái đăng nhập.");
+      setAuthOverrides((prev) => ({ ...prev, [slotId]: nextChecked }));
+      notification.success(
+        nextChecked ? "Đã đánh dấu Đã đăng nhập (đồng bộ Kho Hàng)." : "Đã chuyển về Chưa đăng nhập."
+      );
+      await onRefresh?.();
+    } catch (e) {
+      notification.error(e instanceof Error ? e.message : "Không thể cập nhật trạng thái đăng nhập.");
+    } finally {
+      setTogglingKey(null);
+    }
+  };
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -120,7 +194,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
             {/* 1.1 TÀI KHOẢN GỐC */}
             <div className="bg-slate-900/80 border border-slate-800/90 rounded-xl p-3.5 space-y-2.5">
               {/* Email / Username */}
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 font-bold tracking-wider shrink-0">
                     GỐC
@@ -129,19 +203,48 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
                     {item.accountInfo || "—"}
                   </span>
                 </div>
-                {item.accountInfo && (
-                  <button
-                    onClick={() => handleCopy(item.accountInfo, "accountInfo")}
-                    className="p-1 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors shrink-0 ml-2"
-                    title="Sao chép tài khoản gốc"
-                  >
-                    {copiedKey === "accountInfo" ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {item.accountId && item.warehouseSlotId && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={openingKey === "fam"}
+                        onClick={() => void handleLaunchBrowser(item.accountId, item.warehouseSlotId, "fam")}
+                        title="Mở trình duyệt đăng nhập tài khoản Gốc"
+                        className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/15 hover:bg-blue-500/25 px-2 py-1 text-[11px] font-semibold text-blue-200 disabled:opacity-50 cursor-pointer transition-colors"
+                      >
+                        <LogIn className="w-3 h-3" />
+                        <span>{openingKey === "fam" ? "Đang mở..." : "Đăng nhập"}</span>
+                      </button>
+                      <ToggleSwitch
+                        size="sm"
+                        variant="emerald"
+                        checked={isSlotAuthenticated(item.warehouseSlotId, item.famAuthenticated)}
+                        disabled={togglingKey === "fam"}
+                        onChange={(checked) => void handleToggleSessionAuth(item.warehouseSlotId, checked, "fam")}
+                        title="Đồng bộ trạng thái Đã đăng nhập với Kho Hàng"
+                        label={
+                          <span className="text-[11px] font-medium text-slate-300">
+                            {isSlotAuthenticated(item.warehouseSlotId, item.famAuthenticated) ? "Đã đăng nhập" : "Chưa ĐN"}
+                          </span>
+                        }
+                      />
+                    </>
+                  )}
+                  {item.accountInfo && (
+                    <button
+                      onClick={() => handleCopy(item.accountInfo, "accountInfo")}
+                      className="p-1 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors shrink-0"
+                      title="Sao chép tài khoản gốc"
+                    >
+                      {copiedKey === "accountInfo" ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Mật khẩu, 2FA, Mail dự phòng của Tài khoản GỐC */}
@@ -221,7 +324,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
             {item.storageAccountInfo && (
               <div className="bg-slate-900/80 border border-amber-500/30 rounded-xl p-3.5 space-y-2.5">
                 {/* Email / Username & Dung lượng */}
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold tracking-wider shrink-0">
                       LIÊN KẾT
@@ -235,9 +338,37 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
                       </span>
                     )}
                   </div>
-                  <button
-                    onClick={() => handleCopy(item.storageAccountInfo!, "storageAccount")}
-                    className="p-1 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors shrink-0 ml-2"
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.storageAccountId && item.storageSlotId && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={openingKey === "storage"}
+                          onClick={() => void handleLaunchBrowser(item.storageAccountId, item.storageSlotId, "storage")}
+                          title="Mở trình duyệt đăng nhập tài khoản Liên kết"
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/15 hover:bg-amber-500/25 px-2 py-1 text-[11px] font-semibold text-amber-200 disabled:opacity-50 cursor-pointer transition-colors"
+                        >
+                          <LogIn className="w-3 h-3" />
+                          <span>{openingKey === "storage" ? "Đang mở..." : "Đăng nhập"}</span>
+                        </button>
+                        <ToggleSwitch
+                          size="sm"
+                          variant="emerald"
+                          checked={isSlotAuthenticated(item.storageSlotId, item.storageAuthenticated)}
+                          disabled={togglingKey === "storage"}
+                          onChange={(checked) => void handleToggleSessionAuth(item.storageSlotId, checked, "storage")}
+                          title="Đồng bộ trạng thái Đã đăng nhập với Kho Hàng"
+                          label={
+                            <span className="text-[11px] font-medium text-slate-300">
+                              {isSlotAuthenticated(item.storageSlotId, item.storageAuthenticated) ? "Đã đăng nhập" : "Chưa ĐN"}
+                            </span>
+                          }
+                        />
+                      </>
+                    )}
+                    <button
+                      onClick={() => handleCopy(item.storageAccountInfo!, "storageAccount")}
+                      className="p-1 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors shrink-0"
                     title="Sao chép tài khoản liên kết"
                   >
                     {copiedKey === "storageAccount" ? (
@@ -246,6 +377,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
                       <Copy className="w-3.5 h-3.5" />
                     )}
                   </button>
+                  </div>
                 </div>
 
                 {/* Mật khẩu, 2FA, Mail dự phòng của Tài khoản LIÊN KẾT */}
