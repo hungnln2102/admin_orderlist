@@ -1,11 +1,17 @@
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { EVENTS, publishEventInTrx } = require("@/events");
+const { SUPPLIER_PAYMENT_STATUS } = require("@/constants/supplierStatus");
+const { ALLOCATION_TYPE } = require("@/constants/receiptStatus");
 const V_COLS = COLS.PACKAGE_TERM;
 const VP_COLS = COLS.TERM_PRICE;
 const SC_COLS = COLS.SUPPLIER_COST;
 const S_COLS = COLS.SUPPLIER;
 const P_COLS = COLS.PRODUCT;
 const G = COLS.PRODUCT_PACKAGE;
+const LOG_COLS = COLS.SUPPLIER_ORDER_COST_LOG;
+const O_COLS = COLS.ORDER_LIST;
+const PO_COLS = COLS.PURCHASE_ORDERS;
+const ALLOC_COLS = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
 
 const getSuppliersForVariant = async (variantId) => {
   const parsedId = parseInt(variantId, 10);
@@ -101,6 +107,61 @@ const addSupplierCost = async (variantId, supplierId, price) => withTransaction(
   return inserted;
 });
 
+const syncUnpaidSupplierCostLogsInTrx = async (trx, variantId, supplierId, costPrice) => {
+  if (!variantId || !supplierId || !Number.isFinite(costPrice) || costPrice <= 0) return 0;
+  const variantIdStr = String(variantId);
+  const variantIdNum = Number(variantId);
+
+  const unpaidLogs = await trx(`${TABLES.SUPPLIER_ORDER_COST_LOG} as l`)
+    .where(`l.${LOG_COLS.SUPPLY_ID}`, supplierId)
+    .where(`l.${LOG_COLS.NCC_PAYMENT_STATUS}`, SUPPLIER_PAYMENT_STATUS.UNPAID)
+    .where(`l.${LOG_COLS.IMPORT_COST}`, ">", 0)
+    .whereNotExists(function () {
+      this.select(trx.raw("1"))
+        .from(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS} as a`)
+        .where(`a.${ALLOC_COLS.ALLOCATION_TYPE}`, ALLOCATION_TYPE.SUPPLIER_ORDER)
+        .whereRaw("?? = ??::text", [`a.${ALLOC_COLS.TARGET_CODE}`, `l.${LOG_COLS.ID}`]);
+    })
+    .where((qb) => {
+      qb.whereExists(function () {
+        this.select(trx.raw("1"))
+          .from(`${TABLES.ORDER_LIST} as o`)
+          .whereRaw("?? = ??", [`o.${O_COLS.ID}`, `l.${LOG_COLS.ORDER_LIST_ID}`])
+          .where(`o.${O_COLS.ID_PRODUCT}`, variantIdStr);
+      }).orWhereExists(function () {
+        this.select(trx.raw("1"))
+          .from(`${TABLES.PURCHASE_ORDERS} as po`)
+          .whereRaw("?? = ??", [`po.${PO_COLS.ID}`, `l.${LOG_COLS.PURCHASE_ORDER_ID}`])
+          .where(`po.${PO_COLS.PRODUCT_ID}`, variantIdNum);
+      });
+    })
+    .forUpdate()
+    .select(`l.${LOG_COLS.ID}`, `l.${LOG_COLS.ORDER_LIST_ID}`, `l.${LOG_COLS.PURCHASE_ORDER_ID}`);
+
+  if (unpaidLogs.length === 0) return 0;
+
+  const logIds = unpaidLogs.map((item) => item[LOG_COLS.ID]);
+  await trx(TABLES.SUPPLIER_ORDER_COST_LOG)
+    .whereIn(LOG_COLS.ID, logIds)
+    .update({ [LOG_COLS.IMPORT_COST]: costPrice });
+
+  const salesOrderIds = [...new Set(unpaidLogs.map((item) => item[LOG_COLS.ORDER_LIST_ID]).filter(Boolean))];
+  if (salesOrderIds.length > 0) {
+    await trx(TABLES.ORDER_LIST)
+      .whereIn(O_COLS.ID, salesOrderIds)
+      .update({ [O_COLS.COST]: costPrice });
+  }
+
+  const purchaseOrderIds = [...new Set(unpaidLogs.map((item) => item[LOG_COLS.PURCHASE_ORDER_ID]).filter(Boolean))];
+  if (purchaseOrderIds.length > 0) {
+    await trx(TABLES.PURCHASE_ORDERS)
+      .whereIn(PO_COLS.ID, purchaseOrderIds)
+      .update({ [PO_COLS.PURCHASE_COST]: costPrice });
+  }
+
+  return unpaidLogs.length;
+};
+
 /**
  * Cập nhật giá nhập của Nhà Cung Cấp (NCC) (Event: SUPPLIER_COST_UPDATED)
  */
@@ -117,6 +178,13 @@ const updateSupplierCost = async (supplierCostId, price) => withTransaction(asyn
     .where({ [SC_COLS.ID]: scId })
     .update({ [SC_COLS.PRICE]: costPrice, [SC_COLS.UPDATED_AT]: trx.fn.now() });
 
+  const syncedUnpaidLogsCount = await syncUnpaidSupplierCostLogsInTrx(
+    trx,
+    row[SC_COLS.PACKAGE_TERM_ID],
+    row[SC_COLS.SUPPLIER_ID],
+    costPrice
+  );
+
   const supplier = await trx(TABLES.SUPPLIER).where({ [S_COLS.ID]: row[SC_COLS.SUPPLIER_ID] }).first();
   const formatMoney = (v) => new Intl.NumberFormat("vi-VN").format(v) + " ₫";
 
@@ -127,13 +195,14 @@ const updateSupplierCost = async (supplierCostId, price) => withTransaction(asyn
     supplier_name: supplier?.[S_COLS.SUPPLIER_NAME] || "",
     old_price: oldPrice,
     price: costPrice,
-    summary: `Cập nhật giá nhập NCC "${supplier?.[S_COLS.SUPPLIER_NAME] || row[SC_COLS.SUPPLIER_ID]}": ${formatMoney(oldPrice)} ➔ ${formatMoney(costPrice)}`,
+    synced_unpaid_logs_count: syncedUnpaidLogsCount,
+    summary: `Cập nhật giá nhập NCC "${supplier?.[S_COLS.SUPPLIER_NAME] || row[SC_COLS.SUPPLIER_ID]}": ${formatMoney(oldPrice)} ➔ ${formatMoney(costPrice)}${syncedUnpaidLogsCount > 0 ? ` (đã đồng bộ ${syncedUnpaidLogsCount} công nợ NCC chưa thanh toán)` : ""}`,
   };
 
   await publishEventInTrx(trx, { eventName: EVENTS.SUPPLIER_COST_UPDATED, aggregateType: "PRODUCT", aggregateId: row[SC_COLS.PACKAGE_TERM_ID], source: "PRODUCT", payload: supplierCostPayload });
-  await publishEventInTrx(trx, { eventName: EVENTS.PRODUCT_UPDATED, aggregateType: "PRODUCT", aggregateId: row[SC_COLS.PACKAGE_TERM_ID], source: "PRODUCT", payload: { id: row[SC_COLS.PACKAGE_TERM_ID], action: "UPDATE_SUPPLIER_COST", changed_fields: ["supplier_cost"], changes: { supplier_cost: { action: "UPDATE", supplier_cost_id: scId, old_price: oldPrice, price: costPrice } }, summary: supplierCostPayload.summary } });
+  await publishEventInTrx(trx, { eventName: EVENTS.PRODUCT_UPDATED, aggregateType: "PRODUCT", aggregateId: row[SC_COLS.PACKAGE_TERM_ID], source: "PRODUCT", payload: { id: row[SC_COLS.PACKAGE_TERM_ID], action: "UPDATE_SUPPLIER_COST", changed_fields: ["supplier_cost"], changes: { supplier_cost: { action: "UPDATE", supplier_cost_id: scId, old_price: oldPrice, price: costPrice, synced_unpaid_logs_count: syncedUnpaidLogsCount } }, summary: supplierCostPayload.summary } });
 
-  return { ...row, [SC_COLS.PRICE]: costPrice };
+  return { ...row, [SC_COLS.PRICE]: costPrice, synced_unpaid_logs_count: syncedUnpaidLogsCount };
 });
 
 /**
