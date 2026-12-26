@@ -219,6 +219,7 @@ export const FixedCostList: React.FC<Props> = ({
   };
 
   return (
+    <>
     <GlassCard className="!p-4 sm:!p-5 bg-slate-900/85 border-white/[0.07] rounded-2xl space-y-4">
       {!hideSummaryCards && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -591,6 +592,7 @@ export const FixedCostList: React.FC<Props> = ({
       )}
 
       {!hidePaymentHistory && <FixedCostPaymentHistory payments={payments} />}
+    </GlassCard>
 
       {/* Modals Chi phí cố định */}
       <FixedCostModal
@@ -637,6 +639,6 @@ export const FixedCostList: React.FC<Props> = ({
           />
         </>
       )}
-    </GlassCard>
+    </>
   );
 };
