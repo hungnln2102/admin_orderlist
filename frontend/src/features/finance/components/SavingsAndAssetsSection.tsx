@@ -768,6 +768,7 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
           targetName={vpbankTarget.name}
           initialAccountNumber={vpbankTarget.accountNumber}
           initialCardNumber={vpbankTarget.cardNumber}
+          onSaved={onRefresh}
           onClose={() => setVpbankTarget(null)}
         />
       )}

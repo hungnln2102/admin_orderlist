@@ -20,7 +20,7 @@ async function resolveTarget(connection, { targetKind, targetId }, lock = false)
     });
     const row = await (lock ? query.forUpdate() : query).first();
     if (!row || !isVpbankAccountRow(row)) throw invalid("VPBank bank account not found", 404);
-    return { column: M.LINKED_FINANCIAL_ACCOUNT_ID, id: row[A.ID], cardKind: "DEBIT_CARD" };
+    return { column: M.LINKED_FINANCIAL_ACCOUNT_ID, id: row[A.ID], cardKind: "DEBIT_CARD", accountRow: row };
   }
   if (!["CREDIT_CARD", "OVERDRAFT"].includes(targetKind)) throw invalid("Invalid VPBank profile type");
   const query = connection(TABLES.CREDIT_ACCOUNTS)
@@ -57,10 +57,21 @@ async function readInstrumentConfig(params) {
   const cards = rows.filter((row) => row[M.INSTRUMENT_KIND] === target.cardKind && row[M.MASKED_SUFFIX]);
   if (accounts.length > 1 || cards.length > 1) throw invalid("Multiple active VPBank identifiers require review", 409);
   const storedCard = cards[0]?.[M.MASKED_SUFFIX] || null;
-  return {
+  const baseResult = {
     accountNumber: accounts[0]?.[M.ACCOUNT_NUMBER] || null,
     cardNumber: /^\d{4}$/.test(storedCard || "") ? `*${storedCard}` : storedCard,
   };
+  if (params.targetKind === "PERSONAL_BANK_ACCOUNT" && target.accountRow) {
+    baseResult.currentBalance = Number(target.accountRow[A.BALANCE]);
+    baseResult.accountScope = target.accountRow[A.ACCOUNT_SCOPE];
+    baseResult.baseline = target.accountRow[A.BANK_MOVEMENT_CUTOVER_AT]
+      ? {
+          ...(target.accountRow[A.BANK_MOVEMENT_BASELINE] || {}),
+          cutoverAt: new Date(target.accountRow[A.BANK_MOVEMENT_CUTOVER_AT]).toISOString(),
+        }
+      : null;
+  }
+  return baseResult;
 }
 
 async function updateInstrumentConfig(params, body = {}) {

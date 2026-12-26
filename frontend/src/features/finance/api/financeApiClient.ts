@@ -1,5 +1,5 @@
 import { apiClient } from "@/shared/api/apiClient";
-import type { VpbankInstrumentConfig, VpbankInstrumentTargetKind } from "../types";
+import type { VpbankBaselineInfo, VpbankInstrumentConfig, VpbankInstrumentTargetKind } from "../types";
 
 async function ensureSuccess(response: Response, fallbackMessage: string): Promise<Response> {
   if (response.ok) return response;
@@ -61,4 +61,21 @@ export async function saveVpbankInstrumentConfig(targetKind: VpbankInstrumentTar
     await apiClient(`/api/finance/vpbank/instrument-config/${targetKind}/${targetId}`, { method: "PUT", body }),
     "Không thể lưu cấu hình VPBank",
   );
+}
+
+export async function activateVpbankBaseline(
+  accountId: number,
+  body: {
+    balance: number;
+    observedAt: string;
+    evidenceId: string;
+    lastReference?: string | null;
+  },
+): Promise<VpbankBaselineInfo> {
+  const response = await ensureSuccess(
+    await apiClient(`/api/finance/vpbank/accounts/${accountId}/baseline`, { method: "POST", body }),
+    "Không thể chốt baseline VPBank",
+  );
+  const payload = await response.json();
+  return payload.data;
 }

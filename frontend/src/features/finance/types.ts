@@ -61,9 +61,21 @@ export interface DebtDailyProgress {
   aheadAmount: number;
 }
 
+export interface VpbankBaselineInfo {
+  balance: number;
+  observedAt: string;
+  evidenceId: string;
+  verifiedBy: string;
+  lastReference?: string | null;
+  cutoverAt?: string;
+}
+
 export interface VpbankInstrumentConfig {
   accountNumber: string | null;
   cardNumber: string | null;
+  currentBalance?: number;
+  accountScope?: string;
+  baseline?: VpbankBaselineInfo | null;
 }
 
 export interface VpbankAppBalanceObservation {
