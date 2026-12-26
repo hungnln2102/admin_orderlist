@@ -46,60 +46,112 @@ function calculateOrderRemainingValue(order, baseAmount) {
   return Math.min(cost, Math.max(0, Math.round((cost / totalDays) * remainingDays)));
 }
 
-async function payOrderWithCredit(id, creditNoteId) {
+function resolveBaseOrderPrice(order) {
+  const p = Number(order?.price || 0);
+  const g = Number(order?.gross_selling_price || 0);
+  if (p > 0 && g > 0 && p > g && Math.round(p - g) >= 1 && Math.round(p - g) <= 100) {
+    return g;
+  }
+  if (p > 0 && g <= 0) {
+    const rem = Math.round(p) % 100;
+    if (rem >= 1 && rem <= 99) return p - rem;
+  }
+  return p;
+}
+
+async function payOrderWithCredit(id, creditNoteIdOrIds, { waiveSuffix = false } = {}) {
+  const rawIds = Array.isArray(creditNoteIdOrIds) ? creditNoteIdOrIds : [creditNoteIdOrIds];
+  const uniqueIds = [...new Set(rawIds.map((item) => Number(item)).filter((n) => Number.isSafeInteger(n) && n > 0))];
+  if (uniqueIds.length === 0) {
+    throw new Error("Thiếu mã credit hợp lệ.");
+  }
+
   return await withTransaction(async (trx) => {
     const order = await getOrderTable(trx).where({ id: Number(id) }).forUpdate().first();
     if (!order) throw new Error("Không tìm thấy đơn hàng.");
     assertNoPartialPayment(order);
 
-    const creditNote = await trx(TABLES.REFUND_CREDIT_NOTES).where({ id: Number(creditNoteId) }).forUpdate().first();
-    if (!creditNote) throw new Error("Không tìm thấy mã credit.");
-
-    const orderPrice = Number(order.price || 0);
-    const alreadyApplied = Number(order.credit_paid_amount || 0);
-    const remainingAmount = Math.max(0, orderPrice - alreadyApplied);
-    const availableAmount = Number(creditNote.available_amount || 0);
+    const lockedNotes = await trx(TABLES.REFUND_CREDIT_NOTES)
+      .whereIn("id", uniqueIds)
+      .orderBy("id", "asc")
+      .forUpdate();
+    const noteById = new Map(lockedNotes.map((row) => [Number(row.id), row]));
+    const orderedNotes = uniqueIds.map((noteId) => noteById.get(noteId)).filter(Boolean);
+    if (orderedNotes.length !== uniqueIds.length) {
+      throw new Error("Không tìm thấy mã credit.");
+    }
 
     if (![ORDER_STATUS.UNPAID, ORDER_STATUS.RENEW_REQUIRED].includes(order.status)) {
       throw new Error("Chỉ đơn chưa thanh toán hoặc cần gia hạn mới có thể thanh toán bằng credit.");
     }
 
-    if (!['OPEN', 'PARTIALLY_APPLIED'].includes(creditNote.status)) {
-      throw new Error("Credit không còn hiệu lực để thanh toán.");
+    for (const note of orderedNotes) {
+      if (!["OPEN", "PARTIALLY_APPLIED"].includes(note.status)) {
+        throw new Error(`Credit ${note.credit_code} không còn hiệu lực để thanh toán.`);
+      }
     }
 
-    if (orderPrice <= 0) {
+    const fullPrice = Number(order.price || 0);
+    const basePrice = resolveBaseOrderPrice(order);
+    const alreadyApplied = Number(order.credit_paid_amount || 0);
+    const fullRemaining = Math.max(0, fullPrice - alreadyApplied);
+    const baseRemaining = Math.max(0, basePrice - alreadyApplied);
+
+    if (fullPrice <= 0) {
       throw new Error("Số tiền đơn hàng phải lớn hơn 0 để thanh toán bằng credit.");
     }
 
-    if (remainingAmount <= 0) {
+    if (fullRemaining <= 0) {
       throw new Error("Đơn hàng đã đủ số tiền Credit trước đó.");
     }
 
-    const appliedAmount = Math.min(availableAmount, remainingAmount);
-    if (appliedAmount <= 0) {
+    const totalAvailable = orderedNotes.reduce(
+      (sum, note) => sum + Math.max(0, Number(note.available_amount || 0)),
+      0
+    );
+    if (totalAvailable <= 0) {
       throw new Error("Credit không còn số dư khả dụng.");
     }
 
-    await trx(TABLES.REFUND_CREDIT_APPLICATIONS).insert({
-      credit_note_id: creditNote.id,
-      target_order_list_id: order.id,
-      target_order_code: order.id_order,
-      applied_amount: appliedAmount,
-      note: `Thanh toán đơn #${order.id_order} bằng credit ${creditNote.credit_code}`,
-      applied_by: 'ADMIN',
-      applied_at: trx.raw('clock_timestamp()'),
-    });
+    const shouldWaiveSuffix = Boolean(waiveSuffix) && baseRemaining > 0 && totalAvailable >= baseRemaining;
+    const remainingAmount = shouldWaiveSuffix ? baseRemaining : fullRemaining;
 
-    const newAvailable = availableAmount - appliedAmount;
-    const newStatus = newAvailable <= 0 ? 'FULLY_APPLIED' : 'PARTIALLY_APPLIED';
-    await trx(TABLES.REFUND_CREDIT_NOTES)
-      .where({ id: creditNote.id })
-      .update({
-        available_amount: newAvailable,
-        status: newStatus,
-        updated_at: db.fn.now(),
+    let remainingToCover = remainingAmount;
+    let appliedAmount = 0;
+
+    for (const creditNote of orderedNotes) {
+      if (remainingToCover <= 0) break;
+      const availableAmount = Math.max(0, Number(creditNote.available_amount || 0));
+      const deduct = Math.min(availableAmount, remainingToCover);
+      if (deduct <= 0) continue;
+
+      await trx(TABLES.REFUND_CREDIT_APPLICATIONS).insert({
+        credit_note_id: creditNote.id,
+        target_order_list_id: order.id,
+        target_order_code: order.id_order,
+        applied_amount: deduct,
+        note: `Thanh toán đơn #${order.id_order} bằng credit ${creditNote.credit_code}`,
+        applied_by: "ADMIN",
+        applied_at: trx.raw("clock_timestamp()"),
       });
+
+      const newAvailable = availableAmount - deduct;
+      const newStatus = newAvailable <= 0 ? "FULLY_APPLIED" : "PARTIALLY_APPLIED";
+      await trx(TABLES.REFUND_CREDIT_NOTES)
+        .where({ id: creditNote.id })
+        .update({
+          available_amount: newAvailable,
+          status: newStatus,
+          updated_at: db.fn.now(),
+        });
+
+      appliedAmount += deduct;
+      remainingToCover -= deduct;
+    }
+
+    if (appliedAmount <= 0) {
+      throw new Error("Credit không còn số dư khả dụng.");
+    }
 
     const isRenewal = isRenewalOrder(order.status);
     const totalCreditPaid = alreadyApplied + appliedAmount;

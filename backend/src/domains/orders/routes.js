@@ -106,14 +106,19 @@ function createOrdersRouter(purchase = false) {
       }
     });
 
-    // POST /api/orders/:id/pay-credit - Thanh toán bằng Credit
+    // POST /api/orders/:id/pay-credit - Thanh toán bằng Credit (hỗ trợ 1 hoặc nhiều mã credit + bỏ qua suffix)
     router.post("/:id/pay-credit", async (req, res) => {
       try {
-        const { credit_note_id } = req.body;
-        if (!credit_note_id) {
+        const { credit_note_id, credit_note_ids, waive_suffix } = req.body || {};
+        const targets = Array.isArray(credit_note_ids) && credit_note_ids.length > 0
+          ? credit_note_ids
+          : credit_note_id;
+        if (!targets || (Array.isArray(targets) && targets.length === 0)) {
           return res.status(400).json({ error: "Thiếu mã credit_note_id." });
         }
-        const updated = await orderService.payOrderWithCredit(req.params.id, credit_note_id);
+        const updated = await orderService.payOrderWithCredit(req.params.id, targets, {
+          waiveSuffix: Boolean(waive_suffix),
+        });
         res.json({ success: true, data: updated });
       } catch (err) {
         console.error("[Orders API] Lỗi thanh toán bằng credit:", err);

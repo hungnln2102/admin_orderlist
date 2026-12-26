@@ -130,10 +130,19 @@ export const ordersApiClient = {
     return data;
   },
 
-  async payOrderWithCredit(id: number | string, creditNoteId: number | string): Promise<Order> {
+  async payOrderWithCredit(
+    id: number | string,
+    creditNoteIds: number | string | Array<number | string>,
+    options?: { waiveSuffix?: boolean },
+  ): Promise<Order> {
+    const ids = Array.isArray(creditNoteIds) ? creditNoteIds : [creditNoteIds];
     const res = await apiClient(apiEndpoints.orderPayCredit(id), {
       method: "POST",
-      body: { credit_note_id: creditNoteId },
+      body: {
+        credit_note_id: ids[0],
+        credit_note_ids: ids,
+        waive_suffix: Boolean(options?.waiveSuffix),
+      },
     });
     const data = await res.json();
     if (!res.ok) {
