@@ -208,6 +208,54 @@ async function createOrder(payload, purchase = false) {
       newOrderData.id_product = termId;
     }
 
+    const checkDuplicateActive = payload.prevent_duplicate_active_order === true
+      || payload.prevent_duplicate_active_purchase === true;
+    if (checkDuplicateActive) {
+      const normalizedInfo = String(newOrderData.information_order || "").trim().toLowerCase();
+      if (isMavn) {
+        const P_COLS = COLS.PURCHASE_ORDERS;
+        if (newOrderData.id_product == null || newOrderData.supply_id == null || !normalizedInfo) {
+          throw Object.assign(
+            new Error("Đơn nhập hàng cần có đủ sản phẩm, thông tin đơn và NCC để đối chiếu trước khi tạo lại."),
+            { statusCode: 400 }
+          );
+        }
+        const duplicate = await trx(TABLES.PURCHASE_ORDERS)
+          .whereNotIn(P_COLS.STATUS, [ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED])
+          .where(P_COLS.PRODUCT_ID, newOrderData.id_product)
+          .where(P_COLS.SUPPLIER_ID, newOrderData.supply_id)
+          .whereRaw("LOWER(BTRIM(COALESCE(??, ''))) = ?", [P_COLS.ORDER_INFO, normalizedInfo])
+          .first(P_COLS.ID, P_COLS.ORDER_CODE);
+        if (duplicate) {
+          throw Object.assign(
+            new Error(`Đơn nhập hàng trùng sản phẩm, thông tin đơn và NCC đã tồn tại ở bảng Nhập Hàng (#${duplicate[P_COLS.ORDER_CODE]}).`),
+            { statusCode: 409 }
+          );
+        }
+      } else {
+        const normalizedCustomer = String(newOrderData.customer || "").trim().toLowerCase();
+        if (newOrderData.id_product == null || newOrderData.supply_id == null || !normalizedInfo || !normalizedCustomer) {
+          throw Object.assign(
+            new Error("Đơn hàng cần có đủ sản phẩm, NCC, thông tin đơn và khách hàng để đối chiếu trước khi tạo lại."),
+            { statusCode: 400 }
+          );
+        }
+        const duplicate = await getOrderTable(trx, false)
+          .whereNotIn(O_COLS.STATUS, [ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED])
+          .where(O_COLS.ID_PRODUCT, newOrderData.id_product)
+          .where(O_COLS.SUPPLY_ID, newOrderData.supply_id)
+          .whereRaw("LOWER(BTRIM(COALESCE(??, ''))) = ?", [O_COLS.INFORMATION_ORDER, normalizedInfo])
+          .whereRaw("LOWER(BTRIM(COALESCE(??, ''))) = ?", [O_COLS.CUSTOMER, normalizedCustomer])
+          .first(O_COLS.ID, O_COLS.ID_ORDER);
+        if (duplicate) {
+          throw Object.assign(
+            new Error(`Đơn hàng trùng sản phẩm, NCC, thông tin đơn và khách hàng đã tồn tại (#${duplicate[O_COLS.ID_ORDER]}).`),
+            { statusCode: 409 }
+          );
+        }
+      }
+    }
+
     const warehouseTag = typeof payload.warehouse_variant_tag === "string"
       ? payload.warehouse_variant_tag.trim() : "";
     if (isMavn && (payload.save_to_warehouse === true || payload.save_to_package === true)) {

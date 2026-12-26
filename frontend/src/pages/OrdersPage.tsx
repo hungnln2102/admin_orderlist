@@ -120,6 +120,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   // Form states
   const [formData, setFormData] = useState<OrderFormData>(DEFAULT_FORM_DATA);
   const [isCustomPriceMode, setIsCustomPriceMode] = useState<boolean>(false);
+  const [recreatingOrderId, setRecreatingOrderId] = useState<number | null>(null);
 
   const handleMarkPaid = async (order: Order) => {
     try {
@@ -463,6 +464,84 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
     setIsDeleteModalOpen(true);
   };
 
+  const handleRecreateOrder = async (row: Order) => {
+    if (recreatingOrderId !== null) return;
+    setRecreatingOrderId(row.id);
+    try {
+      const isImport = isPurchaseOrder(row);
+      const [order] = await Promise.all([
+        isImport ? ordersApiClient.getOrderById(row) : row,
+        ensureOrderCatalog(),
+      ]);
+
+      const prodIdOrName = order.id_product ? String(order.id_product) : "";
+      const pId = Number(prodIdOrName);
+      const matchedProd = productsCatalog.find(
+        (p) =>
+          (!isNaN(pId) && Number(p.id) === pId) ||
+          String(p.id) === prodIdOrName ||
+          (p.package_product && p.package_product.toLowerCase() === prodIdOrName.toLowerCase()) ||
+          p.san_pham.toLowerCase() === prodIdOrName.toLowerCase()
+      );
+
+      const matchedSupplier = allSuppliersCatalog.find(
+        (s) => String(s.id) === String(order.supply_id) || (s.supplier_name || s.ncc_name) === order.supply_id
+      );
+      const resolvedSupplierName =
+        (order.supplier_name && order.supplier_name.trim() && !/^\d+$/.test(order.supplier_name) ? order.supplier_name : null) ||
+        (matchedSupplier ? (matchedSupplier.supplier_name || matchedSupplier.ncc_name) : null) ||
+        (order.supply_id ? String(order.supply_id) : "");
+
+      const today = formatDateYYYYMMDD(new Date());
+      const duration = calculateExpirationDateFromStart(
+        today,
+        matchedProd ?? null,
+        Number(order.days || 365)
+      );
+
+      const prefix = isImport ? ORDER_PREFIX.MAVN : getOrderPrefixConfig(order.id_order).prefix;
+      const generatedCode = `${prefix}${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+      const basePrice = Number(order.gross_selling_price || order.price || 0);
+      const baseCost = Number(order.cost || 0);
+
+      const payload: Record<string, any> = {
+        order_kind: isImport ? "purchase" : "sales",
+        order_prefix: prefix,
+        id_order: generatedCode,
+        id_product: matchedProd ? String(matchedProd.id) : prodIdOrName,
+        supply_id: resolvedSupplierName,
+        customer: isImport ? (order.customer || "Mavryk") : (order.customer || "Khách Hàng"),
+        contact: order.contact || "",
+        information_order: order.information_order || "",
+        slot: "",
+        price: isImport ? baseCost : basePrice,
+        gross_selling_price: isImport ? 0 : basePrice,
+        cost: baseCost,
+        status: isImport ? ORDER_STATUS.PAID : ORDER_STATUS.UNPAID,
+        payment_method: order.payment_method || "bank",
+        note: order.note || "",
+        days: duration.days,
+        order_date: today,
+        expired_at: duration.expired_at,
+        save_to_warehouse: false,
+        save_to_package: false,
+        prevent_duplicate_active_order: true,
+      };
+
+      const createdOrder = await ordersApiClient.createOrder(payload);
+      notify.success(`Đã tạo lại đơn mới #${createdOrder?.id_order || generatedCode}!`, "Tạo Lại Đơn");
+      refreshOrders();
+      if (createdOrder && createdOrder.id_order) {
+        setSelectedOrder(createdOrder);
+        setIsViewModalOpen(true);
+      }
+    } catch (err: any) {
+      notify.error(err?.message || "Tạo lại đơn thất bại", "Lỗi Tạo Lại Đơn");
+    } finally {
+      setRecreatingOrderId(null);
+    }
+  };
+
   const handleCreateSubmit = async (
     e: React.FormEvent,
     keyRuleSelection?: { variantId: number; supplierId: number; key: string },
@@ -648,6 +727,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
         onCompleteOrder={handleCompleteOrder}
         onPayWithCredit={handleOpenPayWithCredit}
         onRenewOrder={handleRenewOrder}
+        onRecreateOrder={handleRecreateOrder}
+        recreatingOrderId={recreatingOrderId}
         onIssueKey={handleIssueKey}
         issuingKeyOrderId={issuingKeyOrderId}
       />

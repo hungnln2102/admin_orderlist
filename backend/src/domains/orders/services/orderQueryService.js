@@ -627,11 +627,79 @@ async function getOrders({ page = 1, limit = 20, search = "", status = "", tab =
       order_kind ASC
     `);
   }
+async function attachExpiredActiveDuplicateInfo(orders, trx) {
+  if (!orders || orders.length === 0) return orders;
+  const queryDb = trx || db;
+  const expiredOrders = orders.filter((o) => o.status === ORDER_STATUS.EXPIRED);
+  if (expiredOrders.length === 0) return orders;
+
+  const P = COLS.PURCHASE_ORDERS;
+  const expiredPurchases = expiredOrders.filter((o) => o.order_kind === "purchase");
+  const expiredSales = expiredOrders.filter((o) => o.order_kind !== "purchase");
+
+  const purchaseMap = new Map();
+  if (expiredPurchases.length > 0) {
+    const productIds = [...new Set(expiredPurchases.map((o) => Number(o.id_product)).filter((n) => Number.isFinite(n) && n > 0))];
+    if (productIds.length > 0) {
+      const activePurchases = await queryDb(TABLES.PURCHASE_ORDERS)
+        .whereNotIn(P.STATUS, [ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED])
+        .whereIn(P.PRODUCT_ID, productIds)
+        .select(P.ORDER_CODE, P.PRODUCT_ID, P.SUPPLIER_ID, P.ORDER_INFO);
+      for (const row of activePurchases) {
+        const info = String(row[P.ORDER_INFO] || "").trim().toLowerCase();
+        if (row[P.PRODUCT_ID] != null && row[P.SUPPLIER_ID] != null && info) {
+          const key = `${row[P.PRODUCT_ID]}|${row[P.SUPPLIER_ID]}|${info}`;
+          if (!purchaseMap.has(key)) purchaseMap.set(key, row[P.ORDER_CODE]);
+        }
+      }
+    }
+  }
+
+  const salesMap = new Map();
+  if (expiredSales.length > 0) {
+    const productIds = [...new Set(expiredSales.map((o) => String(o.id_product ?? "").trim()).filter(Boolean))];
+    if (productIds.length > 0) {
+      const activeSales = await orderTable(queryDb, false)
+        .whereNotIn(O_COLS.STATUS, [ORDER_STATUS.CANCELED, ORDER_STATUS.EXPIRED])
+        .whereIn(O_COLS.ID_PRODUCT, productIds)
+        .select(O_COLS.ID_ORDER, O_COLS.ID_PRODUCT, O_COLS.SUPPLY_ID, O_COLS.INFORMATION_ORDER, O_COLS.CUSTOMER);
+      for (const row of activeSales) {
+        const info = String(row[O_COLS.INFORMATION_ORDER] || "").trim().toLowerCase();
+        const customer = String(row[O_COLS.CUSTOMER] || "").trim().toLowerCase();
+        if (row[O_COLS.ID_PRODUCT] != null && row[O_COLS.SUPPLY_ID] != null && info && customer) {
+          const key = `${String(row[O_COLS.ID_PRODUCT]).trim()}|${row[O_COLS.SUPPLY_ID]}|${info}|${customer}`;
+          if (!salesMap.has(key)) salesMap.set(key, row[O_COLS.ID_ORDER]);
+        }
+      }
+    }
+  }
+
+  return orders.map((order) => {
+    if (order.status !== ORDER_STATUS.EXPIRED) return order;
+    const info = String(order.information_order || "").trim().toLowerCase();
+    let matchedCode = null;
+    if (order.order_kind === "purchase") {
+      if (order.id_product != null && order.supply_id != null && info) {
+        matchedCode = purchaseMap.get(`${Number(order.id_product)}|${order.supply_id}|${info}`) || null;
+      }
+    } else {
+      const customer = String(order.customer || "").trim().toLowerCase();
+      if (order.id_product != null && order.supply_id != null && info && customer) {
+        matchedCode = salesMap.get(`${String(order.id_product).trim()}|${order.supply_id}|${info}|${customer}`) || null;
+      }
+    }
+    return { ...order, active_duplicate_order_code: matchedCode };
+  });
+}
+
   const orders = await ordersQuery.limit(limit).offset(offset);
   const enrichedOrders = await attachBatchSupplierAndQrInfo(orders);
+  const finalOrders = tab === "expired"
+    ? await attachExpiredActiveDuplicateInfo(enrichedOrders)
+    : enrichedOrders;
 
   return {
-    data: enrichedOrders,
+    data: finalOrders,
     pagination: {
       total,
       page: Number(page),

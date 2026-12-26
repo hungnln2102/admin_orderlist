@@ -54,6 +54,7 @@ export interface Order extends Partial<OrderPaymentSummary> {
   };
   is_variant_inactive?: boolean;
   can_issue_key?: boolean;
+  active_duplicate_order_code?: string | null;
 }
 
 export function isPurchaseOrder(order: Pick<Order, "order_kind">): boolean {

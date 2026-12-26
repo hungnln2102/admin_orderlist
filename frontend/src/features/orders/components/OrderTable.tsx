@@ -46,6 +46,8 @@ interface OrderTableProps {
   onMarkPaid?: (order: Order) => void;
   onPayWithCredit?: (order: Order) => void;
   onCompleteOrder?: (order: Order) => void;
+  onRecreateOrder?: (order: Order) => void;
+  recreatingOrderId?: number | null;
   onIssueKey?: (order: Order) => void;
   issuingKeyOrderId?: number | null;
 }
@@ -69,6 +71,8 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   onMarkPaid,
   onPayWithCredit,
   onCompleteOrder,
+  onRecreateOrder,
+  recreatingOrderId,
   onIssueKey,
   issuingKeyOrderId,
 }) => {
@@ -115,17 +119,40 @@ export const OrderTable: React.FC<OrderTableProps> = ({
           : "border-rose-500/40 bg-rose-500/15 text-rose-300 font-semibold";
 
   const renderMobileWorkflowButtons = (order: Order, isMavn: boolean) => {
+    const isExpiredOrder =
+      (activeTab === "expired" ||
+        order.status === ORDER_STATUS.EXPIRED ||
+        order.status === "EXPIRED" ||
+        order.status === "Hết Hạn") &&
+      order.status !== ORDER_STATUS.PAID &&
+      order.status !== ORDER_STATUS.CANCELED;
+
+    if (isExpiredOrder) {
+      if (order.active_duplicate_order_code) {
+        return null;
+      }
+      return (
+        onRecreateOrder && (
+          <button
+            type="button"
+            disabled={recreatingOrderId === order.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRecreateOrder(order);
+            }}
+            className="rounded-lg bg-gradient-to-r from-cyan-600 to-blue-700 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-50"
+          >
+            {recreatingOrderId === order.id ? "Đang tạo lại..." : "Tạo lại đơn"}
+          </button>
+        )
+      );
+    }
+
     if (order.has_partial_payment) {
       return <span className="mr-auto text-xs text-amber-300">Còn thiếu {formatMoney(Number(order.remaining_amount))}</span>;
     }
     const isMavnRenewable =
-      isMavn &&
-      (order.status === ORDER_STATUS.RENEW_REQUIRED ||
-        order.status === "EXPIRED" ||
-        order.status === "Hết Hạn" ||
-        activeTab === "expired") &&
-      order.status !== ORDER_STATUS.PAID &&
-      order.status !== ORDER_STATUS.CANCELED;
+      isMavn && order.status === ORDER_STATUS.RENEW_REQUIRED;
 
     if (isMavnRenewable) {
       return (
@@ -462,13 +489,33 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                   </button>
                                 )}
                                 {(() => {
-                                  const isMavnRenewable = isMavn && (
-                                    order.status === ORDER_STATUS.RENEW_REQUIRED ||
+                                  const isExpiredOrder = (
+                                    activeTab === "expired" ||
                                     order.status === ORDER_STATUS.EXPIRED ||
                                     order.status === "EXPIRED" ||
-                                    order.status === "Hết Hạn" ||
-                                    activeTab === "expired"
+                                    order.status === "Hết Hạn"
                                   ) && order.status !== ORDER_STATUS.PAID && order.status !== ORDER_STATUS.CANCELED;
+
+                                  if (isExpiredOrder) {
+                                    if (order.active_duplicate_order_code) {
+                                      return null;
+                                    }
+                                    return (
+                                      onRecreateOrder && (
+                                        <button
+                                          type="button"
+                                          disabled={recreatingOrderId === order.id}
+                                          onClick={() => onRecreateOrder(order)}
+                                          className="px-4 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 rounded-full shadow-md shadow-cyan-900/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                                        >
+                                          {recreatingOrderId === order.id ? "Đang tạo lại..." : "Tạo lại đơn"}
+                                        </button>
+                                      )
+                                    );
+                                  }
+
+                                  const isMavnRenewable = isMavn &&
+                                    order.status === ORDER_STATUS.RENEW_REQUIRED;
 
                                   if (isMavnRenewable) {
                                     return (
