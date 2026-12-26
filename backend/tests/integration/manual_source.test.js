@@ -33,7 +33,12 @@ test('manual slot source, Pro/Plus validation, shared resources, source changes 
     await resources.setSourceTagsInTrx(trx, sources[1].slot.id, [plus.id, quota.id]);
     const config = { enabled: true, autoCreateKey: true, slots: 1, tagId: pro.id, manageResource: false };
     await resources.savePackageRule(group.id, config);
-    await assert.rejects(resources.savePackageRule(group.id, { ...config, tagId: quota.id }), /tag dịch vụ/);
+    const inheritedRule = await resources.savePackageRule(group.id, { enabled: true, autoCreateKey: true, slots: 1, tagId: quota.id });
+    assert.equal(inheritedRule.tag_id, quota.id);
+    assert.equal(inheritedRule.resource_key, 'storage');
+    assert.equal(inheritedRule.unit, 'GB');
+    assert.equal(Number(inheritedRule.amount), 5000);
+    await resources.savePackageRule(group.id, config);
     const [order] = await trx(T.ORDER_LIST).insert({ id_order: `MANUAL-${token}`, id_product: term.id,
       information_order: sources[0].account.account_username, slot: '', customer: 'Manual fixture', status: 'PAID', expired_at: '2099-01-01' }).returning('*');
     await allocation.syncOrderInTrx(trx, order);
