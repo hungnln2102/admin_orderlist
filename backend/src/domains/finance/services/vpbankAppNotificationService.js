@@ -396,7 +396,34 @@ async function applyVpbankBankMovementInTrx(trx, accountId, normalized) {
   const occurredAt = new Date(normalized.occurredAt);
   if (!Number.isFinite(occurredAt.getTime()) || !Number.isSafeInteger(normalized.amount) || normalized.amount <= 0
       || !["INFLOW", "OUTFLOW"].includes(normalized.direction) || !normalized.businessKey) return reject("INVALID_MOVEMENT");
-  if (!account[A.BANK_MOVEMENT_CUTOVER_AT] || !Number.isSafeInteger(account[A.BANK_MOVEMENT_BASELINE]?.balance)) return reject("BASELINE_REQUIRED", accountId);
+  if (!account[A.BANK_MOVEMENT_CUTOVER_AT] || !Number.isSafeInteger(account[A.BANK_MOVEMENT_BASELINE]?.balance)) {
+    const currentBalance = Math.round(Number(account[A.BALANCE]));
+    if (source !== VPBANK_SOURCE || !Number.isSafeInteger(normalized.balance) || !Number.isSafeInteger(currentBalance)) {
+      return reject("BASELINE_REQUIRED", accountId);
+    }
+    const cutoverAt = new Date(occurredAt.getTime() - 1);
+    const baseline = {
+      balance: currentBalance,
+      observedAt: cutoverAt.toISOString(),
+      evidenceId: normalized.businessKey,
+      verifiedBy: "AUTO_VPBANK_APP",
+      lastReference: normalized.bankReference ?? null,
+    };
+    await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, accountId).update({
+      [A.BANK_MOVEMENT_CUTOVER_AT]: cutoverAt,
+      [A.BANK_MOVEMENT_BASELINE]: baseline,
+    });
+    account[A.BANK_MOVEMENT_CUTOVER_AT] = cutoverAt;
+    account[A.BANK_MOVEMENT_BASELINE] = baseline;
+    await publishEventInTrx(trx, {
+      eventName: EVENTS.FINANCIAL_ACCOUNT_MUTATED,
+      aggregateType: "FINANCIAL_ACCOUNT",
+      aggregateId: accountId,
+      action: "VPBANK_BASELINE_VERIFIED",
+      source: VPBANK_SOURCE,
+      payload: { accountId, ...baseline },
+    });
+  }
   if (occurredAt <= new Date(account[A.BANK_MOVEMENT_CUTOVER_AT])) return reject("BEFORE_CUTOVER_REVIEW", accountId);
   const { findMovement, reconcileMovement, movementEvidence } = require("./vpbankBankMovementEvidence");
   const evidence = movementEvidence(normalized, source, occurredAt);
