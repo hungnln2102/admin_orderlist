@@ -10,6 +10,8 @@ import {
   FileText,
   Loader2,
   ChevronLeft,
+  Copy,
+  Check,
 } from "lucide-react";
 import { SupplierItem, SupplierCostLogItem } from "../types";
 
@@ -45,6 +47,9 @@ interface SupplierOverviewTableProps {
   onSelectDetail: (id: number) => void;
   onOpenEditModal: (supplier: SupplierItem) => void;
   onConfirmDelete: (supplier: SupplierItem) => void;
+  onCopyUnpaidOrderInfos?: (supplier: SupplierItem) => void;
+  copyingUnpaidSupplierId?: number | null;
+  copiedUnpaidSupplierId?: number | null;
 }
 
 export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
@@ -63,6 +68,9 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
   onSelectDetail,
   onOpenEditModal,
   onConfirmDelete,
+  onCopyUnpaidOrderInfos,
+  copyingUnpaidSupplierId,
+  copiedUnpaidSupplierId,
 }) => {
   return (
     <div className="w-full">
@@ -333,7 +341,29 @@ export const SupplierOverviewTable: React.FC<SupplierOverviewTableProps> = ({
                                         <tr>
                                           <th className="py-2.5 px-3 text-center">STT</th>
                                           <th className="py-2.5 px-4">MÃ ĐƠN HÀNG</th>
-                                          <th className="py-2.5 px-4">THÔNG TIN ĐƠN HÀNG</th>
+                                          <th className="py-2.5 px-4">
+                                            <div className="flex items-center gap-2">
+                                              <span>THÔNG TIN ĐƠN HÀNG</span>
+                                              {onCopyUnpaidOrderInfos && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => onCopyUnpaidOrderInfos(s)}
+                                                  disabled={copyingUnpaidSupplierId === s.id}
+                                                  title="Sao chép toàn bộ thông tin đơn hàng Chưa Thanh Toán"
+                                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[10px] font-semibold normal-case tracking-normal transition-colors cursor-pointer disabled:opacity-50"
+                                                >
+                                                  {copyingUnpaidSupplierId === s.id ? (
+                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                  ) : copiedUnpaidSupplierId === s.id ? (
+                                                    <Check className="w-3 h-3 text-emerald-400" />
+                                                  ) : (
+                                                    <Copy className="w-3 h-3" />
+                                                  )}
+                                                  <span>{copiedUnpaidSupplierId === s.id ? "Đã chép" : "Chép chưa TT"}</span>
+                                                </button>
+                                              )}
+                                            </div>
+                                          </th>
                                           <th className="py-2.5 px-4 text-right">CHI PHÍ / CÔNG NỢ</th>
                                           <th className="py-2.5 px-4 text-center">TRẠNG THÁI TT</th>
                                           <th className="py-2.5 px-4 text-center">NGÀY GHI NHẬN</th>

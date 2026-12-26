@@ -60,6 +60,8 @@ export const SuppliersPage: React.FC = () => {
   });
 
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [copyingUnpaidSupplierId, setCopyingUnpaidSupplierId] = useState<number | null>(null);
+  const [copiedUnpaidSupplierId, setCopiedUnpaidSupplierId] = useState<number | null>(null);
 
   const formatCurrency = (val: number) => {
     if (!val || isNaN(val)) return "0 ₫";
@@ -359,6 +361,70 @@ export const SuppliersPage: React.FC = () => {
     }
   };
 
+  const handleCopyUnpaidOrderInfos = async (supplier: SupplierItem) => {
+    if (copyingUnpaidSupplierId !== null) return;
+    setCopyingUnpaidSupplierId(supplier.id);
+    try {
+      const firstRes = await apiClient(
+        `/api/suppliers/cost-logs?supplierId=${supplier.id}&outstandingOnly=true&limit=100&page=1`
+      );
+      const firstData = await firstRes.json();
+      if (!firstRes.ok) {
+        throw new Error(firstData.error || "Không thể tải danh sách đơn Chưa Thanh Toán.");
+      }
+
+      const allLogs: SupplierCostLogItem[] = [...(firstData.data || [])];
+      const totalPages = Number(firstData.pagination?.totalPages || 1);
+      if (totalPages > 1) {
+        const restResponses = await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, index) =>
+            apiClient(
+              `/api/suppliers/cost-logs?supplierId=${supplier.id}&outstandingOnly=true&limit=100&page=${index + 2}`
+            ).then((r) => r.json())
+          )
+        );
+        restResponses.forEach((pageData) => {
+          if (Array.isArray(pageData?.data)) {
+            allLogs.push(...pageData.data);
+          }
+        });
+      }
+
+      const lines = allLogs
+        .map((item) => String(item.information_order || "").trim())
+        .filter(Boolean);
+
+      if (lines.length === 0) {
+        notify.warning(`Nhà cung cấp ${supplier.supplier_name} không có thông tin đơn Chưa Thanh Toán để sao chép.`);
+        return;
+      }
+
+      const textToCopy = lines.join("\n");
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = textToCopy;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+
+      setCopiedUnpaidSupplierId(supplier.id);
+      setTimeout(() => {
+        setCopiedUnpaidSupplierId((prev) => (prev === supplier.id ? null : prev));
+      }, 2000);
+      notify.success(`Đã sao chép ${lines.length} thông tin đơn Chưa Thanh Toán của ${supplier.supplier_name}!`);
+    } catch (err: any) {
+      notify.error(err?.message || "Không thể sao chép danh sách đơn Chưa Thanh Toán.", "Lỗi Sao Chép");
+    } finally {
+      setCopyingUnpaidSupplierId(null);
+    }
+  };
+
   const unpaidSuppliersCount = useMemo(
     () => suppliers.filter((s) => Number(s.total_debt || 0) > 0).length,
     [suppliers]
@@ -417,6 +483,9 @@ export const SuppliersPage: React.FC = () => {
             });
           }}
           onConfirmDelete={(s) => setDeletingSupplier(s)}
+          onCopyUnpaidOrderInfos={handleCopyUnpaidOrderInfos}
+          copyingUnpaidSupplierId={copyingUnpaidSupplierId}
+          copiedUnpaidSupplierId={copiedUnpaidSupplierId}
         />
       </div>
 
