@@ -11,7 +11,7 @@ import {
   X,
   CalendarHeart,
 } from "lucide-react";
-import { CustomSelect, GlassCard, ToggleSwitch } from "@/shared/components";
+import { CustomSelect, DateInputVN, ToggleSwitch } from "@/shared/components";
 import type {
   ThemeBackgroundMode,
   ThemeScheduleConfig,
@@ -34,18 +34,21 @@ const SEASON_FILTERS: Array<{ id: SeasonFilter; label: string }> = [
   { id: "modern", label: "Cyber" },
 ];
 
-const SEASON_LABELS: Record<string, { label: string; months: string }> = {
-  spring: { label: "Mùa Xuân", months: "Tháng 1 – 3" },
-  summer: { label: "Mùa Hạ", months: "Tháng 4 – 6" },
-  autumn: { label: "Mùa Thu", months: "Tháng 7 – 9" },
-  winter: { label: "Mùa Đông", months: "Tháng 10 – 12" },
+const SEASON_LABELS: Record<
+  string,
+  { label: string; months: string; icon: string }
+> = {
+  spring: { label: "Mùa Xuân", months: "Tháng 1 – 3", icon: "🌸" },
+  summer: { label: "Mùa Hạ", months: "Tháng 4 – 6", icon: "☀️" },
+  autumn: { label: "Mùa Thu", months: "Tháng 7 – 9", icon: "🍁" },
+  winter: { label: "Mùa Đông", months: "Tháng 10 – 12", icon: "❄️" },
 };
 
 const INTERVAL_PRESETS = [
-  { days: 7, label: "7 ngày (Mỗi tuần)" },
-  { days: 14, label: "14 ngày (2 tuần)" },
-  { days: 30, label: "30 ngày (Mỗi tháng)" },
-  { days: 91, label: "91 ngày (4 lượt / năm)" },
+  { days: 7, label: "7 ngày" },
+  { days: 14, label: "14 ngày" },
+  { days: 30, label: "30 ngày" },
+  { days: 91, label: "91 ngày" },
 ];
 
 export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
@@ -139,102 +142,91 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
     }));
   };
 
+  const MODE_ITEMS: Array<{
+    id: ThemeBackgroundMode;
+    title: string;
+    desc: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      id: "fixed_default",
+      title: "Cố định cả năm",
+      desc: "Chạy cố định 1 giao diện duy nhất quanh năm.",
+      icon: Lock,
+    },
+    {
+      id: "cycle_loop",
+      title: "Theo chu kỳ xoay vòng",
+      desc: "Chọn nhiều theme và tự xoay vòng mỗi N ngày.",
+      icon: Repeat,
+    },
+    {
+      id: "seasonal_4seasons",
+      title: "Cố định theo 4 mùa",
+      desc: "Gán 4 giao diện riêng cho Xuân, Hạ, Thu, Đông.",
+      icon: Sun,
+    },
+  ];
+
   return (
-    <div className="space-y-4">
-      {/* 1. Chọn kiểu cố định (3 chế độ) + Công tắc ưu tiên Lịch */}
-      <GlassCard className="p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <button
-            type="button"
-            onClick={() => setBackgroundMode("fixed_default")}
-            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-              mode === "fixed_default"
-                ? "border-cyan-500/70 bg-cyan-950/25 ring-1 ring-cyan-500/30"
-                : "border-slate-800 bg-slate-950/50 hover:border-slate-700"
-            }`}
-          >
-            <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                mode === "fixed_default"
-                  ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-300"
-                  : "bg-slate-900 border-slate-800 text-slate-400"
-              }`}
-            >
-              <Lock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white">Cố định cả năm (1 Theme)</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Chạy cố định 1 giao diện duy nhất quanh năm.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setBackgroundMode("cycle_loop")}
-            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-              mode === "cycle_loop"
-                ? "border-purple-500/70 bg-purple-950/25 ring-1 ring-purple-500/30"
-                : "border-slate-800 bg-slate-950/50 hover:border-slate-700"
-            }`}
-          >
-            <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                mode === "cycle_loop"
-                  ? "bg-purple-500/15 border-purple-500/40 text-purple-300"
-                  : "bg-slate-900 border-slate-800 text-slate-400"
-              }`}
-            >
-              <Repeat className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white">
-                Cố định theo chu kỳ / vòng lặp
-              </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Tick nhiều theme (vd 4 themes/năm) và tự xoay vòng mỗi N ngày.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setBackgroundMode("seasonal_4seasons")}
-            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-              mode === "seasonal_4seasons"
-                ? "border-emerald-500/70 bg-emerald-950/25 ring-1 ring-emerald-500/30"
-                : "border-slate-800 bg-slate-950/50 hover:border-slate-700"
-            }`}
-          >
-            <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                mode === "seasonal_4seasons"
-                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                  : "bg-slate-900 border-slate-800 text-slate-400"
-              }`}
-            >
-              <Sun className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white">Cố định theo 4 mùa</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Gán cố định 4 themes cho Xuân, Hạ, Thu, Đông trong năm.
-              </p>
-            </div>
-          </button>
+    <div className="space-y-5">
+      {/* 1. Chọn chế độ nền + Thanh bật/tắt ưu tiên Lịch */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {MODE_ITEMS.map(({ id, title, desc, icon: Icon }) => {
+            const active = mode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBackgroundMode(id)}
+                className={`rounded-2xl border p-4 text-left transition-all cursor-pointer flex items-start gap-3 backdrop-blur-md ${
+                  active
+                    ? "border-cyan-500/60 bg-slate-800/85 shadow-lg shadow-cyan-500/10"
+                    : "border-slate-700/70 bg-slate-900/75 hover:border-slate-600 hover:bg-slate-800/60"
+                }`}
+              >
+                <div
+                  className={`p-2 rounded-xl shrink-0 border ${
+                    active
+                      ? "bg-cyan-500/20 border-cyan-500/40 text-cyan-300"
+                      : "bg-slate-800 border-slate-700 text-slate-300"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs sm:text-sm font-bold ${
+                        active ? "text-cyan-200" : "text-white"
+                      }`}
+                    >
+                      {title}
+                    </span>
+                    {active && (
+                      <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                    {desc}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Công tắc ưu tiên Lịch */}
-        <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-slate-300">
+        {/* Thanh tùy chọn ưu tiên Lịch sáng rõ */}
+        <div className="rounded-2xl border border-slate-700/70 bg-slate-900/75 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-slate-200">
             <CalendarHeart className="w-4 h-4 text-rose-400 shrink-0" />
             <span>
-              <strong>Ưu tiên dải ngày trên Lịch:</strong>{" "}
-              <span className="text-slate-400">
+              <strong className="font-semibold text-white">Ưu tiên dải ngày trên Lịch:</strong>{" "}
+              <span className="text-slate-300">
                 {schedule.respectHolidays
-                  ? "Đang bật — Đến ngày lễ hoặc dải ngày bạn kéo trên Lịch sẽ tự ưu tiên chạy theme của Lịch."
-                  : "Đang tắt — Khóa cứng 100% theo lựa chọn cố định/chu kỳ bên dưới, bỏ qua mọi ngày trên Lịch."}
+                  ? "Đang bật — Đến ngày lễ trên Lịch sẽ tự ưu tiên chạy theme của Lịch."
+                  : "Đang tắt — Khóa cứng theo chế độ nền bên dưới, bỏ qua mọi ngày trên Lịch."}
               </span>
             </span>
           </div>
@@ -248,79 +240,86 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
             size="sm"
           />
         </div>
-      </GlassCard>
+      </div>
 
-      {/* 2A. Nếu chọn CỐ ĐỊNH THEO 4 MÙA -> Bảng 4 dòng gọn */}
+      {/* 2A. CỐ ĐỊNH THEO 4 MÙA -> Lưới 2x2 card mùa có preview màu trực quan */}
       {mode === "seasonal_4seasons" && (
-        <GlassCard className="p-0 overflow-hidden border border-slate-800/90">
-          <div className="p-4 border-b border-slate-800/80">
-            <h2 className="text-sm font-bold text-white">
-              Cố Định 4 Themes Theo 4 Mùa Trong Năm
-            </h2>
-            <p className="text-xs text-slate-400">
-              Chọn theme riêng cho từng mùa (Xuân, Hạ, Thu, Đông).
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-900/80 border-b border-slate-800 font-bold text-slate-300">
-                  <th className="py-3 px-4 w-[160px]">Mùa</th>
-                  <th className="py-3 px-4 w-[150px]">Khoảng tháng</th>
-                  <th className="py-3 px-4">Theme áp dụng</th>
-                  <th className="py-3 px-4 text-right w-[110px]">Xem thử</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {schedule.seasonRules.map((season) => {
-                  const info = SEASON_LABELS[season.id] || {
-                    label: season.id,
-                    months: `Tháng ${season.startMonth} – ${season.endMonth}`,
-                  };
-                  return (
-                    <tr key={season.id} className="hover:bg-slate-900/40">
-                      <td className="py-3 px-4 font-bold text-white">{info.label}</td>
-                      <td className="py-3 px-4 text-slate-400">{info.months}</td>
-                      <td className="py-3 px-4 min-w-[240px]">
-                        <CustomSelect
-                          value={season.theme}
-                          onChange={(val) => updateSeasonTheme(season.id, val)}
-                          options={themeOptions}
-                          searchable
-                          size="sm"
-                          accent="emerald"
-                          ariaLabel={`Chọn theme cho ${info.label}`}
-                        />
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <a
-                          href={`${portalBaseUrl}?theme=${encodeURIComponent(season.theme)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-semibold"
-                        >
-                          <span>Xem</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </GlassCard>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {schedule.seasonRules.map((season) => {
+            const info = SEASON_LABELS[season.id] || {
+              label: season.id,
+              months: `Tháng ${season.startMonth} – ${season.endMonth}`,
+              icon: "✨",
+            };
+            const selectedMeta = themesList.find((t) => t.id === season.theme);
+            const accent = selectedMeta?.accent || "#38bdf8";
+
+            return (
+              <article
+                key={season.id}
+                className="rounded-2xl border border-slate-700/70 bg-slate-900/75 backdrop-blur-md overflow-hidden hover:border-slate-600 transition-colors"
+              >
+                {/* Dải preview màu chủ đạo của theme đang chọn */}
+                <div
+                  className="px-4 py-3.5 border-b border-slate-700/70 flex items-center justify-between gap-3"
+                  style={{
+                    background: `linear-gradient(120deg, ${accent}24 0%, rgba(30,41,59,0.5) 70%)`,
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-lg leading-none">{info.icon}</span>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-white">{info.label}</h3>
+                      <p className="text-[11.5px] text-slate-300 font-mono">{info.months}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-300">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-white/25"
+                        style={{ background: accent }}
+                      />
+                      {accent}
+                    </span>
+                    <a
+                      href={`${portalBaseUrl}?theme=${encodeURIComponent(season.theme)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-600 bg-slate-800/80 text-xs font-semibold text-slate-200 hover:text-cyan-300 hover:border-cyan-500/50 transition-colors"
+                    >
+                      <span>Xem</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="p-4">
+                  <CustomSelect
+                    value={season.theme}
+                    onChange={(val) => updateSeasonTheme(season.id, val)}
+                    options={themeOptions}
+                    searchable
+                    size="sm"
+                    accent="cyan"
+                    ariaLabel={`Chọn theme cho ${info.label}`}
+                  />
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
 
-      {/* 2B. Nếu chọn THEO CHU KỲ -> Khung cấu hình nhịp đổi & thứ tự vòng lặp */}
+      {/* 2B. THEO CHU KỲ -> Thanh cấu hình nhịp đổi & thứ tự vòng lặp */}
       {mode === "cycle_loop" && (
-        <GlassCard className="p-4 space-y-4 border border-purple-500/30">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
-            <div className="lg:col-span-6 space-y-1.5">
-              <label className="block text-xs font-bold text-slate-200">
-                Chu kỳ đổi Theme (số ngày mỗi lượt)
+        <div className="rounded-2xl border border-slate-700/70 bg-slate-900/75 p-4 space-y-4">
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-semibold text-slate-300">
+                Nhịp đổi nhanh
               </label>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/70 p-1">
                 {INTERVAL_PRESETS.map((preset) => {
                   const active = schedule.cycleConfig.intervalDays === preset.days;
                   return (
@@ -328,10 +327,10 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
                       key={preset.days}
                       type="button"
                       onClick={() => updateCycleField({ intervalDays: preset.days })}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                         active
-                          ? "bg-purple-500/25 border-purple-400 text-purple-200"
-                          : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                          ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                          : "border border-transparent text-slate-300 hover:text-white"
                       }`}
                     >
                       {preset.label}
@@ -341,56 +340,53 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-3 space-y-1.5">
-              <label className="block text-xs font-bold text-slate-200">
-                Hoặc nhập số ngày
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  max={366}
-                  value={schedule.cycleConfig.intervalDays}
-                  onChange={(e) =>
-                    updateCycleField({
-                      intervalDays: Math.min(366, Math.max(1, Number(e.target.value) || 1)),
-                    })
-                  }
-                  className="w-24 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono font-bold text-white focus:border-purple-400 focus:outline-none"
-                />
-                <span className="text-xs text-slate-400">ngày / theme</span>
-              </div>
-            </div>
-
-            <div className="lg:col-span-3 space-y-1.5">
-              <label className="block text-xs font-bold text-slate-200">
-                Ngày bắt đầu vòng lặp
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-semibold text-slate-300">
+                Số ngày / theme
               </label>
               <input
-                type="date"
-                value={schedule.cycleConfig.startDate}
-                onChange={(e) => updateCycleField({ startDate: e.target.value })}
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white focus:border-purple-400 focus:outline-none"
+                type="number"
+                min={1}
+                max={366}
+                value={schedule.cycleConfig.intervalDays}
+                onChange={(e) =>
+                  updateCycleField({
+                    intervalDays: Math.min(366, Math.max(1, Number(e.target.value) || 1)),
+                  })
+                }
+                className="w-24 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none"
               />
             </div>
-          </div>
 
-          {/* Hàng thứ tự vòng lặp đang chọn */}
-          <div className="pt-3 border-t border-slate-800/80 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-purple-300">
-                Thứ tự xoay vòng ({cycleThemes.length} themes đã tick bên dưới):
-              </span>
-              {cycleThemes.length > 0 && (
-                <span className="text-[11px] text-slate-400">
-                  1 vòng lặp = {cycleThemes.length * schedule.cycleConfig.intervalDays} ngày
-                </span>
-              )}
+            <div className="space-y-1.5 w-44">
+              <label className="block text-[11px] font-semibold text-slate-300">
+                Ngày bắt đầu
+              </label>
+              <DateInputVN
+                value={schedule.cycleConfig.startDate}
+                onChange={(val) => updateCycleField({ startDate: val })}
+                focusBorderClass="focus:border-cyan-500"
+                className="bg-slate-800/80 border-slate-700 py-1.5"
+              />
             </div>
 
+            {cycleThemes.length > 0 && (
+              <div className="ml-auto text-xs text-slate-300 font-mono">
+                1 vòng ={" "}
+                <span className="text-cyan-300 font-semibold">
+                  {cycleThemes.length * schedule.cycleConfig.intervalDays} ngày
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="pt-3 border-t border-slate-800 space-y-2">
+            <div className="text-[11px] font-semibold text-slate-300">
+              Thứ tự xoay vòng ({cycleThemes.length} themes)
+            </div>
             {cycleThemes.length === 0 ? (
               <p className="text-xs text-amber-300">
-                Chưa chọn theme nào. Hãy tick chọn các theme trong bảng bên dưới.
+                Chưa chọn theme nào — bấm chọn các thẻ theme bên dưới.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -399,10 +395,10 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
                   return (
                     <div
                       key={`${id}-${idx}`}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-purple-500/40 text-xs"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-xs"
                     >
-                      <span className="w-4 h-4 rounded-full bg-purple-500/25 text-purple-300 font-bold text-[10px] flex items-center justify-center">
-                        {idx + 1}
+                      <span className="font-mono text-[10.5px] text-cyan-300 font-bold">
+                        {idx + 1}.
                       </span>
                       <span>{meta?.icon}</span>
                       <span className="font-semibold text-white">{meta?.name || id}</span>
@@ -410,7 +406,7 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
                         type="button"
                         disabled={idx === 0}
                         onClick={() => moveCycleTheme(idx, -1)}
-                        className="p-0.5 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
+                        className="p-0.5 text-slate-400 hover:text-white disabled:opacity-25 cursor-pointer"
                         title="Đưa lên trước"
                       >
                         <ArrowUp className="w-3 h-3" />
@@ -419,7 +415,7 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
                         type="button"
                         disabled={idx === cycleThemes.length - 1}
                         onClick={() => moveCycleTheme(idx, 1)}
-                        className="p-0.5 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
+                        className="p-0.5 text-slate-400 hover:text-white disabled:opacity-25 cursor-pointer"
                         title="Đưa xuống sau"
                       >
                         <ArrowDown className="w-3 h-3" />
@@ -438,158 +434,139 @@ export const FixedCycleSection: React.FC<FixedCycleSectionProps> = ({
               </div>
             )}
           </div>
-        </GlassCard>
+        </div>
       )}
 
-      {/* 2C. Bảng tick chọn Theme (dùng cho cả "Cố định cả năm" lẫn "Theo chu kỳ") */}
+      {/* 2C. GALLERY THẺ THEME */}
       {(mode === "fixed_default" || mode === "cycle_loop") && (
-        <GlassCard className="p-0 overflow-hidden border border-slate-800/90">
-          <div className="p-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-white">
-                {mode === "fixed_default"
-                  ? "Bảng Chọn 1 Theme Cố Định Cả Năm"
-                  : "Bảng Tick Chọn Danh Sách Themes Cho Chu Kỳ"}
-              </h2>
-              <p className="text-xs text-slate-400">
-                {mode === "fixed_default"
-                  ? "Bấm vào dòng hoặc ô chọn để cố định 1 theme."
-                  : "Tick nhiều theme muốn luân phiên chạy trong chu kỳ."}
-              </p>
+        <div className="space-y-3.5">
+          {/* Thanh lọc gallery 1 dòng */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/85 p-1 self-start">
+              {SEASON_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSeasonFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    seasonFilter === f.id
+                      ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                      : "border border-transparent text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm theme..."
-                  className="pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 w-40 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-950 border border-slate-800">
-                {SEASON_FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setSeasonFilter(f.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                      seasonFilter === f.id
-                        ? "bg-cyan-500 text-slate-950"
-                        : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+            <div className="relative sm:w-56">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm theme..."
+                className="w-full pl-8.5 pr-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-cyan-500"
+              />
             </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 text-slate-300 font-bold">
-                <tr>
-                  <th className="py-2.5 px-4 w-[70px]">Chọn</th>
-                  <th className="py-2.5 px-4">Theme</th>
-                  <th className="py-2.5 px-4 w-[180px]">Nhóm / Dịp</th>
-                  <th className="py-2.5 px-4 w-[110px]">Màu chủ đạo</th>
-                  <th className="py-2.5 px-4 text-right w-[90px]">Xem thử</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filteredThemes.map((item) => {
-                  const isChecked =
-                    mode === "fixed_default"
-                      ? schedule.defaultTheme === item.id
-                      : cycleThemes.includes(item.id);
-                  const orderIndex =
-                    mode === "cycle_loop" ? cycleThemes.indexOf(item.id) : -1;
+          {/* Lưới thẻ theme trực quan */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            {filteredThemes.map((item) => {
+              const isChecked =
+                mode === "fixed_default"
+                  ? schedule.defaultTheme === item.id
+                  : cycleThemes.includes(item.id);
+              const orderIndex =
+                mode === "cycle_loop" ? cycleThemes.indexOf(item.id) : -1;
 
-                  const handleRowClick = () => {
-                    if (mode === "fixed_default") {
-                      setSchedule((curr) => ({ ...curr, defaultTheme: item.id }));
-                    } else {
-                      toggleCycleTheme(item.id);
+              const handleSelect = () => {
+                if (mode === "fixed_default") {
+                  setSchedule((curr) => ({ ...curr, defaultTheme: item.id }));
+                } else {
+                  toggleCycleTheme(item.id);
+                }
+              };
+
+              return (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={handleSelect}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleSelect();
                     }
-                  };
-
-                  return (
-                    <tr
-                      key={item.id}
-                      onClick={handleRowClick}
-                      className={`cursor-pointer transition-colors ${
+                  }}
+                  className={`group rounded-2xl border overflow-hidden text-left transition-all cursor-pointer flex flex-col backdrop-blur-md ${
+                    isChecked
+                      ? "border-cyan-500/60 bg-slate-800/85 shadow-lg shadow-cyan-500/10"
+                      : "border-slate-700/70 bg-slate-900/75 hover:border-slate-600 hover:bg-slate-800/60"
+                  }`}
+                >
+                  {/* Dải màu preview trực quan của theme */}
+                  <div
+                    className="h-12 px-3.5 flex items-center justify-between border-b border-slate-700/60"
+                    style={{
+                      background: `linear-gradient(125deg, ${item.accent}30 0%, rgba(30,41,59,0.55) 75%)`,
+                    }}
+                  >
+                    <span className="text-xl leading-none">{item.icon}</span>
+                    <span
+                      className={`inline-flex items-center justify-center w-5 h-5 rounded-md border text-[10px] font-bold transition-colors ${
                         isChecked
-                          ? mode === "cycle_loop"
-                            ? "bg-purple-950/25 hover:bg-purple-950/35"
-                            : "bg-cyan-950/25 hover:bg-cyan-950/35"
-                          : "hover:bg-slate-900/50"
+                          ? "bg-cyan-400 border-cyan-300 text-slate-950"
+                          : "bg-slate-900/80 border-slate-600 text-transparent"
                       }`}
                     >
-                      <td className="py-2.5 px-4">
+                      {mode === "cycle_loop" && orderIndex >= 0 ? (
+                        orderIndex + 1
+                      ) : (
+                        <Check className="w-3 h-3 stroke-[2.5]" />
+                      )}
+                    </span>
+                  </div>
+
+                  {/* Nội dung thẻ */}
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div className="text-sm font-bold text-white truncate">
+                        {item.name}
+                      </div>
+                      <div className="mt-0.5 text-[11.5px] text-slate-300 truncate">
+                        {item.badge}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-slate-400">
                         <span
-                          className={`inline-flex items-center justify-center w-5 h-5 rounded-md border text-[10px] font-extrabold transition-colors ${
-                            isChecked
-                              ? mode === "cycle_loop"
-                                ? "bg-purple-500 border-purple-400 text-white"
-                                : "bg-cyan-500 border-cyan-400 text-slate-950"
-                              : "bg-slate-950 border-slate-700 text-transparent"
-                          }`}
-                        >
-                          {mode === "cycle_loop" && orderIndex >= 0 ? (
-                            orderIndex + 1
-                          ) : (
-                            <Check className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                      </td>
+                          className="w-2.5 h-2.5 rounded-full border border-white/20"
+                          style={{ background: item.accent }}
+                        />
+                        #{item.id}
+                      </span>
 
-                      <td className="py-2.5 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-base">{item.icon}</span>
-                          <div>
-                            <div className="font-bold text-white">{item.name}</div>
-                            <div className="text-[10.5px] text-slate-500 font-mono">
-                              #{item.id}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-2.5 px-4 text-slate-400">{item.badge}</td>
-
-                      <td className="py-2.5 px-4">
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-300">
-                          <span
-                            className="w-3 h-3 rounded-full border border-white/20 shrink-0"
-                            style={{ background: item.accent }}
-                          />
-                          {item.accent}
-                        </span>
-                      </td>
-
-                      <td className="py-2.5 px-4 text-right">
-                        <a
-                          href={`${portalBaseUrl}?theme=${encodeURIComponent(item.id)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-semibold"
-                        >
-                          <span>Xem</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      <a
+                        href={`${portalBaseUrl}?theme=${encodeURIComponent(item.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-slate-300 hover:text-cyan-300 font-semibold transition-colors"
+                      >
+                        <span>Xem</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </GlassCard>
+        </div>
       )}
     </div>
   );

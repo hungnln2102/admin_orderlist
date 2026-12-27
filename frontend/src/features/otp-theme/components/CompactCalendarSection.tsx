@@ -2,15 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  CalendarDays,
   Check,
   Search,
   Trash2,
   ExternalLink,
   AlertTriangle,
-  Sparkles,
 } from "lucide-react";
-import { CustomSelect, GlassCard, ToggleSwitch } from "@/shared/components";
+import { CustomSelect, DateRangePicker, ToggleSwitch } from "@/shared/components";
 import {
   CalendarCell,
   generateMonthCalendar,
@@ -68,7 +66,6 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
   const isDraggingRef = useRef(false);
   const dragAnchorRef = useRef<DayPoint | null>(null);
 
-  // Form gán theme cho dải ngày đang chọn
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [calendarType, setCalendarType] = useState<ThemeCalendarType>("solar");
   const [startDay, setStartDay] = useState(now.getDate());
@@ -137,7 +134,6 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
   ) => {
     const pt = toPoint(cell);
 
-    // Giữ Shift + Click để kéo dài dải ngày qua các tháng khác nhau
     if (e.shiftKey && dragStart) {
       const norm = normalizePoints(dragStart, pt);
       setDragEnd(pt);
@@ -298,176 +294,323 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
     });
   }, [schedule.holidayRules, ruleSearch, themesList]);
 
-  const clampNum = (val: string, min: number, max: number) => {
-    const n = Number(val);
-    if (!Number.isFinite(n)) return min;
-    return Math.min(max, Math.max(min, Math.trunc(n)));
+  const toIsoDate = (year: number, month: number, day: number): string => {
+    const safeMonth = Math.min(12, Math.max(1, month));
+    const maxDayInMonth = new Date(year, safeMonth, 0).getDate();
+    const safeDay = Math.min(maxDayInMonth, Math.max(1, day));
+    return `${year}-${String(safeMonth).padStart(2, "0")}-${String(safeDay).padStart(2, "0")}`;
   };
+
+  const isCrossYear =
+    endMonth < startMonth || (endMonth === startMonth && endDay < startDay);
+  const pickerStartIso = toIsoDate(calYear, startMonth, startDay);
+  const pickerEndIso = toIsoDate(isCrossYear ? calYear + 1 : calYear, endMonth, endDay);
+
+  const handleDateRangeChange = (nextStartIso: string, nextEndIso: string) => {
+    const startMatch = nextStartIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const endMatch = nextEndIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (startMatch) {
+      const sy = Number(startMatch[1]);
+      const sm = Number(startMatch[2]);
+      const sd = Number(startMatch[3]);
+      setStartDay(sd);
+      setStartMonth(sm);
+      setCalYear(sy);
+      setCalMonth(sm);
+      setDragStart({ day: sd, month: sm, year: sy });
+    }
+    if (endMatch) {
+      const ey = Number(endMatch[1]);
+      const em = Number(endMatch[2]);
+      const ed = Number(endMatch[3]);
+      setEndDay(ed);
+      setEndMonth(em);
+      setDragEnd({ day: ed, month: em, year: ey });
+    }
+  };
+
+  const backgroundThemeLabel = useMemo(() => {
+    if (schedule.backgroundMode === "seasonal_4seasons") return "Theo 4 mùa";
+    if (schedule.backgroundMode === "cycle_loop") return "Theo chu kỳ";
+    const meta = themesList.find((t) => t.id === schedule.defaultTheme);
+    return meta ? `${meta.icon} ${meta.name}` : schedule.defaultTheme;
+  }, [schedule.backgroundMode, schedule.defaultTheme, themesList]);
+
+  const monthCellMeta = useMemo(() => {
+    return monthCells.map((cell) => {
+      const resolved = resolveScheduledThemeForDate(
+        schedule,
+        cell.solarDay,
+        cell.solarMonth,
+        cell.solarYear
+      );
+      const holidayRule =
+        resolved.ruleType === "holiday"
+          ? getHolidayRuleForDate(
+              schedule,
+              cell.solarDay,
+              cell.solarMonth,
+              cell.solarYear
+            )
+          : null;
+      const themeMeta = themesList.find((t) => t.id === resolved.themeKey);
+      return { cell, resolved, holidayRule, themeMeta };
+    });
+  }, [monthCells, schedule, themesList]);
+
+  const monthEvents = useMemo(() => {
+    const seen = new Map<string, ThemeDateRule>();
+    for (const item of monthCellMeta) {
+      if (item.cell.isCurrentMonth && item.holidayRule && !seen.has(item.holidayRule.id)) {
+        seen.set(item.holidayRule.id, item.holidayRule);
+      }
+    }
+    return Array.from(seen.values());
+  }, [monthCellMeta]);
 
   return (
     <div className="space-y-4">
       {!schedule.respectHolidays && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
-              Công tắc <strong>Ưu tiên dải ngày trên Lịch</strong> đang tắt — các dải ngày dưới đây sẽ tạm thời không kích hoạt cho tới khi bật lại.
+              Công tắc <strong>Ưu tiên dải ngày trên Lịch</strong> đang tắt — các dải ngày dưới đây tạm thời chưa kích hoạt.
             </span>
           </div>
           <button
             type="button"
             onClick={() => setSchedule((c) => ({ ...c, respectHolidays: true }))}
-            className="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold hover:bg-amber-500/30 cursor-pointer"
+            className="px-3 py-1 rounded-lg bg-amber-500/25 border border-amber-400/50 text-amber-100 font-semibold hover:bg-amber-500/35 transition-colors cursor-pointer"
           >
-            Bật ưu tiên Lịch ngay
+            Bật lại ngay
           </button>
         </div>
       )}
 
-      {/* Hàng 1: Lịch ô nhỏ (trái) + Panel gán Theme (phải) */}
+      {/* Bố cục 2 cột: Lịch (trái) + Studio gán theme (phải) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Lưới Lịch */}
-        <GlassCard className="lg:col-span-7 p-4 flex flex-col h-full space-y-2.5 select-none">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
-            <div className="flex items-center gap-2">
-              <CalendarDays className="w-4 h-4 text-cyan-400" />
-              <span className="text-sm font-extrabold text-white">
-                Tháng {calMonth} / {calYear}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handlePrevMonth}
-                className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-600 cursor-pointer"
-                title="Tháng trước"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleGoToday}
-                className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-bold text-cyan-300 hover:border-cyan-500/50 cursor-pointer"
-              >
-                Hôm nay
-              </button>
-              <button
-                type="button"
-                onClick={handleNextMonth}
-                className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-600 cursor-pointer"
-                title="Tháng sau"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <p className="text-[11px] text-slate-400">
-            Nhấn giữ &amp; kéo qua dãy ngày muốn đổi (hoặc giữ <kbd className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px]">Shift</kbd> + Click sang tháng khác), sau đó chọn Theme ở bảng bên phải.
-          </p>
-
-          {/* Header Thứ */}
-          <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-bold text-slate-400 pt-1">
-            {WEEKDAYS.map((d, idx) => (
-              <div key={d} className={idx === 6 ? "text-rose-400" : ""}>
-                {d}
+        {/* Option 2: Lịch gọn kiểu macOS / Fantastical + Agenda sự kiện tháng */}
+        <div className="lg:col-span-7 rounded-2xl border border-slate-700/70 bg-slate-900/75 backdrop-blur-md p-5 flex flex-col justify-between space-y-5 select-none">
+          <div className="space-y-4">
+            {/* Header Lịch */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-white tracking-tight">
+                  Tháng {calMonth}, {calYear}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Nền mặc định: <span className="text-slate-200 font-medium">{backgroundThemeLabel}</span>
+                </p>
               </div>
-            ))}
-          </div>
 
-          {/* Grid các ô ngày giãn vừa khít khung Lịch */}
-          <div className="grid grid-cols-7 gap-1.5 flex-1 auto-rows-fr">
-            {monthCells.map((cell) => {
-              const resolved = resolveScheduledThemeForDate(
-                schedule,
-                cell.solarDay,
-                cell.solarMonth,
-                cell.solarYear
-              );
-              const themeMeta = themesList.find((t) => t.id === resolved.themeKey);
-              const inRange = isInSelectedRange(cell);
-              const isHolidayCell = resolved.ruleType === "holiday";
-
-              return (
+              <div className="inline-flex items-center gap-1.5">
                 <button
-                  key={`${cell.solarYear}-${cell.solarMonth}-${cell.solarDay}`}
                   type="button"
-                  onMouseDown={(e) => handleCellMouseDown(e, cell)}
-                  onMouseEnter={() => handleCellMouseEnter(cell)}
-                  onMouseUp={() => handleCellMouseUp(cell)}
-                  title={`${cell.solarDay}/${cell.solarMonth}/${cell.solarYear} (Âm ${cell.lunar.day}/${cell.lunar.month}) — ${themeMeta?.name || resolved.themeKey} [${resolved.label}]`}
-                  className={`relative min-h-[68px] h-full rounded-lg border px-2 py-1.5 flex flex-col justify-between text-left transition-all cursor-pointer ${
-                    inRange
-                      ? "border-cyan-400 bg-cyan-500/25 ring-1 ring-cyan-400/60"
-                      : cell.isToday
-                      ? "border-emerald-400/80 bg-emerald-950/35"
-                      : isHolidayCell
-                      ? "border-amber-500/40 bg-slate-900/90 hover:border-amber-400/70"
-                      : "border-slate-800/80 bg-slate-950/60 hover:border-slate-600"
-                  } ${!cell.isCurrentMonth ? "opacity-40" : ""}`}
+                  onClick={handlePrevMonth}
+                  className="w-8 h-8 rounded-full border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                  title="Tháng trước"
                 >
-                  <div className="flex items-center justify-between w-full leading-none">
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGoToday}
+                  className="px-3.5 h-8 rounded-full border border-slate-700 bg-slate-800/80 text-xs font-semibold text-cyan-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  Hôm nay
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  className="w-8 h-8 rounded-full border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                  title="Tháng sau"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Ma trận ngày tròn gọn */}
+            <div className="grid grid-cols-7 gap-y-1.5 text-center">
+              {WEEKDAYS.map((d, idx) => (
+                <div
+                  key={d}
+                  className={`py-1.5 text-xs font-semibold ${
+                    idx === 6 ? "text-rose-400" : "text-slate-400"
+                  }`}
+                >
+                  {d}
+                </div>
+              ))}
+
+              {monthCellMeta.map(({ cell, resolved, holidayRule, themeMeta }, idx) => {
+                const inRange = isInSelectedRange(cell);
+                const isHolidayCell = Boolean(holidayRule);
+                const accentColor = themeMeta?.accent || "#38bdf8";
+                const isLunarFirst = cell.lunar.day === 1;
+
+                const col = idx % 7;
+                const prevRuleId =
+                  col > 0 ? monthCellMeta[idx - 1]?.holidayRule?.id : null;
+                const nextRuleId =
+                  col < 6 ? monthCellMeta[idx + 1]?.holidayRule?.id : null;
+                const samePrev = Boolean(holidayRule && prevRuleId === holidayRule.id);
+                const sameNext = Boolean(holidayRule && nextRuleId === holidayRule.id);
+
+                const rangeRadius = isHolidayCell
+                  ? samePrev && sameNext
+                    ? "rounded-none"
+                    : sameNext
+                    ? "rounded-l-xl"
+                    : samePrev
+                    ? "rounded-r-xl"
+                    : "rounded-xl"
+                  : "rounded-xl";
+
+                return (
+                  <button
+                    key={`${cell.solarYear}-${cell.solarMonth}-${cell.solarDay}`}
+                    type="button"
+                    onMouseDown={(e) => handleCellMouseDown(e, cell)}
+                    onMouseEnter={() => handleCellMouseEnter(cell)}
+                    onMouseUp={() => handleCellMouseUp(cell)}
+                    title={`${cell.solarDay}/${cell.solarMonth}/${cell.solarYear} (Âm ${cell.lunar.day}/${cell.lunar.month}) — ${themeMeta?.name || resolved.themeKey} [${resolved.label}]`}
+                    className={`relative h-14 flex flex-col items-center justify-center transition-all cursor-pointer ${rangeRadius} ${
+                      inRange
+                        ? "ring-2 ring-cyan-400 bg-cyan-500/20 z-10 rounded-xl"
+                        : !isHolidayCell
+                        ? "hover:bg-slate-800/80"
+                        : "hover:brightness-110"
+                    } ${!cell.isCurrentMonth ? "opacity-35" : ""}`}
+                    style={
+                      isHolidayCell && !inRange
+                        ? { background: `${accentColor}26` }
+                        : undefined
+                    }
+                  >
                     <span
-                      className={`text-xs sm:text-[13px] font-extrabold ${
+                      className={`text-xs font-bold leading-none ${
                         cell.isToday
-                          ? "text-emerald-300"
+                          ? "px-2 py-1 rounded-full bg-cyan-500 text-slate-950 shadow-sm shadow-cyan-500/40"
+                          : !cell.isCurrentMonth
+                          ? "text-slate-500"
                           : cell.isSunday
-                          ? "text-rose-300"
+                          ? "text-rose-400"
                           : "text-slate-100"
                       }`}
                     >
                       {cell.solarDay}
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      {cell.lunar.day === 1
+
+                    <span
+                      className={`text-[10px] font-mono mt-1 leading-none ${
+                        isLunarFirst
+                          ? "text-amber-300 font-semibold"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {isLunarFirst
                         ? `${cell.lunar.day}/${cell.lunar.month}`
                         : cell.lunar.day}
                     </span>
-                  </div>
 
-                  {/* Thanh màu & icon hiển thị theme chạy ngày đó */}
-                  <div className="flex items-center justify-between w-full pt-1">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ background: themeMeta?.accent || "#22d3ee" }}
-                    />
-                    <span className="text-sm leading-none select-none">
-                      {themeMeta?.icon || "✨"}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+                    {isHolidayCell && (
+                      <span
+                        className="absolute bottom-1 w-1.5 h-1.5 rounded-full"
+                        style={{ background: accentColor }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </GlassCard>
 
-        {/* Panel Gán Theme cho Dải Ngày Vừa Kéo */}
-        <GlassCard className="lg:col-span-5 p-4 space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
+          {/* Agenda sự kiện trong tháng */}
+          <div className="pt-4 border-t border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-white">
+                Sự kiện trong Tháng {calMonth}
+              </span>
+              <span className="text-[11px] text-slate-400">
+                {monthEvents.length} dải ngày lễ · Kéo chọn hoặc{" "}
+                <kbd className="px-1 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px] text-slate-200">
+                  Shift
+                </kbd>{" "}
+                + Click
+              </span>
+            </div>
+
+            {monthEvents.length === 0 ? (
+              <p className="text-xs text-slate-400 py-2">
+                Chưa có dải ngày lễ nào trong Tháng {calMonth} — bấm hoặc kéo chọn ngày trên lịch để thêm.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {monthEvents.map((rule) => {
+                  const meta = themesList.find((t) => t.id === rule.theme);
+                  const accent = meta?.accent || "#38bdf8";
+                  return (
+                    <button
+                      key={rule.id}
+                      type="button"
+                      onClick={() => jumpToRuleMonth(rule)}
+                      className="group rounded-xl border border-slate-700/70 bg-slate-800/50 hover:bg-slate-800 hover:border-slate-600 p-2.5 flex items-center justify-between gap-2.5 text-left transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-1 h-8 rounded-full shrink-0"
+                          style={{ background: accent }}
+                        />
+                        <span className="text-base shrink-0">{meta?.icon || "✨"}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            {rule.name || meta?.name || rule.theme}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            {rule.startDay}/{rule.startMonth} → {rule.endDay}/{rule.endMonth} ·{" "}
+                            {rule.calendarType === "lunar" ? "Âm" : "Dương"}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-semibold text-cyan-400 opacity-75 group-hover:opacity-100 shrink-0">
+                        Sửa
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Panel gán Theme */}
+        <div className="lg:col-span-5 rounded-2xl border border-slate-700/70 bg-slate-900/75 backdrop-blur-md p-4 space-y-3.5 flex flex-col">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div>
               <h3 className="text-sm font-bold text-white">
-                {editingRuleId ? "Sửa Dải Ngày Đã Gán" : "Gán Theme Cho Dải Ngày"}
+                {editingRuleId ? "Sửa dải ngày" : "Gán theme cho dải ngày"}
               </h3>
+              <p className="text-[11.5px] font-mono text-cyan-300 mt-0.5">
+                {startDay}/{startMonth} → {endDay}/{endMonth} ·{" "}
+                {calendarType === "lunar" ? "Âm lịch" : "Dương lịch"}
+              </p>
             </div>
             {editingRuleId && (
               <button
                 type="button"
                 onClick={() => setEditingRuleId(null)}
-                className="text-[11px] font-semibold text-cyan-400 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-cyan-300 hover:text-cyan-200 cursor-pointer"
               >
-                + Tạo dải mới
+                + Dải mới
               </button>
             )}
           </div>
 
-          {/* Khoảng ngày + loại lịch */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="space-y-1">
-              <label className="block text-[11px] font-semibold text-slate-400">
-                Loại lịch
-              </label>
+              <label className="block text-[11px] font-medium text-slate-300">Loại lịch</label>
               <CustomSelect
                 value={calendarType}
                 onChange={(val) => setCalendarType(val as ThemeCalendarType)}
@@ -479,90 +622,50 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-semibold text-slate-400">
-                Tên ghi chú (tùy chọn)
+              <label className="block text-[11px] font-medium text-slate-300">
+                Ghi chú (tùy chọn)
               </label>
               <input
                 type="text"
                 value={ruleName}
                 onChange={(e) => setRuleName(e.target.value)}
                 placeholder="VD: Đợt sale tháng 12..."
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                className="w-full px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-white placeholder-slate-400 focus:border-cyan-500 focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div className="space-y-1">
-              <label className="block text-[11px] font-semibold text-slate-400">
-                Từ ngày / tháng
-              </label>
-              <div className="flex items-center gap-1 font-mono">
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={startDay}
-                  onChange={(e) => setStartDay(clampNum(e.target.value, 1, 31))}
-                  className="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-center text-white focus:border-cyan-500 focus:outline-none"
-                />
-                <span className="text-slate-500">/</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={startMonth}
-                  onChange={(e) => setStartMonth(clampNum(e.target.value, 1, 12))}
-                  className="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-center text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-[11px] font-semibold text-slate-400">
-                Đến ngày / tháng
-              </label>
-              <div className="flex items-center gap-1 font-mono">
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={endDay}
-                  onChange={(e) => setEndDay(clampNum(e.target.value, 1, 31))}
-                  className="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-center text-white focus:border-cyan-500 focus:outline-none"
-                />
-                <span className="text-slate-500">/</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={endMonth}
-                  onChange={(e) => setEndMonth(clampNum(e.target.value, 1, 12))}
-                  className="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-center text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-            </div>
+          <div className="space-y-1">
+            <DateRangePicker
+              label={
+                calendarType === "lunar"
+                  ? "Khung ngày Âm lịch (Từ ngày — Đến ngày)"
+                  : "Khung thời gian (Từ ngày — Đến ngày)"
+              }
+              startDate={pickerStartIso}
+              endDate={pickerEndIso}
+              openDirection="auto"
+              onChange={handleDateRangeChange}
+            />
           </div>
 
-          {/* Bảng chọn nhanh Theme */}
-          <div className="space-y-2">
+          {/* Danh sách chọn nhanh Theme */}
+          <div className="space-y-2 flex-1 flex flex-col min-h-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-400">
-                Chọn Theme cho dải ngày trên:
-              </span>
+              <span className="text-[11px] font-medium text-slate-300">Theme áp dụng</span>
               <div className="relative">
-                <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={themeSearch}
                   onChange={(e) => setThemeSearch(e.target.value)}
                   placeholder="Tìm nhanh..."
-                  className="pl-6 pr-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-white placeholder-slate-500 w-32 focus:border-cyan-500 focus:outline-none"
+                  className="pl-7 pr-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] text-white placeholder-slate-400 w-36 focus:border-cyan-500 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-800/90 divide-y divide-slate-800/60 bg-slate-950/60">
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-700/80 divide-y divide-slate-800 bg-slate-800/45">
               {filteredPickerThemes.map((t) => {
                 const isPicked = selectedTheme === t.id;
                 return (
@@ -572,7 +675,7 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
                     className={`px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
                       isPicked
                         ? "bg-cyan-500/20 text-cyan-200"
-                        : "hover:bg-slate-900/70 text-slate-300"
+                        : "hover:bg-slate-800/80 text-slate-200"
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -580,11 +683,15 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
                         className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
                           isPicked
                             ? "bg-cyan-400 border-cyan-300 text-slate-950"
-                            : "border-slate-700 bg-slate-900 text-transparent"
+                            : "border-slate-600 bg-slate-900 text-transparent"
                         }`}
                       >
-                        <Check className="w-3 h-3" />
+                        <Check className="w-3 h-3 stroke-[2.5]" />
                       </span>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
+                        style={{ background: t.accent }}
+                      />
                       <span>{t.icon}</span>
                       <span className="font-semibold truncate">{t.name}</span>
                     </div>
@@ -594,7 +701,7 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="text-[11px] text-cyan-400 hover:underline shrink-0 inline-flex items-center gap-1"
+                      className="text-[11px] text-slate-300 hover:text-cyan-300 shrink-0 inline-flex items-center gap-1"
                     >
                       <span>Xem</span>
                       <ExternalLink className="w-3 h-3" />
@@ -608,116 +715,109 @@ export const CompactCalendarSection: React.FC<CompactCalendarSectionProps> = ({
           <button
             type="button"
             onClick={applyRangeRule}
-            className="w-full py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 text-xs font-bold text-white shadow-md hover:brightness-110 transition-all cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-xs font-semibold text-white shadow-md shadow-cyan-500/20 transition-all cursor-pointer"
           >
             {editingRuleId
-              ? "Cập nhật dải ngày này lên Lịch"
-              : `Áp dụng cho ngày ${startDay}/${startMonth} → ${endDay}/${endMonth}`}
+              ? "Cập nhật dải ngày"
+              : `Áp dụng cho ${startDay}/${startMonth} → ${endDay}/${endMonth}`}
           </button>
-        </GlassCard>
+        </div>
       </div>
 
-      {/* Hàng 2: Bảng danh sách các dải ngày đang có trên Lịch */}
-      <GlassCard className="p-0 overflow-hidden border border-slate-800/90">
-        <div className="p-3.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold text-white">
-            Danh sách dải ngày đang gán trên Lịch ({schedule.holidayRules.filter((r) => r.enabled).length}/{schedule.holidayRules.length} đang bật)
-          </span>
+      {/* Danh sách dải ngày đã gán */}
+      <div className="rounded-2xl border border-slate-700/70 bg-slate-900/75 backdrop-blur-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-xs font-bold text-white">Dải ngày trên Lịch</h3>
+            <span className="text-[11px] font-mono text-slate-400">
+              {schedule.holidayRules.filter((r) => r.enabled).length}/
+              {schedule.holidayRules.length} bật
+            </span>
+          </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={ruleSearch}
               onChange={(e) => setRuleSearch(e.target.value)}
-              placeholder="Lọc theo tên hoặc theme..."
-              className="pl-8 pr-3 py-1 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 w-48 focus:border-cyan-500 focus:outline-none"
+              placeholder="Lọc tên hoặc theme..."
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-white placeholder-slate-400 w-48 focus:border-cyan-500 focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto max-h-64 overflow-y-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 text-slate-300 font-bold">
-              <tr>
-                <th className="py-2.5 px-4 w-[70px]">Bật</th>
-                <th className="py-2.5 px-4 w-[170px]">Khoảng ngày</th>
-                <th className="py-2.5 px-4 w-[110px]">Lịch</th>
-                <th className="py-2.5 px-4">Theme / Ghi chú</th>
-                <th className="py-2.5 px-4 text-right w-[130px]">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {filteredRules.map((rule) => {
-                const meta = themesList.find((t) => t.id === rule.theme);
-                return (
-                  <tr
-                    key={rule.id}
-                    className={`transition-colors ${
-                      rule.enabled ? "hover:bg-slate-900/45" : "opacity-50"
-                    }`}
-                  >
-                    <td className="py-2 px-4">
-                      <ToggleSwitch
-                        checked={rule.enabled}
-                        onChange={(checked) =>
-                          setSchedule((curr) => ({
-                            ...curr,
-                            holidayRules: curr.holidayRules.map((r) =>
-                              r.id === rule.id ? { ...r, enabled: checked } : r
-                            ),
-                          }))
-                        }
-                        variant="emerald"
-                        size="sm"
+        <div className="divide-y divide-slate-800 max-h-64 overflow-y-auto">
+          {filteredRules.map((rule) => {
+            const meta = themesList.find((t) => t.id === rule.theme);
+            return (
+              <div
+                key={rule.id}
+                className={`px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs transition-colors ${
+                  rule.enabled ? "hover:bg-slate-800/50" : "opacity-50"
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-3 min-w-0">
+                  <ToggleSwitch
+                    checked={rule.enabled}
+                    onChange={(checked) =>
+                      setSchedule((curr) => ({
+                        ...curr,
+                        holidayRules: curr.holidayRules.map((r) =>
+                          r.id === rule.id ? { ...r, enabled: checked } : r
+                        ),
+                      }))
+                    }
+                    variant="emerald"
+                    size="sm"
+                  />
+
+                  <span className="font-mono font-semibold text-cyan-300 w-[118px] shrink-0">
+                    {rule.startDay}/{rule.startMonth} → {rule.endDay}/{rule.endMonth}
+                  </span>
+
+                  <span className="text-[11px] text-slate-400 w-[72px] shrink-0">
+                    {rule.calendarType === "lunar" ? "Âm lịch" : "Dương lịch"}
+                  </span>
+
+                  <div className="flex items-center gap-2 min-w-0">
+                    {meta?.accent && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
+                        style={{ background: meta.accent }}
                       />
-                    </td>
+                    )}
+                    <span>{meta?.icon}</span>
+                    <span className="font-semibold text-white truncate">
+                      {meta?.name || rule.theme}
+                    </span>
+                    {rule.name && (
+                      <span className="text-slate-300 truncate">· {rule.name}</span>
+                    )}
+                  </div>
+                </div>
 
-                    <td className="py-2 px-4 font-mono font-semibold text-amber-300">
-                      {rule.startDay}/{rule.startMonth} → {rule.endDay}/{rule.endMonth}
-                    </td>
-
-                    <td className="py-2 px-4 text-slate-300">
-                      {rule.calendarType === "lunar" ? "Âm lịch" : "Dương lịch"}
-                    </td>
-
-                    <td className="py-2 px-4">
-                      <div className="flex items-center gap-2">
-                        <span>{meta?.icon}</span>
-                        <span className="font-bold text-white">
-                          {meta?.name || rule.theme}
-                        </span>
-                        {rule.name && (
-                          <span className="text-slate-400">• {rule.name}</span>
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="py-2 px-4 text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => jumpToRuleMonth(rule)}
-                          className="text-cyan-400 hover:underline font-semibold cursor-pointer"
-                        >
-                          Xem / Sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteRule(rule.id)}
-                          className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 cursor-pointer"
-                          title="Xóa dải ngày"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                <div className="inline-flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => jumpToRuleMonth(rule)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800/80 text-xs font-semibold text-slate-200 hover:text-cyan-300 hover:border-cyan-500/50 transition-colors cursor-pointer"
+                  >
+                    Sửa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteRule(rule.id)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                    title="Xóa dải ngày"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </GlassCard>
+      </div>
     </div>
   );
 };

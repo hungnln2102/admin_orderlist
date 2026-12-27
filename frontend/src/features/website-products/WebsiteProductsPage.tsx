@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { FileText, Images, Package } from "lucide-react";
+import { FileText, Images } from "lucide-react";
 import { VariantDescriptionsTab } from "./components/VariantDescriptionsTab";
 import { ProductImagesTab } from "./components/ProductImagesTab";
 import type { WebsiteProductsTab } from "./types";
 
 const TABS = [
   { id: "descriptions", label: "Nội dung biến thể", icon: FileText },
-  { id: "images", label: "Quản lý ảnh", icon: Images },
+  { id: "images", label: "Thư viện ảnh", icon: Images },
 ] as const;
 
 export function WebsiteProductsPage() {
@@ -14,28 +14,27 @@ export function WebsiteProductsPage() {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
 
   return (
-    <main className="mx-auto max-w-6xl space-y-5 p-4 text-slate-100 sm:p-6">
-      {/* Header đồng bộ phân hệ Quản lý Website */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-cyan-900/30 shrink-0">
-            <Package aria-hidden="true" className="w-4 h-4" />
-          </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white">
-              Thông tin sản phẩm
-            </h1>
-            <p className="text-xs text-slate-400">
-              Quản lý mô tả hiển thị của các biến thể gói và thư viện ảnh sản phẩm trên website
-            </p>
-          </div>
+    <div className="max-w-[1440px] mx-auto space-y-5 pb-12 text-slate-100">
+      {/* Header 1 dòng gọn gàng đúng tông sáng cool-slate của hệ thống */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+            Thông tin sản phẩm
+          </h1>
+          <p className="text-xs text-slate-300">
+            Biên tập mô tả hiển thị cho các biến thể gói và quản lý kho ảnh sản phẩm trên website
+          </p>
         </div>
 
-        {/* Segmented Control chuyển tab */}
+        {/* Tab switcher đồng bộ màu hệ thống */}
         <div
           role="group"
           aria-label="Thông tin sản phẩm"
-          className={workspaceOpen ? "hidden" : "inline-flex self-start sm:self-auto p-1 rounded-xl bg-slate-900/90 border border-slate-800 gap-1"}
+          className={
+            workspaceOpen
+              ? "hidden"
+              : "inline-flex self-start sm:self-auto items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 p-1 shrink-0"
+          }
         >
           {TABS.map(({ id, label, icon: Icon }) => {
             const isActive = tab === id;
@@ -45,13 +44,13 @@ export function WebsiteProductsPage() {
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                   isActive
-                    ? "bg-gradient-to-r from-cyan-500 to-indigo-500 text-white shadow-sm"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/20"
+                    : "text-slate-300 hover:text-white hover:bg-slate-800/80"
                 }`}
               >
-                <Icon aria-hidden="true" className="w-3.5 h-3.5" />
+                <Icon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                 <span>{label}</span>
               </button>
             );
@@ -59,7 +58,11 @@ export function WebsiteProductsPage() {
         </div>
       </header>
 
-      {tab === "descriptions" ? <VariantDescriptionsTab onWorkspaceChange={setWorkspaceOpen} /> : <ProductImagesTab />}
-    </main>
+      {tab === "descriptions" ? (
+        <VariantDescriptionsTab onWorkspaceChange={setWorkspaceOpen} />
+      ) : (
+        <ProductImagesTab />
+      )}
+    </div>
   );
 }
