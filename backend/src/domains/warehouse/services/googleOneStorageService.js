@@ -2,6 +2,7 @@ const { db } = require('@/db');
 const { TABLES, COLS } = require('@/db/tables');
 const client = require('./warehouseBrowserClient');
 const { account, positiveId, isGoogleOne } = require('./warehouseBrowserService');
+const { normalizeWarehouseLoginUrl } = require('./warehouseLoginUrl');
 const C = COLS.GOOGLE_ONE_STORAGE_SNAPSHOTS;
 const S = COLS.ACCOUNT_SLOTS, P = COLS.PRODUCT_NAMES;
 function snapshotValues(id, result, attemptedAt) {
@@ -13,8 +14,30 @@ async function assertGoogleOneAuthenticated(id) {
   const slots = await db(`${TABLES.ACCOUNT_SLOTS} as s`)
     .join(`${TABLES.PRODUCT_NAMES} as p`, `s.${S.NAME_ID}`, `p.${P.ID}`)
     .where(`s.${S.ACCOUNT_ID}`, id)
-    .select(`p.${P.NAME} as name`, `s.${S.SESSION_IS_AUTHENTICATED} as authenticated`, `s.${S.SESSION_AUTH_STATE} as auth_state`);
-  const isReady = slots.some((slot) => Boolean(slot.authenticated) || String(slot.auth_state || '').toUpperCase() === 'AUTHENTICATED');
+    .select(`p.${P.NAME} as name`, `p.${P.LOGIN_URL} as login_url`, `s.${S.SESSION_IS_AUTHENTICATED} as authenticated`, `s.${S.SESSION_AUTH_STATE} as auth_state`);
+
+  const googleLoginUrls = new Set();
+  for (const slot of slots) {
+    if (!isGoogleOne(slot.name)) continue;
+    const normalized = normalizeWarehouseLoginUrl(slot.login_url || '');
+    if (normalized) googleLoginUrls.add(normalized);
+  }
+  if (googleLoginUrls.size === 0) {
+    const catalogs = await db(TABLES.PRODUCT_NAMES).select(P.NAME, P.LOGIN_URL);
+    for (const row of catalogs) {
+      if (!isGoogleOne(row[P.NAME])) continue;
+      const normalized = normalizeWarehouseLoginUrl(row[P.LOGIN_URL] || '');
+      if (normalized) googleLoginUrls.add(normalized);
+    }
+  }
+
+  const isReady = slots.some((slot) => {
+    const authenticated = Boolean(slot.authenticated) || String(slot.auth_state || '').toUpperCase() === 'AUTHENTICATED';
+    if (!authenticated) return false;
+    if (isGoogleOne(slot.name)) return true;
+    const slotUrl = normalizeWarehouseLoginUrl(slot.login_url || '');
+    return Boolean(slotUrl && googleLoginUrls.has(slotUrl));
+  });
   if (!isReady) {
     throw Object.assign(
       new Error('Tài khoản chưa được đánh dấu Đã đăng nhập trong Kho Hàng. Vui lòng đăng nhập và bật trạng thái Đã đăng nhập trước khi kiểm tra.'),

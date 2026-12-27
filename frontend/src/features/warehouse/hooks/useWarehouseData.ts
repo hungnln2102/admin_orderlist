@@ -502,11 +502,16 @@ export function useWarehouseData() {
         }
 
         const updated = payload.data;
+        const syncedSlotIds = new Set<number>(
+          Array.isArray(updated.synced_slot_ids) && updated.synced_slot_ids.length > 0
+            ? updated.synced_slot_ids.map((id: unknown) => Number(id))
+            : [slotId]
+        );
         setAccounts((prev) =>
           prev.map((acc) => ({
             ...acc,
             services: (acc.services || []).map((srv) =>
-              Number(srv.id) === slotId
+              syncedSlotIds.has(Number(srv.id))
                 ? {
                     ...srv,
                     session_auth_state: updated.session_auth_state,
@@ -523,7 +528,11 @@ export function useWarehouseData() {
           IDLE: "Đã đặt lại trạng thái Chưa làm gì.",
           AUTHENTICATED: "Đã đánh dấu tài khoản Đã đăng nhập.",
         };
-        notification.success(messageByState[nextState]);
+        const syncSuffix =
+          syncedSlotIds.size > 1
+            ? ` (đã đồng bộ ${syncedSlotIds.size} dịch vụ cùng link đăng nhập)`
+            : "";
+        notification.success(`${messageByState[nextState]}${syncSuffix}`);
       } catch (err: any) {
         notification.error(err?.message || "Không thể cập nhật trạng thái đăng nhập slot.");
       } finally {

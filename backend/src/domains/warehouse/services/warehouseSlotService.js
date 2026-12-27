@@ -6,6 +6,7 @@ const { formatVariantTags } = require("../utils/variantTags");
 const { renameWarehouseAccountInTrx } = require("./warehouseAssignmentSyncService");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
+const { normalizeWarehouseLoginUrl } = require("./warehouseLoginUrl");
 
 const VALID_SESSION_AUTH_STATES = new Set(["VERIFYING", "IDLE", "AUTHENTICATED"]);
 
@@ -89,6 +90,32 @@ const addServiceSlotToAccount = async (accountId, payload) => {
       }
     }
 
+    // 3b. Kế thừa trạng thái Đã đăng nhập nếu tài khoản đã có dịch vụ cùng login_url ở trạng thái AUTHENTICATED
+    const normalizedNewLoginUrl = normalizeWarehouseLoginUrl(pName?.[COLS.PRODUCT_NAMES.LOGIN_URL] || "");
+    let inheritedSessionState = null;
+    if (normalizedNewLoginUrl) {
+      const siblingSlots = await trx({ s: TABLES.ACCOUNT_SLOTS })
+        .join({ pn: TABLES.PRODUCT_NAMES }, `pn.${COLS.PRODUCT_NAMES.ID}`, `s.${SS.NAME_ID}`)
+        .where(`s.${SS.ACCOUNT_ID}`, stockId)
+        .select(
+          `pn.${COLS.PRODUCT_NAMES.LOGIN_URL} as login_url`,
+          `s.${SS.SESSION_AUTH_STATE} as session_auth_state`,
+          `s.${SS.SESSION_IS_AUTHENTICATED} as session_is_authenticated`,
+          `s.${SS.SESSION_CHECKED_AT} as session_checked_at`
+        );
+      const authSibling = siblingSlots.find((row) =>
+        normalizeWarehouseLoginUrl(row.login_url || "") === normalizedNewLoginUrl
+        && normalizeSessionAuthState(row.session_auth_state, row.session_is_authenticated) === "AUTHENTICATED"
+      );
+      if (authSibling) {
+        inheritedSessionState = {
+          [SS.SESSION_AUTH_STATE]: "AUTHENTICATED",
+          [SS.SESSION_IS_AUTHENTICATED]: true,
+          [SS.SESSION_CHECKED_AT]: authSibling.session_checked_at || now,
+        };
+      }
+    }
+
     // 4. Insert slot dịch vụ mới
     const [insertedSlot] = await trx(TABLES.STOCK_SERVICES)
       .insert({
@@ -104,6 +131,7 @@ const addServiceSlotToAccount = async (accountId, payload) => {
         variant_tag: formatVariantTags(variantTag),
         [SS.PROVIDER_KEY]: cleanProviderKey,
         ...slotProviderSettings(payload || {}, { [SS.STATUS]: "AVAILABLE" }, slotName),
+        ...(inheritedSessionState || {}),
         created_at: now,
         updated_at: now,
       })
@@ -350,9 +378,35 @@ const updateWarehouseSlotSessionState = async (slotId, state) => {
       throw new Error(`Không tìm thấy slot dịch vụ với ID ${numericSlotId}`);
     }
 
+    const catalog = existing[SS.NAME_ID]
+      ? await trx(TABLES.PRODUCT_NAMES)
+        .where(COLS.PRODUCT_NAMES.ID, existing[SS.NAME_ID])
+        .first(COLS.PRODUCT_NAMES.LOGIN_URL)
+      : null;
+    const normalizedLoginUrl = normalizeWarehouseLoginUrl(catalog?.[COLS.PRODUCT_NAMES.LOGIN_URL] || "");
+
+    let targetSlotIds = [numericSlotId];
+    if (normalizedLoginUrl) {
+      const siblingRows = await trx({ s: TABLES.ACCOUNT_SLOTS })
+        .join({ pn: TABLES.PRODUCT_NAMES }, `pn.${COLS.PRODUCT_NAMES.ID}`, `s.${SS.NAME_ID}`)
+        .where(`s.${SS.ACCOUNT_ID}`, existing[SS.ACCOUNT_ID])
+        .select(`s.${SS.ID} as id`, `pn.${COLS.PRODUCT_NAMES.LOGIN_URL} as login_url`)
+        .orderBy(`s.${SS.ID}`, "asc");
+
+      const matchedIds = siblingRows
+        .filter((row) => normalizeWarehouseLoginUrl(row.login_url || "") === normalizedLoginUrl)
+        .map((row) => Number(row.id));
+
+      targetSlotIds = [...new Set([numericSlotId, ...matchedIds])].sort((a, b) => a - b);
+      await trx(TABLES.ACCOUNT_SLOTS)
+        .whereIn(SS.ID, targetSlotIds)
+        .orderBy(SS.ID, "asc")
+        .forUpdate();
+    }
+
     const now = new Date();
     await trx(TABLES.ACCOUNT_SLOTS)
-      .where(SS.ID, numericSlotId)
+      .whereIn(SS.ID, targetSlotIds)
       .update({
         [SS.SESSION_AUTH_STATE]: normalizedState,
         [SS.SESSION_IS_AUTHENTICATED]: isAuthenticated,
@@ -366,6 +420,7 @@ const updateWarehouseSlotSessionState = async (slotId, state) => {
       session_auth_state: normalizedState,
       is_authenticated: isAuthenticated,
       session_checked_at: now.toISOString(),
+      synced_slot_ids: targetSlotIds,
     };
 
     await publishWarehouseEvent(trx, EVENTS.WAREHOUSE_STOCK_UPDATED, {
@@ -373,6 +428,7 @@ const updateWarehouseSlotSessionState = async (slotId, state) => {
       accountId: Number(existing[SS.ACCOUNT_ID]),
       sessionAuthState: normalizedState,
       isAuthenticated,
+      syncedSlotIds: targetSlotIds,
     });
 
     return result;

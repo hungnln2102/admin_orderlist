@@ -123,6 +123,29 @@ const listWarehouseAccounts = async () => {
     });
   });
 
+  const { normalizeWarehouseLoginUrl } = require("./warehouseLoginUrl");
+  for (const list of servicesByStock.values()) {
+    const authByLoginUrl = new Map();
+    for (const item of list) {
+      const normalizedUrl = normalizeWarehouseLoginUrl(item.login_url || "");
+      if (!normalizedUrl || !item.is_authenticated) continue;
+      const prev = authByLoginUrl.get(normalizedUrl);
+      if (!prev || (item.session_checked_at && (!prev || item.session_checked_at > prev))) {
+        authByLoginUrl.set(normalizedUrl, item.session_checked_at || null);
+      }
+    }
+    if (authByLoginUrl.size === 0) continue;
+    for (const item of list) {
+      if (item.is_authenticated) continue;
+      const normalizedUrl = normalizeWarehouseLoginUrl(item.login_url || "");
+      if (normalizedUrl && authByLoginUrl.has(normalizedUrl)) {
+        item.session_auth_state = "AUTHENTICATED";
+        item.is_authenticated = true;
+        item.session_checked_at = item.session_checked_at || authByLoginUrl.get(normalizedUrl);
+      }
+    }
+  }
+
   return stocks.map((s) => ({
     id: Number(s.id),
     account: s.account_username || "—",

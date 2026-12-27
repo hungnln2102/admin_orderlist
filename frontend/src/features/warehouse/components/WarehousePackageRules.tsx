@@ -44,6 +44,20 @@ function formatTermLabel(durationValue: number, durationUnit: string) {
   return `${durationValue} ${unitLabel}`;
 }
 
+function normalizeLoginUrlKey(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 function sortTerms(terms: WarehousePackageRule["terms"]) {
   const unitWeight = (u: string) => (u === "day" ? 1 : u === "month" ? 30 : u === "year" ? 365 : 1);
   return [...terms].sort(
@@ -197,6 +211,28 @@ export function WarehousePackageRules({
   const unlinkedCatalogItems = useMemo(
     () => catalog.filter((item) => item.productId == null),
     [catalog]
+  );
+
+  const sharedLoginPeersByUrl = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const item of catalog) {
+      const key = normalizeLoginUrlKey(item.loginUrl);
+      if (!key) continue;
+      const list = map.get(key) || [];
+      if (!list.includes(item.name)) list.push(item.name);
+      map.set(key, list);
+    }
+    return map;
+  }, [catalog]);
+
+  const getSharedLoginPeers = useCallback(
+    (loginUrl?: string | null, selfName?: string) => {
+      const key = normalizeLoginUrlKey(loginUrl);
+      if (!key) return [];
+      const all = sharedLoginPeersByUrl.get(key) || [];
+      return selfName ? all.filter((name) => name !== selfName) : all;
+    },
+    [sharedLoginPeersByUrl]
   );
 
   const visible = useMemo(() => {
@@ -458,6 +494,17 @@ export function WarehousePackageRules({
                             <span className="truncate">{srv.loginUrl}</span>
                           </a>
                         )}
+                        {(() => {
+                          const peers = getSharedLoginPeers(srv.loginUrl, srv.name);
+                          return peers.length > 0 ? (
+                            <span
+                              className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300"
+                              title={`Tự động dùng chung phiên đăng nhập với: ${peers.join(", ")}`}
+                            >
+                              Chung phiên: {peers.join(", ")}
+                            </span>
+                          ) : null;
+                        })()}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-slate-500">—</td>
@@ -566,6 +613,33 @@ export function WarehousePackageRules({
                                 {unconfiguredCount} chưa cấu hình
                               </span>
                             )}
+                            {primaryService?.loginUrl && (
+                              <a
+                                href={
+                                  primaryService.loginUrl.startsWith("http")
+                                    ? primaryService.loginUrl
+                                    : `https://${primaryService.loginUrl}`
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline max-w-[180px] truncate"
+                                title={primaryService.loginUrl}
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{primaryService.loginUrl}</span>
+                              </a>
+                            )}
+                            {(() => {
+                              const peers = getSharedLoginPeers(primaryService?.loginUrl, primaryService?.name);
+                              return peers.length > 0 ? (
+                                <span
+                                  className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300"
+                                  title={`Tự động dùng chung phiên đăng nhập với: ${peers.join(", ")}`}
+                                >
+                                  Chung phiên: {peers.join(", ")}
+                                </span>
+                              ) : null;
+                            })()}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-slate-500">—</td>

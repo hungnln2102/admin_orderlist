@@ -60,13 +60,30 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       acc_slot.${slot.SESSION_AUTH_STATE} AS session_auth_state,
       EXISTS (
         SELECT 1 FROM ${TABLES.ACCOUNT_SLOTS} s_fam
+        LEFT JOIN ${TABLES.PRODUCT_NAMES} pn_fam ON pn_fam.${COLS.PRODUCT_NAMES.ID} = s_fam.${slot.NAME_ID}
         WHERE s_fam.${slot.ACCOUNT_ID} = pp.account_id
           AND (COALESCE(s_fam.${slot.SESSION_IS_AUTHENTICATED}, false) OR UPPER(COALESCE(s_fam.${slot.SESSION_AUTH_STATE}, '')) = 'AUTHENTICATED')
+          AND (
+            s_fam.${slot.ID} = acc_slot.${slot.ID}
+            OR s_fam.${slot.NAME_ID} = pp.product_name_id
+            OR (
+              NULLIF(BTRIM(pn.${COLS.PRODUCT_NAMES.LOGIN_URL}), '') IS NOT NULL
+              AND LOWER(BTRIM(pn_fam.${COLS.PRODUCT_NAMES.LOGIN_URL})) = LOWER(BTRIM(pn.${COLS.PRODUCT_NAMES.LOGIN_URL}))
+            )
+          )
       ) AS fam_authenticated,
       EXISTS (
         SELECT 1 FROM ${TABLES.ACCOUNT_SLOTS} s_sto
+        LEFT JOIN ${TABLES.PRODUCT_NAMES} pn_sto ON pn_sto.${COLS.PRODUCT_NAMES.ID} = s_sto.${slot.NAME_ID}
         WHERE s_sto.${slot.ACCOUNT_ID} = pp.storage_account_id
           AND (COALESCE(s_sto.${slot.SESSION_IS_AUTHENTICATED}, false) OR UPPER(COALESCE(s_sto.${slot.SESSION_AUTH_STATE}, '')) = 'AUTHENTICATED')
+          AND (
+            s_sto.${slot.NAME_ID} = pp.product_name_id
+            OR (
+              NULLIF(BTRIM(pn.${COLS.PRODUCT_NAMES.LOGIN_URL}), '') IS NOT NULL
+              AND LOWER(BTRIM(pn_sto.${COLS.PRODUCT_NAMES.LOGIN_URL})) = LOWER(BTRIM(pn.${COLS.PRODUCT_NAMES.LOGIN_URL}))
+            )
+          )
       ) AS storage_authenticated,
       pp.product_name_id,
       pn.name AS product_name,
