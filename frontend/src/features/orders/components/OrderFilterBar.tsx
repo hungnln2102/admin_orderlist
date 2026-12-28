@@ -222,22 +222,22 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         <button
           type="button"
           onClick={() => setShowMobileStats((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/75 px-3 py-2 text-left transition active:scale-[0.99]"
+          className="panel-3d flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition active:scale-[0.99]"
         >
           <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="shrink-0 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+            <span className="shrink-0 rounded-md border border-sky-400/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
               Thống kê
             </span>
-            <span className="truncate font-mono font-bold text-white">
+            <span className="truncate font-mono font-bold tabular-nums text-white">
               {statCards[0]?.mainValue}
             </span>
             {statCards[1] && (
-              <span className="truncate text-[11px] text-slate-400">
+              <span className="truncate text-[11px] tabular-nums text-slate-400">
                 · {statCards[1].mainValue}
               </span>
             )}
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-cyan-300">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-sky-300">
             {showMobileStats ? (
               <>
                 Thu gọn <ChevronUp className="h-3.5 w-3.5" />
@@ -251,37 +251,54 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         </button>
       </div>
 
-      {/* Stat Cards Summary (Dynamic Count Dual-Value Cards) */}
+      {/* Stat Cards Summary — C3 Compact Executive 3D (giữ đủ 100% số liệu chính & phụ) */}
       <div className={`${showMobileStats ? "grid" : "hidden"} sm:grid gap-3 sm:gap-4 ${getGridColsClass()}`}>
-        {statCards.map((card, idx) => (
-          <div
-            key={idx}
-            className="bg-slate-900/60 p-3.5 sm:p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl flex flex-col justify-between space-y-2 shadow-lg"
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">
-                {card.title}
-              </div>
-              <div className={`p-2 rounded-xl border ${card.iconBg}`}>
+        {statCards.map((card, idx) => {
+          const pedestalThemes = [
+            { bg: "linear-gradient(145deg, #34D399 0%, #059669 100%)", text: "#022c22", lip: "#065F46", sh: "rgba(16,185,129,0.40)" },
+            { bg: "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)", text: "#ffffff", lip: "#1E3A8A", sh: "rgba(14,165,233,0.42)" },
+            { bg: "linear-gradient(145deg, #FBBF24 0%, #D97706 100%)", text: "#291502", lip: "#92400E", sh: "rgba(245,158,11,0.38)" },
+            { bg: "linear-gradient(145deg, #38BDF8 0%, #0284C7 100%)", text: "#ffffff", lip: "#1E3A8A", sh: "rgba(14,165,233,0.40)" },
+          ];
+          const ped = pedestalThemes[idx % pedestalThemes.length];
+          return (
+            <div
+              key={idx}
+              className="card-3d px-4 py-3.5 rounded-[15px] flex items-center gap-3.5 min-w-0"
+            >
+              <div
+                className="icon-3d-pedestal w-9 h-9 rounded-[11px] shrink-0"
+                style={
+                  {
+                    background: ped.bg,
+                    color: ped.text,
+                    "--ic-lip": ped.lip,
+                    "--ic-shadow": ped.sh,
+                  } as React.CSSProperties
+                }
+              >
                 {card.icon}
               </div>
-            </div>
-            <div>
-              <div className="text-lg font-extrabold text-white font-mono tracking-tight">
-                {card.mainValue}
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] text-slate-400 font-medium truncate">
+                  {card.title}
+                </div>
+                <div className="text-lg font-bold text-white tabular-nums tracking-tight truncate mt-0.5">
+                  {card.mainValue}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 flex items-center justify-between gap-2">
+                  <span className="truncate">{card.subLabel}</span>
+                  <span className={`font-semibold tabular-nums shrink-0 ${card.subColor}`}>
+                    {card.subValue}
+                  </span>
+                </div>
               </div>
-              <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between border-t border-slate-800/50 pt-1.5">
-                <span>{card.subLabel}</span>
-                <span className={`font-bold font-mono ${card.subColor}`}>
-                  {card.subValue}
-                </span>
-              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* Mobile Horizontal Scroll Dataset Tabs (< 640px) */}
+      {/* Mobile Horizontal Scroll Dataset Tabs (< 640px) — Unified G1 */}
       <div className="sm:hidden -mx-0.5 flex gap-2 overflow-x-auto px-0.5 pb-1">
         {DATASET_TABS_CONFIG.map((tab) => {
           const isActive = activeTab === tab.key;
@@ -290,18 +307,18 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
               key={tab.key}
               type="button"
               onClick={() => onTabChange(tab.key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                 isActive
-                  ? `bg-slate-900 ${tab.borderColor} ${tab.activeText} shadow-md`
-                  : "border-slate-800/70 bg-slate-900/50 text-slate-300"
+                  ? "bg-sky-500/18 border-sky-400/40 text-white shadow-sm"
+                  : "border-white/[0.08] bg-white/[0.03] text-slate-400"
               }`}
             >
               <span className="whitespace-nowrap">{tab.label}</span>
               <span
-                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
                   isActive
-                    ? "bg-white/12 text-white"
-                    : "bg-slate-800 text-slate-400"
+                    ? "bg-sky-400/25 text-sky-200"
+                    : "bg-white/[0.06] text-slate-400"
                 }`}
               >
                 {new Intl.NumberFormat("vi-VN").format(tab.count)}
@@ -311,7 +328,7 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         })}
       </div>
 
-      {/* Dataset Tabs (4 Tabs on Tablet/Desktop) */}
+      {/* Dataset Tabs (Desktop — Unified G1 Ocean Sapphire, bỏ 4 màu cầu vồng AI) */}
       <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {DATASET_TABS_CONFIG.map((tab) => {
           const isActive = activeTab === tab.key;
@@ -319,22 +336,17 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
             <button
               key={tab.key}
               onClick={() => onTabChange(tab.key)}
-              className={`relative overflow-hidden text-left p-4 rounded-2xl border transition-all duration-200 cursor-pointer ${
+              className={`text-left px-4 py-3 rounded-[14px] border transition-all duration-200 cursor-pointer ${
                 isActive
-                  ? `bg-slate-900 ${tab.borderColor} shadow-lg shadow-black/40 ring-1 ring-cyan-500/30`
-                  : "bg-slate-900/40 border-slate-800/60 hover:bg-slate-900/80 hover:border-slate-700/80"
+                  ? "sub-block-3d border-sky-400/45 bg-sky-500/12"
+                  : "bg-white/[0.025] border-white/[0.08] hover:bg-white/[0.05] hover:border-sky-400/25"
               }`}
             >
-              {isActive && (
-                <div
-                  className={`absolute inset-0 bg-gradient-to-br ${tab.gradient} pointer-events-none opacity-80`}
-                />
-              )}
-              <div className="relative z-10 flex items-center justify-between gap-2">
-                <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <div
-                    className={`text-sm font-bold tracking-wide ${
-                      isActive ? tab.activeText : "text-slate-200"
+                    className={`text-xs sm:text-sm font-semibold truncate ${
+                      isActive ? "text-sky-200" : "text-slate-200"
                     }`}
                   >
                     {tab.label}
@@ -344,10 +356,10 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
                   </div>
                 </div>
                 <span
-                  className={`px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold tabular-nums shrink-0 ${
                     isActive
-                      ? "bg-white/10 text-white border border-white/20 shadow-sm"
-                      : "bg-slate-800 text-slate-400 border border-slate-700/50"
+                      ? "bg-sky-500/25 text-sky-200 border border-sky-400/35"
+                      : "bg-white/[0.06] text-slate-400 border border-white/[0.08]"
                   }`}
                 >
                   {new Intl.NumberFormat("vi-VN").format(tab.count)}
@@ -358,8 +370,8 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
         })}
       </div>
 
-      {/* Filter and Search Controls Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-4 bg-slate-900/40 p-3 sm:p-4 rounded-2xl border border-slate-800/80 backdrop-blur-xl">
+      {/* Filter and Search Controls Bar — Input M2 */}
+      <div className="panel-3d flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-3.5 p-3 sm:p-3.5 rounded-[16px]">
         {/* Search Input */}
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -368,7 +380,7 @@ export const OrderFilterBar: React.FC<OrderFilterBarProps> = ({
             placeholder="Tìm theo Mã đơn, Sản phẩm, Khách hàng, SĐT, Thông tin, Slot, NCC..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition-colors"
+            className="input-m2 w-full rounded-xl pl-10 pr-4 py-2 text-xs placeholder:text-slate-500"
           />
         </div>
 

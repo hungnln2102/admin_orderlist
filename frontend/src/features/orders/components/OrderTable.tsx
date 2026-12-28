@@ -140,7 +140,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               e.stopPropagation();
               onRecreateOrder(order);
             }}
-            className="rounded-lg bg-gradient-to-r from-cyan-600 to-blue-700 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-50"
+            className="rounded-lg bg-sky-500/18 hover:bg-sky-500/28 border border-sky-400/35 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 disabled:opacity-50 transition-colors cursor-pointer"
           >
             {recreatingOrderId === order.id ? "Đang tạo lại..." : "Tạo lại đơn"}
           </button>
@@ -163,7 +163,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               e.stopPropagation();
               onRenewOrder(order);
             }}
-            className="rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+            className="rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition-colors cursor-pointer"
           >
             Gia Hạn
           </button>
@@ -180,7 +180,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               e.stopPropagation();
               onCompleteOrder(order);
             }}
-            className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+            className="rounded-lg bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/35 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 transition-colors cursor-pointer"
           >
             Hoàn thành
           </button>
@@ -201,7 +201,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               e.stopPropagation();
               onPayWithCredit(order);
             }}
-            className="rounded-lg bg-gradient-to-r from-cyan-600 to-blue-700 px-2.5 py-1.5 text-[11px] font-bold text-white"
+            className="rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 transition-colors cursor-pointer"
           >
             TT Credit
           </button>
@@ -213,7 +213,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               e.stopPropagation();
               onMarkPaid(order);
             }}
-            className="rounded-lg bg-gradient-to-r from-blue-600 to-indigo-700 px-2.5 py-1.5 text-[11px] font-bold text-white"
+            className="rounded-lg bg-sky-500/22 hover:bg-sky-500/32 border border-sky-400/40 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
           >
             Thanh Toán
           </button>
@@ -225,7 +225,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               e.stopPropagation();
               onRenewOrder(order);
             }}
-            className="rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 px-2.5 py-1.5 text-[11px] font-bold text-white"
+            className="rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition-colors cursor-pointer"
           >
             Gia Hạn
           </button>
@@ -235,12 +235,12 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   };
 
   return (
-    <div className="bg-slate-900/60 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl overflow-hidden flex flex-col w-full">
+    <div className="panel-3d rounded-[18px] overflow-hidden flex flex-col w-full">
       {/* 1. Desktop & Laptop Table View */}
       <div className="hidden sm:block overflow-x-auto custom-scrollbar flex-1 min-h-[420px] w-full">
-        <table className="w-full min-w-[830px] table-fixed border-collapse text-left">
+        <table className="w-full min-w-[830px] table-fixed border-collapse text-left tabular-nums">
           <thead>
-            <tr className="bg-slate-900/90 border-b border-slate-800 text-[11px] font-bold text-slate-400 uppercase tracking-wider select-none">
+            <tr className="bg-black/25 border-b border-sky-400/15 text-[11px] font-semibold text-slate-400 uppercase tracking-wider select-none">
               <th className="py-3.5 px-2 w-9 sm:w-10 text-center">#</th>
               <th className={`py-3.5 px-2.5 sm:px-3 ${activeTab === "import" ? "w-[20%]" : "w-[24%]"}`}>Mã Đơn & Sản Phẩm</th>
               <th className={`py-3.5 px-2.5 sm:px-3 ${activeTab === "import" ? "w-[16%]" : "w-[18%]"}`}>Khách Hàng & Liên Hệ</th>

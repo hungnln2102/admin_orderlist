@@ -4,7 +4,6 @@ import type { PackageFinancialItem } from "./warehouseFinanceTypes";
 import { WarehouseFinanceBackfillModal } from "./WarehouseFinanceBackfillModal";
 import { WarehouseFinanceLedger } from "./WarehouseFinanceLedger";
 import { WarehouseFinanceKpiCards } from "./WarehouseFinanceKpiCards";
-import { WarehouseFinanceAnalytics } from "./WarehouseFinanceAnalytics";
 import { WarehouseFinancePackageReport } from "./WarehouseFinancePackageReport";
 import {
   Boxes,
@@ -30,8 +29,8 @@ import {
 const fmt = (v: number | undefined | null) =>
   new Intl.NumberFormat("vi-VN").format(Math.round(Math.abs(v || 0)));
 
-// Mỗi trang 2 dòng, mỗi dòng 3 khối = 6 khối / trang (Chỉ đạo của Master)
-const PAGE_SIZE = 6;
+// Số dòng mỗi trang cho bảng vốn gói kho
+const PAGE_SIZE = 10;
 
 export const WarehouseFinanceSection: React.FC = () => {
   const {
@@ -162,59 +161,6 @@ export const WarehouseFinanceSection: React.FC = () => {
     };
   }, [validFinancialPackages]);
 
-  // Phân tích vốn và thiệt hại dòng tiền theo từng Nhà Cung Cấp (Supplier Risk Distribution)
-  const supplierBreakdown = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        supplier: string;
-        packageCount: number;
-        totalCapital: number;
-        todayLoss: number;
-        accumulatedLoss: number;
-        totalSlots: number;
-        usedSlots: number;
-        vacantSlots: number;
-      }
-    >();
-
-    validFinancialPackages.forEach((pkg) => {
-      const sup = pkg.supplier?.trim() || "Khác";
-      const curr = map.get(sup) || {
-        supplier: sup,
-        packageCount: 0,
-        totalCapital: 0,
-        todayLoss: 0,
-        accumulatedLoss: 0,
-        totalSlots: 0,
-        usedSlots: 0,
-        vacantSlots: 0,
-      };
-
-      curr.packageCount += 1;
-      curr.totalCapital += Number(pkg.costPrice || 0);
-      curr.todayLoss += Number(pkg.todayVacantCost || 0);
-      curr.accumulatedLoss += Number(pkg.totalAccumulatedVacantCost || 0);
-      curr.totalSlots += Number(pkg.totalSlots || 0);
-      curr.usedSlots += Number(pkg.usedSlots || 0);
-      curr.vacantSlots += Math.max(0, Number(pkg.totalSlots || 0) - Number(pkg.usedSlots || 0));
-
-      map.set(sup, curr);
-    });
-
-    const list = Array.from(map.values());
-    list.sort((a, b) => b.todayLoss - a.todayLoss || b.totalCapital - a.totalCapital);
-    return list;
-  }, [validFinancialPackages]);
-
-  // Top 3-4 Điểm Nóng Đang Đốt Tiền Nhiều Nhất (Critical Hotspots)
-  const topBurners = useMemo(() => {
-    return validFinancialPackages
-      .filter((pkg) => !isExpiredCycle(pkg) && Number(pkg.todayVacantCost || 0) > 0)
-      .sort((a, b) => Number(b.todayVacantCost || 0) - Number(a.todayVacantCost || 0))
-      .slice(0, 3);
-  }, [validFinancialPackages, isExpiredCycle]);
-
   // Đếm số lượng gói theo phân loại tài chính
   const segmentCounts = useMemo(() => {
     let lossCount = 0;
@@ -318,40 +264,40 @@ export const WarehouseFinanceSection: React.FC = () => {
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       {/* ── 1. TIÊU ĐỀ & THANH ĐIỀU HƯỚNG TÀI CHÍNH ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-900/80 p-5 rounded-2xl border border-slate-800 backdrop-blur-xl shadow-xl">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400">
-              <Boxes className="w-5 h-5" />
-            </div>
-            <h2 className="text-lg font-black text-white tracking-tight">
-              Quản Trị Vốn Kho Gói & Chi Phí Khấu Trừ Slot Trống
-            </h2>
+      <div className="panel-3d flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="icon-3d-pedestal icon-3d-sky w-10 h-10 rounded-xl shrink-0 mt-0.5">
+            <Boxes className="w-5 h-5" />
           </div>
-          <p className="text-xs text-slate-400 max-w-3xl leading-relaxed">
-            Theo dõi dòng vốn đầu tư mua sỉ (<span className="text-cyan-400 font-mono font-bold">MAVN</span>), định mức phân bổ giá vốn 1 slot/ngày và khoản chi phí hao mòn do slot chưa cho thuê được khấu trừ thẳng vào lợi nhuận mỗi ngày.
-          </p>
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+              Quản Trị Vốn Kho Gói &amp; Chi Phí Khấu Trừ Slot Trống
+            </h2>
+            <p className="text-xs text-slate-400 max-w-3xl leading-relaxed">
+              Theo dõi dòng vốn đầu tư mua sỉ (<span className="text-sky-400 font-mono font-bold">MAVN</span>), định mức phân bổ giá vốn 1 slot/ngày và khoản chi phí hao mòn do slot chưa cho thuê được khấu trừ thẳng vào lợi nhuận mỗi ngày.
+            </p>
+          </div>
         </div>
 
         {/* Nút Hành Động Nghiệp Vụ Tài Chính: Tính lại & Hồi tố */}
-        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto shrink-0">
           <button
             onClick={handleCalculateToday}
             disabled={calculatingToday}
-            className="px-4 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-amber-900/30 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 whitespace-nowrap"
+            className="px-4 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-bold rounded-xl shadow-[0_2px_0_rgba(4,7,14,0.8)] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:translate-y-0.5 whitespace-nowrap"
             title="Kích hoạt tính toán lại chi phí slot trống cho ngày hôm nay và cập nhật P&L"
           >
-            <Zap className={`w-3.5 h-3.5 ${calculatingToday ? "animate-spin" : ""}`} />
+            <Zap className={`w-3.5 h-3.5 text-amber-400 ${calculatingToday ? "animate-spin" : ""}`} />
             <span>{calculatingToday ? "Đang Tính..." : "Khấu Trừ Hôm Nay"}</span>
           </button>
 
           <button
             onClick={() => setIsBackfillModalOpen(true)}
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap"
+            className="px-4 py-2.5 bg-[#0D1627] hover:bg-[#142038] text-slate-200 text-xs font-bold rounded-xl border border-slate-700/80 shadow-[0_2px_0_rgba(4,7,14,0.8)] transition-all flex items-center gap-1.5 cursor-pointer active:translate-y-0.5 whitespace-nowrap"
             title="Chạy lại lịch sử khấu trừ slot trống cho khoảng thời gian trong quá khứ"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Hồi Tố Sổ Cái P&L</span>
+            <RefreshCw className="w-3.5 h-3.5 text-sky-400" />
+            <span>Hồi Tố Sổ Cái P&amp;L</span>
           </button>
 
           <button
@@ -360,10 +306,10 @@ export const WarehouseFinanceSection: React.FC = () => {
               if (subTab === "LEDGER") fetchLogs(logsPagination.page);
             }}
             disabled={loadingPackages || loadingLogs}
-            className="p-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-300 rounded-xl border border-slate-700 transition-colors cursor-pointer"
+            className="p-2.5 bg-[#0D1627] hover:bg-[#142038] text-slate-300 hover:text-white rounded-xl border border-slate-700/80 transition-colors cursor-pointer"
             title="Làm mới dữ liệu tài chính"
           >
-            <RefreshCw className={`w-4 h-4 ${loadingPackages || loadingLogs ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${loadingPackages || loadingLogs ? "animate-spin text-sky-400" : ""}`} />
           </button>
         </div>
       </div>
@@ -374,42 +320,33 @@ export const WarehouseFinanceSection: React.FC = () => {
         packageCount={validFinancialPackages.length}
         formatMoney={fmt}
       />
-      {/* ── 3. VISUAL FINANCIAL ANALYTICS DASHBOARD (PHÂN TÍCH TÀI CHÍNH TRỰC QUAN) ── */}
-      <WarehouseFinanceAnalytics
-        supplierBreakdown={supplierBreakdown}
-        topBurners={topBurners}
-        totalCapital={kpiMetrics.totalCapital}
-        todayLoss={kpiMetrics.todayLoss}
-        formatMoney={fmt}
-        getDaysRemaining={getDaysRemaining}
-      />
-      {/* ── 4. CHUYỂN ĐỔI GÓC NHÌN TÀI CHÍNH (SUB-TAB) ── */}
-      <div className="flex items-center bg-slate-950 p-1.5 rounded-2xl border border-slate-800 w-fit">
+      {/* ── 3. CHUYỂN ĐỔI GÓC NHÌN TÀI CHÍNH (SUB-TAB G1) ── */}
+      <div className="panel-3d flex items-center gap-1.5 !p-1.5 rounded-2xl w-fit">
         <button
           onClick={() => setSubTab("PACKAGES")}
-          className={`px-5 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2 text-xs rounded-xl transition-all cursor-pointer flex items-center gap-2 border ${
             subTab === "PACKAGES"
-              ? "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25"
-              : "text-slate-400 hover:text-white hover:bg-slate-900"
+              ? "sub-block-3d border-sky-400/45 bg-sky-500/12 text-white font-bold shadow-[0_2px_0_rgba(4,7,14,0.8)]"
+              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-semibold"
           }`}
         >
-          <Boxes className="w-4 h-4" />
+          <Boxes className={`w-4 h-4 ${subTab === "PACKAGES" ? "text-sky-400" : "text-slate-500"}`} />
           <span>Danh Sách Vốn Gói Kho ({validFinancialPackages.length})</span>
         </button>
         <button
           onClick={() => setSubTab("LEDGER")}
-          className={`px-5 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2 text-xs rounded-xl transition-all cursor-pointer flex items-center gap-2 border ${
             subTab === "LEDGER"
-              ? "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25"
-              : "text-slate-400 hover:text-white hover:bg-slate-900"
+              ? "sub-block-3d border-sky-400/45 bg-sky-500/12 text-white font-bold shadow-[0_2px_0_rgba(4,7,14,0.8)]"
+              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-semibold"
           }`}
         >
-          <History className="w-4 h-4" />
+          <History className={`w-4 h-4 ${subTab === "LEDGER" ? "text-sky-400" : "text-slate-500"}`} />
           <span>Sổ Cái Khấu Trừ Slot Hàng Ngày</span>
         </button>
       </div>
 
-      {/* ── 5. KHỐI 1: BÁO CÁO PHÂN BỔ VỐN GÓI KHO ── */}
+      {/* ── 5. KHỐI 1: BÁO CÁO PHÂN BỔ VỐN GÓI KHO (1 BẢNG THỐNG NHẤT) ── */}
       {subTab === "PACKAGES" && (
         <WarehouseFinancePackageReport
           loading={loadingPackages}
@@ -425,10 +362,9 @@ export const WarehouseFinanceSection: React.FC = () => {
           onSearchChange={setPackageSearch}
           sortBy={sortBy}
           onSortByChange={setSortBy}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
           currentPage={currentPage}
           totalPages={totalPages}
+          pageSize={PAGE_SIZE}
           onCurrentPageChange={setCurrentPage}
           isExpiredCycle={isExpiredCycle}
           getDaysRemaining={getDaysRemaining}

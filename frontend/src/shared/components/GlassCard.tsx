@@ -12,18 +12,18 @@ export const GlassCard: React.FC<GlassCardProps> = ({
   glow = "none",
   ...props
 }) => {
-  const glowMap = {
-    cyan: "glow-cyan border-sky-500/30",
-    emerald: "glow-emerald border-emerald-500/30",
-    purple: "glow-purple border-purple-500/30",
-    rose: "border-rose-500/30",
-    amber: "border-amber-500/30",
+  const borderMap = {
+    cyan: "border-sky-400/28",
+    emerald: "border-emerald-400/26",
+    purple: "border-sky-400/24",
+    rose: "border-rose-400/26",
+    amber: "border-amber-400/26",
     none: "",
   };
 
   return (
     <div
-      className={`glass-card rounded-2xl p-6 relative overflow-hidden ${glowMap[glow]} ${className}`}
+      className={`card-3d rounded-[16px] p-5 relative overflow-hidden ${borderMap[glow]} ${className}`}
       {...props}
     >
       {children}

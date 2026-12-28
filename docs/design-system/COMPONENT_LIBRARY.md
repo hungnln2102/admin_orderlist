@@ -1,6 +1,6 @@
 # 📚 COMPONENT LIBRARY & DESIGN SYSTEM (SSOT)
 > **Nguồn Sự Thật Duy Nhất (Single Source of Truth) về Giao Diện của `admin_orderlist`**  
-> **Căn cứ Hiến Pháp:** Điều 8 trong `AGENTS.md` (Bắt buộc kiểm toán thư viện trước khi code UI)
+> **Hệ thẩm mỹ chuẩn**: `G1` Ocean Sapphire Depth + Khung Dual Slide-Over (`L-YT4`) + Thẻ khối 3D `C3` + Input `M2` + Bảng `T2`. Tuân thủ chuẩn UX/UI Pro Craft tại `.agents/rules/references/ui-ux-pro-craft.md`.
 
 ---
 
@@ -22,8 +22,10 @@
 | **`DateInputVN`** | `@/shared/components` | Ô nhập ngày tháng chuẩn định dạng Việt Nam `dd/mm/yyyy` |
 | **`CurrencyInputVN`** | `@/shared/components` | Ô nhập tiền tệ tự động định dạng số và dấu chấm phân cách |
 | **`DateRangePicker`** | `@/shared/components` | Bộ chọn dải ngày thống kê có sẵn các nút Hôm nay, Tuần, Tháng |
-| **`GlassCard`** | `@/shared/components` | Thẻ card nền kính mờ Dark Glassmorphism bo tròn góc |
-| **`StatCard`** | `@/shared/components` | Thẻ thống kê KPI kèm icon, giá trị số và badge tăng/giảm |
+| **`GlassCard`** | `@/shared/components` | Khối 3D chuẩn `G1` Ocean Sapphire Depth (`card-3d`) |
+| **`StatCard`** | `@/shared/components` | Thẻ thống kê KPI chuẩn `C3` Compact Executive 3D kèm đế icon 3D 36px |
+| **`BaseModal` & `FormSection`** | `@/shared/components` | Khung Modal 3D chuẩn & khối con phân vùng (hỗ trợ 3 khuôn Form A/B/C) |
+| **`SlideOverDrawer`** | `@/shared/components` | Ngăn kéo trượt cạnh phải 3D cho màn hình Xem chi tiết & Thao tác nhanh |
 | **`TablePagination`** | `@/shared/components` | Thanh phân trang bảng chuẩn hóa 10-20-50 dòng/trang |
 | **`useNotification`** | `@/shared/context/NotificationContext` | Hệ thống thông báo / Modal xác nhận Dark Theme thay thế dialog |
 | **`useClipboard`** | `@/shared/hooks/useClipboard` | Hook sao chép clipboard tự động hẹn giờ reset 1.5s |

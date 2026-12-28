@@ -1,20 +1,29 @@
 @import "tailwindcss";
 
 :root {
-  --bg-space: #0b0f19;
-  --bg-space-darker: #070a11;
-  --bg-card: rgba(18, 24, 38, 0.75);
-  --bg-card-hover: rgba(26, 35, 56, 0.85);
-  --border-glass: rgba(255, 255, 255, 0.08);
-  --border-glass-hover: rgba(56, 189, 248, 0.3);
-  
+  /* G1 · Ocean Sapphire Depth Tokens */
+  --bg-space: #070b14;
+  --bg-space-darker: #04070e;
+  --bg-card: linear-gradient(160deg, #16233a 0%, #0e1728 58%, #0a101e 100%);
+  --bg-card-hover: linear-gradient(160deg, #1a2944 0%, #111c30 58%, #0c1324 100%);
+  --bg-sub-block: linear-gradient(165deg, #131f35 0%, #0e1729 100%);
+  --border-glass: rgba(56, 189, 248, 0.18);
+  --border-glass-hover: rgba(56, 189, 248, 0.38);
+  --top-bevel: rgba(186, 230, 253, 0.22);
+  --depth-lip: #04070e;
+
+  --g1-accent-grad: linear-gradient(145deg, #38bdf8 0%, #0284c7 55%, #1d4ed8 100%);
+  --g1-accent-lip: #1e3a8a;
+  --g1-accent-shadow: rgba(14, 165, 233, 0.42);
+
+  /* Semantic Palette */
   --neon-cyan: #38bdf8;
-  --neon-indigo: #818cf8;
+  --neon-indigo: #3b82f6;
   --neon-emerald: #34d399;
-  --neon-magenta: #f472b6;
   --neon-amber: #fbbf24;
   --neon-rose: #fb7185;
 
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -22,8 +31,12 @@ body {
   font-family: var(--font-sans);
   background-color: var(--bg-space);
   color: #f1f5f9;
-  min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom Scrollbars */
@@ -33,110 +46,168 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(11, 15, 25, 0.8);
+  background: rgba(7, 11, 20, 0.85);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(148, 163, 184, 0.22);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.45);
 }
 
-/* Glassmorphism System Utilities */
+/* ============ G1 + C3 3D Surface System ============ */
+.panel-3d,
 .glass-panel {
-  background: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: linear-gradient(165deg, #131f35 0%, #0c1424 100%);
   border: 1px solid var(--border-glass);
+  box-shadow:
+    inset 0 1px 0 var(--top-bevel),
+    0 4px 0 var(--depth-lip),
+    0 16px 32px -14px rgba(0, 0, 0, 0.78);
 }
 
+.card-3d,
 .glass-card {
   background: var(--bg-card);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-glass);
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow:
+    inset 0 1px 0 var(--top-bevel),
+    0 4px 0 var(--depth-lip),
+    0 12px 24px -10px rgba(0, 0, 0, 0.75);
+  transition: transform 0.22s var(--ease-spring), border-color 0.22s ease, box-shadow 0.22s var(--ease-spring);
 }
 
+.card-3d:hover,
 .glass-card:hover {
-  background: var(--bg-card-hover);
   border-color: var(--border-glass-hover);
-  box-shadow: 0 10px 30px -10px rgba(56, 189, 248, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.30),
+    0 5px 0 var(--depth-lip),
+    0 18px 34px -12px rgba(14, 165, 233, 0.22);
   transform: translateY(-2px);
 }
 
-.glass-input {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #f8fafc;
-  transition: all 0.2s ease;
+.outer-shell-3d {
+  background: linear-gradient(180deg, #0a111f 0%, #070c17 100%);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.24),
+    0 6px 0 #03060c,
+    0 26px 60px -16px rgba(0, 0, 0, 0.92);
 }
 
+.sub-block-3d {
+  background: var(--bg-sub-block);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.14),
+    0 3px 0 #050912;
+  transition: border-color 0.2s ease;
+}
+
+.sub-block-3d:focus-within {
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+/* M2 Floating Clean Surface Input (Locked Step 4) */
+.input-m2,
+.glass-input {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(148, 163, 184, 0.20);
+  color: #f8fafc;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.input-m2:focus,
 .glass-input:focus {
   outline: none;
-  border-color: var(--neon-cyan);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
-  background: rgba(15, 23, 42, 0.85);
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+  background: rgba(56, 189, 248, 0.06);
 }
 
+/* G1 3D Primary Button */
+.btn-3d-primary,
 .glass-button-primary {
-  background: linear-gradient(135deg, #0284c7 0%, #4f46e5 100%);
+  background: var(--g1-accent-grad);
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 4px 14px 0 rgba(14, 165, 233, 0.35);
-  transition: all 0.2s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 3px 0 var(--g1-accent-lip),
+    0 8px 18px -6px var(--g1-accent-shadow);
+  transition: transform 0.15s var(--ease-spring), box-shadow 0.15s var(--ease-spring), filter 0.16s ease;
 }
 
+.btn-3d-primary:hover,
 .glass-button-primary:hover {
-  box-shadow: 0 6px 20px 0 rgba(14, 165, 233, 0.5);
+  filter: brightness(1.06);
   transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 4px 0 var(--g1-accent-lip),
+    0 12px 22px -6px var(--g1-accent-shadow);
 }
 
-/* Glowing Accent Classes */
+.btn-3d-primary:active,
+.glass-button-primary:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 1px 0 var(--g1-accent-lip);
+}
+
+/* 3D Icon Pedestal */
+.icon-3d-pedestal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.25),
+    0 3px 0 var(--ic-lip, #1e3a8a),
+    0 8px 14px -4px var(--ic-shadow, rgba(14, 165, 233, 0.42));
+}
+
+/* Restrained semantic border accents (no neon outer glow slop) */
 .glow-cyan {
-  box-shadow: 0 0 20px -5px rgba(56, 189, 248, 0.3);
+  border-color: rgba(56, 189, 248, 0.28);
 }
 
 .glow-emerald {
-  box-shadow: 0 0 20px -5px rgba(52, 211, 153, 0.3);
+  border-color: rgba(52, 211, 153, 0.26);
 }
 
 .glow-purple {
-  box-shadow: 0 0 20px -5px rgba(168, 85, 247, 0.3);
+  border-color: rgba(96, 165, 250, 0.26);
 }
 
-/* Animated Shimmer & Gradient Text */
+/* Restrained text helpers */
 .gradient-text-cyan {
-  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #f1f5f9;
 }
 
 .gradient-text-gold {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #fcd34d;
 }
 
 .gradient-text-emerald {
-  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #6ee7b7;
 }
 
-/* Shimmer Animation */
+/* Shimmer Skeleton Animation */
 @keyframes shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
 }
 
 .shimmer-bg {
-  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.05) 50%, rgba(255,255,255,0) 100%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0) 100%);
   background-size: 200% 100%;
-  animation: shimmer 3s infinite;
+  animation: shimmer 2.4s infinite;
 }
 
 /* Remove number input spinners globally */
@@ -160,21 +231,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
   border-radius: 4px;
   padding: 2px;
-  filter: invert(0.8) sepia(1) saturate(5) hue-rotate(170deg);
+  filter: invert(0.8) sepia(1) saturate(4) hue-rotate(175deg);
   transition: filter 0.2s ease, opacity 0.2s ease;
   opacity: 0.85;
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
-  filter: invert(0.95) sepia(1) saturate(8) hue-rotate(170deg);
 }
 
-/* Custom Dropdown Animations (High-Performance Zero-Flicker Animations) */
+/* Custom Dropdown Animations */
 @keyframes dropdownSlideDown {
   from {
     opacity: 0;
-    transform: scaleY(0.94) translateY(-4px);
+    transform: scaleY(0.95) translateY(-4px);
   }
   to {
     opacity: 1;
@@ -185,7 +255,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 @keyframes dropdownSlideUp {
   from {
     opacity: 0;
-    transform: scaleY(0.94) translateY(4px);
+    transform: scaleY(0.95) translateY(4px);
   }
   to {
     opacity: 1;
@@ -195,12 +265,24 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 .dropdown-menu-down {
   transform-origin: top center;
-  animation: dropdownSlideDown 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: dropdownSlideDown 0.16s var(--ease-spring) forwards;
   will-change: transform, opacity;
 }
 
 .dropdown-menu-up {
   transform-origin: bottom center;
-  animation: dropdownSlideUp 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: dropdownSlideUp 0.16s var(--ease-spring) forwards;
   will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-3d,
+  .glass-card,
+  .btn-3d-primary,
+  .glass-button-primary,
+  .shimmer-bg {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }

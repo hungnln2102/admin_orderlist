@@ -1,4 +1,5 @@
 export * from "./BaseModal";
+export * from "./SlideOverDrawer";
 export * from "./CustomSelect";
 export * from "./CurrencyInputVN";
 export * from "./DateInputVN";
