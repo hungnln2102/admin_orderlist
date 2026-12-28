@@ -68,7 +68,7 @@ export const FinanceVisualChartsSection: React.FC<Props> = ({ data, onOpenObliga
   ];
 
   // 2. Dữ liệu Nghĩa Vụ Kỳ Này & Sắp Tới Hạn + Runway Sinh Tồn
-  const activeFixedTotal = data.fixedCosts.filter((f) => f.isActive).reduce((s, f) => s + f.amount, 0);
+  const activeFixedTotal = data.breakEven.activeFixedCostsTotal ?? data.fixedCosts.filter((f) => f.isActive).reduce((s, f) => s + f.amount, 0);
   const totalMonthlyObligations = activeFixedTotal + debtBurden;
   const paidMonthlyTotal = data.breakEven.paidMonthlyObligationsTotal ?? 0;
   const paidMonthlyPct = totalMonthlyObligations > 0

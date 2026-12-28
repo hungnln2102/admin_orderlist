@@ -40,12 +40,18 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
   const navigate = useNavigate();
   const isNetPositive = metrics.netWorth >= 0;
   const isProfitPositive = breakEven.netProfit >= 0;
-  const debtRatio = metrics.totalAssets > 0 
-    ? ((metrics.totalLiabilities / metrics.totalAssets) * 100).toFixed(2)
-    : "0.00";
+  const debtRatioNum = metrics.totalAssets > 0
+    ? (metrics.totalLiabilities / metrics.totalAssets) * 100
+    : (metrics.totalLiabilities > 0 ? 100 : 0);
+  const debtRatio = debtRatioNum.toFixed(2);
+  const debtBadge = (metrics.totalAssets <= 0 && metrics.totalLiabilities > 0) || debtRatioNum > 80
+    ? { label: `Rủi ro cao (${debtRatio}%)`, className: "bg-rose-500/15 text-rose-300 border-rose-500/30" }
+    : debtRatioNum >= 50
+    ? { label: `Cảnh báo (${debtRatio}%)`, className: "bg-amber-500/15 text-amber-300 border-amber-500/30" }
+    : { label: `An toàn (${debtRatio}%)`, className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" };
 
   const observedPoints = chartData.filter((p) => !p.isFuture);
-  const rollingSpark = buildSparklinePaths(observedPoints.map((p) => p.rollingBalance));
+  const rollingSpark = buildSparklinePaths(observedPoints.map((p) => p.dayNetWorth ?? p.rollingBalance));
   const profitSpark = buildSparklinePaths(observedPoints.map((p) => p.cumulativeProfit));
   let cumRev = 0;
   const revenueSpark = buildSparklinePaths(observedPoints.map((p) => { cumRev += p.dailyRevenue || 0; return cumRev; }));
@@ -201,8 +207,8 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Tổng Nghĩa Vụ Nợ Shop
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-              An toàn ({debtRatio}%)
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono border ${debtBadge.className}`}>
+              {debtBadge.label}
             </span>
           </div>
           <div className="text-2xl font-black font-mono text-rose-300 tracking-tight my-1">

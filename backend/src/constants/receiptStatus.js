@@ -28,6 +28,7 @@ const ALLOCATION_TYPE = Object.freeze({
   INSTALLMENT: "INSTALLMENT",         // Gán vào Khoản trả góp
   CREDIT: "CREDIT",                   // Gán vào ví credit hoàn tiền
   REFUND_CREDIT: "REFUND_CREDIT",     // Chi tất toán credit đã phát hành
+  OPERATIONAL_EXPENSE: "OPERATIONAL_EXPENSE", // Chi phí đột xuất / tiêu ngoài (không trừ Lợi nhuận ròng Shop)
   OTHER: "OTHER",                     // Khác
 });
 

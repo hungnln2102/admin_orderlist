@@ -708,6 +708,7 @@ async function updateOrder(id, payload, purchase = false) {
       const totalDays = Math.max(Number(existingOrder.days || 365), 1);
       const targetExpiryStr = updateFields.expired_at !== undefined ? updateFields.expired_at : existingOrder.expired_at;
       const remainingDays = calculateRemainingDaysVietnam(targetExpiryStr);
+      const effectiveRemainingDays = Math.min(remainingDays, totalDays);
 
       // 2. Với NCC cũ (oldSupplyId): nếu là NCC ngoài (khác Mavryk/ID 1)
       const isOldMavryk = !oldSupplyId || oldSupplyId === 1;
@@ -719,7 +720,9 @@ async function updateOrder(id, payload, purchase = false) {
           .orderBy("id", "desc")
           .first();
         const baseOldCost = oldPositiveLog ? Number(oldPositiveLog.import_cost || 0) : Number(existingOrder.cost || 0);
-        refundOldAmount = remainingDays > 0 ? Math.round((baseOldCost / totalDays) * remainingDays) : 0;
+        refundOldAmount = effectiveRemainingDays > 0
+          ? Math.min(baseOldCost, Math.round((baseOldCost / totalDays) * effectiveRemainingDays))
+          : 0;
 
         if (refundOldAmount > 0) {
           await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
@@ -755,7 +758,9 @@ async function updateOrder(id, payload, purchase = false) {
           }
         }
 
-        newProratedCost = remainingDays > 0 ? Math.round((newPackagePrice / totalDays) * remainingDays) : 0;
+        newProratedCost = effectiveRemainingDays > 0
+          ? Math.min(newPackagePrice, Math.round((newPackagePrice / totalDays) * effectiveRemainingDays))
+          : 0;
         if (newProratedCost > 0) {
           await trx(TABLES.SUPPLIER_ORDER_COST_LOG).insert({
             [logOrderColumn]: existingOrder.id,

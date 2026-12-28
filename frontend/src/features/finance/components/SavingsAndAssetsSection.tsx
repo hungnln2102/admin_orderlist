@@ -4,7 +4,7 @@ import { CopyButton } from "@/shared/components";
 import { formatVND } from "@/shared/utils";
 import { calculateSavingsProfit } from "../utils/savingsProfit";
 import { useNotification } from "@/shared/context/NotificationContext";
-import { PersonalAsset, PersonalAssetType } from "../types";
+import { PersonalAsset, PersonalAssetType, UsdtRateInfo } from "../types";
 import {
   Building2,
   Coins,
@@ -30,6 +30,7 @@ interface Props {
   shopBalanceTotal: number;
   shopBankAccounts?: any[];
   usdtWallets?: any[];
+  usdtRate?: UsdtRateInfo | null;
   onAdd: (payload: any) => Promise<void>;
   onEdit: (id: number, payload: any) => Promise<void>;
   onDelete: (item: any) => Promise<void>;
@@ -43,6 +44,7 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
   shopBalanceTotal,
   shopBankAccounts = [],
   usdtWallets = [],
+  usdtRate = null,
   onAdd,
   onEdit,
   onDelete,
@@ -554,9 +556,23 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
 
                 {/* Card Middle: Balance */}
                 <div className="flex items-baseline justify-between gap-2 pt-0.5">
-                  <span className="text-[10.5px] font-semibold text-slate-400 uppercase">
-                    {isSavings ? "Số dư tích lũy" : isWallet ? "Số dư hiện tại" : "Số dư"}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="text-[10.5px] font-semibold text-slate-400 uppercase block">
+                      {isSavings ? "Số dư tích lũy" : isWallet ? "Số dư hiện tại" : "Số dư"}
+                    </span>
+                    {isUSDT && usdtRate?.effectiveRate ? (
+                      <span
+                        className="text-[11px] font-mono font-semibold text-purple-300/90 mt-0.5 block"
+                        title={
+                          usdtRate.fetchedAt
+                            ? `Nguồn: ${usdtRate.source} · Cập nhật: ${new Date(usdtRate.fetchedAt).toLocaleString("vi-VN")}`
+                            : undefined
+                        }
+                      >
+                        1$ = {usdtRate.effectiveRate.toLocaleString("vi-VN")} VND
+                      </span>
+                    ) : null}
+                  </div>
                   {isUSDT ? (
                     <span className="font-mono font-black text-purple-300 text-lg tabular-nums whitespace-nowrap">
                       {acc.usdtAmount?.toLocaleString("en-US")} USDT

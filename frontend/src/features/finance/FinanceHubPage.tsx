@@ -695,6 +695,7 @@ export const FinanceHubPage: React.FC = () => {
                   shopBalanceTotal={data.netWorth.breakdown.shopBalanceTotal}
                   shopBankAccounts={data.shopBankAccounts}
                   usdtWallets={data.usdtWallets}
+                  usdtRate={data.usdtRate}
                   onAdd={handleAddPersonalAsset}
                   onEdit={handleEditPersonalAsset}
                   onDelete={handleDeletePersonalAsset}

@@ -93,7 +93,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       COALESCE(CASE WHEN pn.requires_storage THEN main_slot.password ELSE acc_slot.password END, acc.password) AS password,
       CASE WHEN pn.requires_storage THEN main_slot.two_fa ELSE acc_slot.two_fa END AS two_fa,
       CASE WHEN pn.requires_storage THEN main_slot.backup_email ELSE acc_slot.backup_email END AS backup_email,
-      acc_slot.${slot.EXPIRED_AT} AS warehouse_expired_at,
+      COALESCE(CASE WHEN pp.storage_account_id IS NOT NULL THEN storage_slot.expired_at END, acc_slot.${slot.EXPIRED_AT}) AS warehouse_expired_at,
       acc_slot.${slot.PROVIDER_KEY} AS provider_key,
       pp.${pack.PROVIDER_BY_SLOT} AS provider_by_slot,
       acc_slot.${slot.OTP_ENABLED} AS otp_enabled,
@@ -124,7 +124,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
       LIMIT 1
     ) main_slot ON true
     LEFT JOIN LATERAL (
-      SELECT id AS storage_slot_id, password, two_fa, backup_email, session_is_authenticated, session_auth_state
+      SELECT id AS storage_slot_id, password, two_fa, backup_email, expired_at, session_is_authenticated, session_auth_state
       FROM ${TABLES.STOCK_SERVICES}
       WHERE account_id = pp.storage_account_id
       ORDER BY id ASC

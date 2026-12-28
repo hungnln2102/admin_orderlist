@@ -327,18 +327,31 @@ export const PackageTable: React.FC<PackageTableProps> = ({
                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                               {(() => {
                                 const pkgMembers = googleOneMembersByPkg[item.id];
-                                const assignedEmails = new Set(
-                                  (item.slotAssignments || [])
-                                    .flatMap((a) =>
-                                      [a.slotLabel, a.informationOrder, a.orderSlot]
-                                        .filter(Boolean)
-                                        .flatMap((s) => String(s).match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) || [])
-                                    )
-                                    .map((e) => e.toLowerCase())
+                                const extractEmails = (values: Array<string | null | undefined>) =>
+                                  new Set(
+                                    values
+                                      .filter(Boolean)
+                                      .flatMap((s) => String(s).match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) || [])
+                                      .map((e) => e.toLowerCase())
+                                  );
+                                const assignedEmails = extractEmails(
+                                  (item.slotAssignments || []).flatMap((a) => [
+                                    a.slotLabel,
+                                    a.informationOrder,
+                                    a.orderSlot,
+                                  ])
                                 );
-                                const unmatchedMembers = (pkgMembers?.list || []).filter(
-                                  (m) => m.email && !assignedEmails.has(m.email.toLowerCase())
-                                );
+                                const ignoredSystemEmails = extractEmails([
+                                  item.accountInfo,
+                                  item.storageAccountInfo,
+                                  item.checkAccountEmail,
+                                ]);
+                                const unmatchedMembers = (pkgMembers?.list || []).filter((m) => {
+                                  const email = m.email?.toLowerCase();
+                                  return Boolean(
+                                    email && !assignedEmails.has(email) && !ignoredSystemEmails.has(email)
+                                  );
+                                });
                                 const usedSlotCount = item.slotAssignments?.length || (item.usedSlots ?? 0);
 
                                 return Array.from({ length: item.totalSlots }, (_, idx) => {

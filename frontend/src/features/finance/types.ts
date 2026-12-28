@@ -207,6 +207,7 @@ export interface DailyBreakEvenPoint {
   rollingBalance: number;
   isDebtFreeToday: boolean;
   cumulativeProfit: number;
+  dayNetWorth?: number;
   cumulativeDeficit: number;
   isMasterBreakEvenPassed: boolean;
   isFuture: boolean;
@@ -245,6 +246,16 @@ export interface UsdtWallet {
   balance: number;
   isActive: boolean;
   isDefault: boolean;
+}
+
+export interface UsdtRateInfo {
+  baseRate: number;
+  spreadVnd: number;
+  effectiveRate: number;
+  source: string;
+  symbol?: string;
+  fetchedAt?: string;
+  cached?: boolean;
 }
 
 // --- SAVING GOALS & FUND (MILESTONE TARGET LADDER) ---
@@ -336,6 +347,7 @@ export interface FinanceSummaryData {
   personalAssets: PersonalAsset[];
   shopBankAccounts: ShopBankAccount[];
   usdtWallets: UsdtWallet[];
+  usdtRate?: UsdtRateInfo | null;
   savingGoals?: SavingGoalsOverviewData;
   debtPaymentLogs?: DebtPaymentLogItem[];
 }

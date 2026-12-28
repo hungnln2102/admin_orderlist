@@ -129,6 +129,9 @@ async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = fa
         ...(alreadyProcessed && { alreadyProcessed }),
       };
     }
+    if (resolvedAllocType === ALLOCATION_TYPE.OPERATIONAL_EXPENSE && receipt.transfer_type !== TRANSFER_TYPE.OUT) {
+      throw new Error("Chỉ có thể phân bổ chi phí đột xuất cho biên lai tiền ra.");
+    }
     const isSupplierOrder = resolvedAllocType === ALLOCATION_TYPE.SUPPLIER_ORDER;
     const allocation = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
     const log = COLS.SUPPLIER_ORDER_COST_LOG;
@@ -367,8 +370,7 @@ async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = fa
       postExpense && (resolvedAllocType === ALLOCATION_TYPE.MONTHLY_EXPENSE ||
       resolvedAllocType === ALLOCATION_TYPE.EXPENSE ||
       resolvedAllocType === "MONTHLY_EXPENSE" ||
-      resolvedAllocType === "EXPENSE" ||
-      resolvedAllocType === "OPERATIONAL_EXPENSE")
+      resolvedAllocType === "EXPENSE")
     ) {
       const expenseDate = receipt.payment_date
         ? new Date(receipt.payment_date).toISOString().slice(0, 10)

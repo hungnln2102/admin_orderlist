@@ -134,7 +134,7 @@ const OUT_ALLOCATION_OPTIONS: AllocationOptionMeta[] = [
   {
     type: "OPERATIONAL_EXPENSE",
     label: "Chi Phí Đột Xuất",
-    desc: "Ăn uống, ngoài luồng",
+    desc: "Ăn uống, sửa xe, chi ngoài (không trừ Lợi nhuận ròng)",
     activeClass: "bg-emerald-500/15 border-emerald-500/50 text-emerald-300 shadow-md shadow-emerald-950/40",
     badgeClass: "bg-emerald-500/15 border-emerald-500/35 text-emerald-200",
     iconClass: "text-emerald-400",

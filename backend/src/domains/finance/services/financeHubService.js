@@ -16,6 +16,9 @@ const installmentService = require("./installmentService");
 const personalAssetService = require("./personalAssetService");
 const { getVpbankCreditHistory } = require("./vpbankCreditProvider");
 const { getVpbankOverdraftProfiles } = require("./vpbankOverdraftProvider");
+const { getLatestUsdtRateSnapshot } = require("@/scheduler/tasks/syncUsdtRateTask");
+const { getOnlineUsdtRate } = require("./binanceProviderRateService");
+const { getRawConfig: getBinanceConfig } = require("./binanceProviderConfigService");
 
 const toNumber = require("./financeNumber");
 const { getPersonalBalanceSnapshots, createPersonalBalanceSnapshot, updatePersonalBalanceSnapshot, deletePersonalBalanceSnapshot } = require("./personalBalanceSnapshotService");
@@ -65,6 +68,72 @@ function calculateInstallmentState(item, targetMonth) {
       remainingDebt: 0,
     };
   }
+}
+
+/**
+ * Tính tổng nghĩa vụ (định phí + trả góp + nợ cá nhân) theo đúng kỳ lọc:
+ * - month: đúng 1 tháng hiện tại
+ * - year: cộng tổng 12 tháng trong năm
+ * - week / custom: tính theo tỷ lệ số ngày giao nhau trên từng tháng trong khoảng [startDateStr, endDateStr]
+ */
+async function getObligationsForRange(period, currentMonthStr, startDateStr, endDateStr, getMonthlyObligationsFn = getMonthlyObligations) {
+  if (period === "month") {
+    return getMonthlyObligationsFn(currentMonthStr);
+  }
+  if (period === "year") {
+    const year = String(currentMonthStr || startDateStr).slice(0, 4);
+    const months = Array.from({ length: 12 }, (_, idx) => `${year}-${String(idx + 1).padStart(2, "0")}`);
+    const snapshots = await Promise.all(months.map((m) => getMonthlyObligationsFn(m)));
+    return snapshots.reduce(
+      (acc, item) => ({
+        fixedCosts: acc.fixedCosts + toNumber(item?.fixedCosts),
+        installments: acc.installments + toNumber(item?.installments),
+        personalDebt: acc.personalDebt + toNumber(item?.personalDebt),
+      }),
+      { fixedCosts: 0, installments: 0, personalDebt: 0 }
+    );
+  }
+
+  // week / custom: liệt kê các tháng có giao với [startDateStr, endDateStr]
+  const [startY, startM] = startDateStr.slice(0, 7).split("-").map(Number);
+  const [endY, endM] = endDateStr.slice(0, 7).split("-").map(Number);
+  const overlapped = [];
+  let y = startY;
+  let m = startM;
+  while (y < endY || (y === endY && m <= endM)) {
+    const monthKey = `${y}-${String(m).padStart(2, "0")}`;
+    const lastDay = new Date(y, m, 0).getDate();
+    const monthStart = `${monthKey}-01`;
+    const monthEnd = `${monthKey}-${String(lastDay).padStart(2, "0")}`;
+    const rangeStart = startDateStr > monthStart ? startDateStr : monthStart;
+    const rangeEnd = endDateStr < monthEnd ? endDateStr : monthEnd;
+    const overlapDays = Math.max(
+      0,
+      Math.round((Date.parse(`${rangeEnd}T00:00:00Z`) - Date.parse(`${rangeStart}T00:00:00Z`)) / 86400000) + 1
+    );
+    if (overlapDays > 0) {
+      overlapped.push({ monthKey, overlapDays, daysInMonth: lastDay });
+    }
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+
+  const snapshots = await Promise.all(overlapped.map((item) => getMonthlyObligationsFn(item.monthKey)));
+  return overlapped.reduce(
+    (acc, item, idx) => {
+      const snap = snapshots[idx] || {};
+      const ratio = item.overlapDays / item.daysInMonth;
+      return {
+        fixedCosts: acc.fixedCosts + Math.round(toNumber(snap.fixedCosts) * ratio),
+        installments: acc.installments + Math.round(toNumber(snap.installments) * ratio),
+        personalDebt: acc.personalDebt + Math.round(toNumber(snap.personalDebt) * ratio),
+      };
+    },
+    { fixedCosts: 0, installments: 0, personalDebt: 0 }
+  );
 }
 
 /**
@@ -168,7 +237,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     };
   });
 
-  const monthlyObligationsSnapshot = await getMonthlyObligations(currentMonthStr);
+  const monthlyObligationsSnapshot = await getObligationsForRange(period, currentMonthStr, startDateStr, endDateStr);
   const activeFixedCostsTotal = monthlyObligationsSnapshot.fixedCosts;
 
   const unpaidFixedCostsTotal = fixedCosts
@@ -249,8 +318,8 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     .where(`${TABLES.STORE_PROFIT_EXPENSES}.status`, "completed")
     .select(
       db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type IN ('external_import', 'mavn_import') AND ${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as total_external_import`),
-      db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type IN ('monthly_expense', 'withdraw_profit') AND (${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR ${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as total_monthly_expense`),
-      db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR (${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL AND ${TABLES.STORE_PROFIT_EXPENSES}.expense_type NOT IN ('external_import', 'mavn_import')) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as total_all_expenses`)
+      db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type = 'monthly_expense' AND (${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR ${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as total_monthly_expense`),
+      db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type <> 'withdraw_profit' AND (${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR (${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL AND ${TABLES.STORE_PROFIT_EXPENSES}.expense_type NOT IN ('external_import', 'mavn_import'))) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as total_all_expenses`)
     )
     .first();
 
@@ -300,8 +369,8 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       .select(
         db.raw(`TO_CHAR(${TABLES.STORE_PROFIT_EXPENSES}.expense_date, 'YYYY-MM-DD') as day_str`),
         db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type IN ('external_import', 'mavn_import') AND ${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as daily_external_import`),
-        db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type IN ('monthly_expense', 'withdraw_profit') AND (${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR ${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as daily_monthly_expense`),
-        db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR (${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL AND ${TABLES.STORE_PROFIT_EXPENSES}.expense_type NOT IN ('external_import', 'mavn_import')) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as daily_total_expense`)
+        db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type = 'monthly_expense' AND (${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR ${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as daily_monthly_expense`),
+        db.raw(`COALESCE(SUM(CASE WHEN ${TABLES.STORE_PROFIT_EXPENSES}.expense_type <> 'withdraw_profit' AND (${TABLES.FINANCIAL_ACCOUNTS}.account_scope = 'SHOP' OR (${TABLES.STORE_PROFIT_EXPENSES}.shop_bank_account_id IS NULL AND ${TABLES.STORE_PROFIT_EXPENSES}.expense_type NOT IN ('external_import', 'mavn_import'))) THEN ${TABLES.STORE_PROFIT_EXPENSES}.amount ELSE 0 END), 0)::numeric as daily_total_expense`)
       )
       .groupByRaw(`${TABLES.STORE_PROFIT_EXPENSES}.expense_date`),
   ]);
@@ -330,7 +399,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       cost: cost + slotVacantCost + exp.totalExpense,
       externalImport: exp.externalImport,
       monthlyExpense: exp.monthlyExpense,
-      profit: rev - cost - slotVacantCost - exp.totalExpense,
+      profit: rev - cost - refund - slotVacantCost - exp.totalExpense,
     });
   });
 
@@ -507,13 +576,39 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     else if (a.type === "DEBT_PAYABLE") personalDebtPayableTotal += a.amount;
   });
 
+  let usdtRate = getLatestUsdtRateSnapshot();
+  if (!usdtRate) {
+    try {
+      const binanceCfg = await getBinanceConfig();
+      usdtRate = await getOnlineUsdtRate({
+        rateSource: binanceCfg?.rateSource || "BINANCE_P2P",
+        rateSpreadVnd: binanceCfg?.rateSpreadVnd || 0,
+      });
+    } catch {
+      usdtRate = {
+        baseRate: 25400,
+        spreadVnd: 0,
+        effectiveRate: 25400,
+        source: "FIXED_FALLBACK",
+        symbol: "USDT/VND",
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+  }
+  const effectiveUsdtRate = toNumber(usdtRate?.effectiveRate || 25400);
+
   const shopWallets = await db(TABLES.FINANCIAL_ACCOUNTS)
     .where("is_deleted", false)
     .where("is_active", true)
     .whereNot("account_scope", "PERSONAL")
-    .select(db.raw("COALESCE(SUM(balance), 0)::numeric as total_balance"))
-    .first();
-  const shopBalanceTotal = toNumber(shopWallets?.total_balance || 0);
+    .select("account_type", "balance");
+  const shopBalanceTotal = shopWallets.reduce((sum, row) => {
+    const bal = toNumber(row.balance);
+    if (row.account_type === "usdt") {
+      return sum + Math.round(bal * effectiveUsdtRate);
+    }
+    return sum + bal;
+  }, 0);
 
   const supplierDebtLog = await db(`${TABLES.SUPPLIER_ORDER_COST_LOG} as l`)
     .where(COLS.SUPPLIER_ORDER_COST_LOG.NCC_PAYMENT_STATUS, SUPPLIER_PAYMENT_STATUS.UNPAID)
@@ -693,6 +788,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     personalAssets,
     shopBankAccounts,
     usdtWallets,
+    usdtRate,
     savingGoals: await getSavingGoalsOverview(),
     debtPaymentLogs: await getDebtPaymentLogs({ limit: 50, vpbankLogs: vpbankCreditHistory.logs }),
   };
@@ -710,6 +806,7 @@ const { createPersonalAsset, updatePersonalAsset, deletePersonalAsset, payPerson
 // --- PERSONAL BALANCE SNAPSHOTS & CIRCULAR STAT ---
 module.exports = {
   calculateInstallmentState,
+  getObligationsForRange,
   getFinanceSummary,
   createFixedCost,
   updateFixedCost,

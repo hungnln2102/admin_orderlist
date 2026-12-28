@@ -7,6 +7,7 @@ const { finalizeDailySummaryTask } = require("./tasks/finalizeDailySummaryTask")
 const { creditSavingsProfitTask } = require("./tasks/creditSavingsProfitTask");
 const { autoBackupDatabaseTask } = require("./tasks/autoBackupDatabaseTask");
 const { calculateDailySlotCostTask } = require("./tasks/calculateDailySlotCostTask");
+const { syncUsdtRateTask } = require("./tasks/syncUsdtRateTask");
 const cronJobService = require("@/domains/system/services/cronJobService");
 const { db, TABLES, COLS } = require("@/db");
 
@@ -15,6 +16,7 @@ const scheduledTasks = new Map();
 let initialized = false;
 let watchdogInterval = null;
 let trafficSchedule;
+let usdtRateSchedule;
 let googleOneSchedule;
 
 function startGoogleOneSchedule() {
@@ -209,9 +211,23 @@ function startTrafficSchedule() {
   void refreshTraffic(true);
 }
 
+function startUsdtRateSchedule() {
+  if (usdtRateSchedule) return;
+  const refreshUsdtRate = (startup) => syncUsdtRateTask({ startup }).catch((error) => {
+    console.error("[Scheduler] USDT rate refresh failed:", error.message || error.name);
+  });
+  usdtRateSchedule = cron.schedule("*/15 * * * *", () => refreshUsdtRate(false), {
+    timezone: TIMEZONE,
+    name: "sync_usdt_rate",
+    noOverlap: true,
+  });
+  void refreshUsdtRate(true);
+}
+
 async function initScheduler() {
   if (initialized) return;
   startTrafficSchedule();
+  startUsdtRateSchedule();
   startGoogleOneSchedule();
   const jobs = await cronJobService.listJobs();
   const rawJobs = await Promise.all(jobs.map((job) => cronJobService.getJob(job.id)));

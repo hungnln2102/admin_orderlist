@@ -93,9 +93,9 @@ test("unlisted shop OUT immediately reduces profit, including zero revenue and n
   assert.equal(dashboard.summary.totalProfit, -11000000);
 });
 
-test("food and external import classification preserve one deduction across partial allocations", async () => {
+test("expense and external import classification preserve one deduction across partial allocations", async () => {
   const result = await outgoing(1000000);
-  await allocateReceipt(result.receiptId, { allocation_type: "OPERATIONAL_EXPENSE", amount: 400000, note: "food" });
+  await allocateReceipt(result.receiptId, { allocation_type: "EXPENSE", amount: 400000, note: "shop expense" });
   assert.equal(await expenseTotal(result.receiptId), 1000000);
   await allocateReceipt(result.receiptId, { allocation_type: "EXTERNAL_IMPORT", amount: 600000, note: "import" });
   assert.equal(await expenseTotal(result.receiptId), 1000000);
@@ -386,7 +386,7 @@ test("remaining profit stays positive until actual spending exhausts it", async 
   await db(TABLES.DAILY_REVENUE_SUMMARY).insert({ summary_date: date, earned_revenue: 10000000, total_shop_cost: 0, revenue_reversed: 0 });
   const obligation = await fixed(3000000);
   const food = await outgoing(500000);
-  await allocateReceipt(food.receiptId, { allocation_type: "OPERATIONAL_EXPENSE", amount: 500000 });
+  await allocateReceipt(food.receiptId, { allocation_type: "EXPENSE", amount: 500000 });
   assert.equal((await summary()).netProfit, 6500000);
   const paid = await outgoing(1000000);
   await allocateReceipt(paid.receiptId, { allocation_type: "FIXED_COST", target_code: "FIXED_COST_" + obligation.id, amount: 1000000 });
@@ -418,4 +418,63 @@ test("dashboard daily and yearly charts include shop spending, excluding persona
   assert.equal(monthly.chartData.reduce((total, point) => total + point.profit, 0), -200000);
   const yearly = await getDashboardSummary({ period: "year", year: Number(month.slice(0, 4)) });
   assert.equal(yearly.chartData.reduce((total, point) => total + point.profit, 0), -200000);
+});
+
+test("OPERATIONAL_EXPENSE reverses provisional shop expense, keeps bank balance reduced, and restores netProfit", async () => {
+  const result = await outgoing(2000000);
+  assert.equal(await expenseTotal(result.receiptId), 2000000);
+  assert.equal((await summary()).netProfit, -2000000);
+  assert.equal(Number((await db(TABLES.FINANCIAL_ACCOUNTS).where("id", shop.id).first()).balance), 8000000);
+
+  await allocateReceipt(result.receiptId, {
+    allocation_type: "OPERATIONAL_EXPENSE",
+    amount: 2000000,
+    note: "Sửa xe cá nhân",
+  });
+
+  assert.equal(await expenseTotal(result.receiptId), 0);
+  assert.equal(Number((await db(TABLES.FINANCIAL_ACCOUNTS).where("id", shop.id).first()).balance), 8000000);
+  assert.equal((await summary()).netProfit, 0);
+  const dashboard = await getDashboardSummary({ period: "month", month, year: Number(month.slice(0, 4)) });
+  assert.equal(dashboard.summary.totalProfit, 0);
+});
+
+test("OPERATIONAL_EXPENSE rejects incoming receipts", async () => {
+  const [incoming] = await db(TABLES.PAYMENT_RECEIPT).insert({
+    amount: 500000,
+    unallocated_amount: 500000,
+    transfer_type: "in",
+    status: "UNALLOCATED",
+    payment_date: date,
+    financial_account_id: shop.id,
+  }).returning("*");
+  await assert.rejects(
+    allocateReceipt(incoming.id, { allocation_type: "OPERATIONAL_EXPENSE", amount: 500000 }),
+    /biên lai tiền ra/
+  );
+});
+
+test("daily chart cumulativeProfit subtracts refund and matches shopGrossProfit; withdraw_profit is excluded", async () => {
+  await db(TABLES.DAILY_REVENUE_SUMMARY).insert({
+    summary_date: date,
+    earned_revenue: 20000000,
+    total_shop_cost: 10000000,
+    revenue_reversed: 1000000,
+    slot_vacant_cost: 0,
+  });
+  await fixed(5000000);
+  await expenseService.createExpense({
+    amount: 3000000,
+    expense_type: "withdraw_profit",
+    shop_bank_account_id: shop.id,
+    expense_date: date,
+    reason: "Rút lãi tháng",
+  });
+
+  const fullSummary = await finance.getFinanceSummary(month);
+  assert.equal(fullSummary.breakEven.shopGrossProfit, 9000000);
+  assert.equal(fullSummary.breakEven.netProfit, 4000000);
+  const lastPoint = fullSummary.dailyBreakEven.chartData[fullSummary.dailyBreakEven.chartData.length - 1];
+  assert.equal(lastPoint.cumulativeProfit, fullSummary.breakEven.shopGrossProfit);
+  assert.equal(lastPoint.cumulativeProfit - fullSummary.breakEven.breakEvenTarget, 4000000);
 });
