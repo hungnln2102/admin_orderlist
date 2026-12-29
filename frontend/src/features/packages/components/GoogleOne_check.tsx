@@ -55,9 +55,15 @@ interface GoogleOneCheckProps {
   item: PackageItem;
   availSlots: number | null;
   onMembersChange?: (packageId: number, members: GoogleOneMemberUsage[]) => void;
+  onOpenChromeDrawer?: () => void;
 }
 
-export const GoogleOne_check: React.FC<GoogleOneCheckProps> = ({ item, availSlots, onMembersChange }) => {
+export const GoogleOne_check: React.FC<GoogleOneCheckProps> = ({
+  item,
+  availSlots,
+  onMembersChange,
+  onOpenChromeDrawer,
+}) => {
   const [snapshot, setSnapshot] = useState<GoogleOneSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -174,10 +180,25 @@ export const GoogleOne_check: React.FC<GoogleOneCheckProps> = ({ item, availSlot
       {snapshotError && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200 flex items-center gap-2"
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2"
         >
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-          <span>{snapshotError}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{snapshotError}</span>
+          </div>
+          {onOpenChromeDrawer &&
+            (snapshot?.last_error === "capacity_reached" ||
+              snapshot?.status === "capacity_reached" ||
+              snapshot?.last_error === "profile_busy" ||
+              snapshot?.status === "profile_busy") && (
+              <button
+                type="button"
+                onClick={onOpenChromeDrawer}
+                className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-100 transition cursor-pointer"
+              >
+                Mở Profile Chrome →
+              </button>
+            )}
         </div>
       )}
 

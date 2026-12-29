@@ -192,23 +192,29 @@ export const ActivationKeysPage: React.FC<ActivationKeysPageProps> = ({ embedded
   };
 
   return (
-    <div className={embedded ? "space-y-6" : "p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6"}>
+    <section
+      className={
+        embedded
+          ? "outer-shell-3d rounded-3xl p-4 sm:p-6 space-y-5"
+          : "p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6"
+      }
+    >
       {/* Top Banner Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800/80">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-sky-400/12">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-blue-600/10 border border-cyan-500/30 text-cyan-400 shadow-lg shadow-cyan-500/10">
-            <KeyRound className="w-6 h-6" />
+          <div className="icon-3d-pedestal w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-amber-700 text-white shrink-0">
+            <KeyRound className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-                Quản Lý Mã Kích Hoạt (Activation Keys)
-              </h1>
-              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
+              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                Danh Sách Mã Kích Hoạt (Activation Keys)
+              </h2>
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/12 text-sky-200 border border-sky-400/25">
                 Kho Slot Tự Động
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5">
               Hệ thống tự cấp phát slot trong Kho Gói Sản Phẩm khi khách hàng kích hoạt mã key trên Web Portal
             </p>
           </div>
@@ -266,6 +272,6 @@ export const ActivationKeysPage: React.FC<ActivationKeysPageProps> = ({ embedded
           onSubmit={handleCreateSubmit}
         />
       )}
-    </div>
+    </section>
   );
 };

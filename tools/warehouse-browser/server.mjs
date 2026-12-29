@@ -26,6 +26,12 @@ const server = http.createServer(async (req,res) => {
   try {
     const url = new URL(req.url,'http://internal'); const route = url.pathname;
     if (route === '/health') return json(res,200,{ready:true});
+    if (route === '/sessions' && req.method === 'GET') return json(res,200,await sessions.list());
+    if (route === '/sessions' && req.method === 'DELETE') return json(res,200,await sessions.closeAllInteractive());
+    if (route === '/settings' && req.method === 'PUT') {
+      const data = await body(req);
+      return json(res,200,sessions.setIdleTimeoutMinutes(data.idleTimeoutMinutes));
+    }
     if (route === '/sessions' && req.method === 'POST') {
       const data = await body(req); const id = accountId(data.accountId);
       await sessions.open(id, data.url); return json(res,200,sessions.view(id));
@@ -59,11 +65,14 @@ server.on('upgrade',(req,socket,head) => {
   const s=match && sessions.active.get(Number(match[1]));
   if (!allowed(req) || !s || s.purpose !== 'interactive' || s.state !== 'running' || s.sessionId !== url.searchParams.get('session')) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
   wss.handleUpgrade(req,socket,head,ws => {
+    sessions.touchVnc(s.id, 1);
+    let released = false;
+    const release = () => { if (!released) { released = true; sessions.touchVnc(s.id, -1); } };
     const tcp=net.connect(s.vnc,'127.0.0.1');
     tcp.on('data',data=>{ if(ws.readyState===WebSocket.OPEN) ws.send(data); });
     ws.on('message',data=>{ if(!tcp.destroyed) tcp.write(data); });
-    const close=()=>{tcp.destroy(); ws.close();};
-    tcp.on('error',close); tcp.on('close',()=>ws.close()); ws.on('error',close); ws.on('close',()=>tcp.destroy());
+    const close=()=>{release(); tcp.destroy(); ws.close();};
+    tcp.on('error',close); tcp.on('close',()=>{release(); ws.close();}); ws.on('error',close); ws.on('close',()=>{release(); tcp.destroy();});
   });
 });
 server.listen(6081,'0.0.0.0');

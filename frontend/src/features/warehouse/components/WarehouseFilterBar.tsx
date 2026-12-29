@@ -1,6 +1,6 @@
 import React from "react";
-import { Search, Filter, Archive, Layers } from "lucide-react";
-import { CustomSelect } from "@/shared/components";
+import { Filter, Archive, Layers } from "lucide-react";
+import { CustomSelect, SearchInput } from "@/shared/components";
 
 interface WarehouseFilterBarProps {
   activeTab: "accounts" | "catalog";
@@ -72,28 +72,25 @@ export const WarehouseFilterBar: React.FC<WarehouseFilterBarProps> = ({
 
       {/* SEARCH & FILTER TOOLBAR FOR ACCOUNTS */}
       {activeTab === "accounts" && (
-        <div className="p-4 rounded-2xl bg-slate-900/50 border border-slate-800/80 backdrop-blur-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 shadow-lg">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
+        <div className="sub-block-3d p-3 rounded-2xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="flex-1 max-w-lg">
+            <SearchInput
               placeholder="Tìm kiếm theo email, tên sản phẩm, ghi chú..."
               value={searchTerm}
-              onChange={(e) => onSearchChange(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-900/90 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 transition-all"
+              onChange={onSearchChange}
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 rounded-xl px-2.5 py-1 text-xs text-slate-300">
-              <Filter className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 bg-[#091120]/80 border border-sky-400/15 rounded-xl px-2.5 py-1 text-xs text-slate-300">
+              <Filter className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               <span className="shrink-0">Dịch vụ:</span>
               <div className="min-w-[130px]">
                 <CustomSelect
                   value={categoryFilter}
                   onChange={onCategoryFilterChange}
                   size="sm"
-                  accent="indigo"
+                  accent="cyan"
                   className="border-0 bg-transparent py-1 px-1.5"
                   options={[
                     { value: "all", label: "Tất cả" },
@@ -103,14 +100,14 @@ export const WarehouseFilterBar: React.FC<WarehouseFilterBarProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 rounded-xl px-2.5 py-1 text-xs text-slate-300">
+            <div className="flex items-center gap-2 bg-[#091120]/80 border border-sky-400/15 rounded-xl px-2.5 py-1 text-xs text-slate-300">
               <span className="shrink-0">Trạng thái:</span>
               <div className="min-w-[140px]">
                 <CustomSelect
                   value={statusFilter}
                   onChange={onStatusFilterChange}
                   size="sm"
-                  accent="indigo"
+                  accent="cyan"
                   searchable={false}
                   className="border-0 bg-transparent py-1 px-1.5"
                   options={[
