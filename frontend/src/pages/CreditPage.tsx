@@ -1,18 +1,24 @@
-import { TablePagination } from "@/shared/components/TablePagination";
-import { BaseModal } from "@/shared/components/BaseModal";
-import { StatCard } from "@/shared/components";
-import { CreditRefundModal } from '@/features/credits/components/CreditRefundModal';
 import React, { useState, useEffect, useCallback } from "react";
 import {
-  Search,
   FileText,
   XCircle,
   CheckCircle,
   CreditCard,
   Loader2,
-  Eye,
   Archive,
+  History,
+  User,
+  Copy,
+  Check,
 } from "lucide-react";
+import {
+  PageHeader,
+  SearchInput,
+  SlideOverDrawer,
+  StatCard,
+  TablePagination,
+} from "@/shared/components";
+import { CreditRefundModal } from "@/features/credits/components/CreditRefundModal";
 
 interface CreditNote {
   id: number;
@@ -60,9 +66,9 @@ interface CreditApplicationResponse {
     applied_amount: number;
     remaining_amount: number;
     applied_at: string;
-    kind?: 'ORDER'|'REFUND';
-    receipt_id?: number|null;
-    financial_account_name?: string|null;
+    kind?: "ORDER" | "REFUND";
+    receipt_id?: number | null;
+    financial_account_name?: string | null;
   }[];
   pagination: CreditResponse["pagination"];
 }
@@ -83,9 +89,10 @@ const formatDate = (dateStr?: string | null) => {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 };
 
-const statusLabel = (status: string, isAvailable: boolean) => {
-  if (isAvailable) return "Khả dụng";
-  switch (status) {
+const statusLabel = (item: Pick<CreditNote, "status" | "is_available" | "refunded_total">) => {
+  if (Number(item.refunded_total) > 0 && !item.is_available) return "Đã tất toán";
+  if (item.is_available) return "Khả dụng";
+  switch (item.status) {
     case "FULLY_APPLIED":
       return "Đã áp dụng";
     case "VOID":
@@ -93,26 +100,30 @@ const statusLabel = (status: string, isAvailable: boolean) => {
     case "PARTIALLY_APPLIED":
       return "Đã dùng 1 phần";
     default:
-      return status || "—";
+      return item.status || "—";
   }
 };
 
 const statusBadgeClass = (status: string, isAvailable: boolean) => {
-  if (isAvailable) return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
+  if (isAvailable) return "bg-emerald-500/12 text-emerald-300 border-emerald-500/30";
   switch (status) {
     case "FULLY_APPLIED":
-      return "bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+      return "bg-sky-500/12 text-sky-300 border-sky-400/30";
     case "VOID":
-      return "bg-rose-500/15 text-rose-300 border-rose-500/30";
+      return "bg-rose-500/12 text-rose-300 border-rose-500/30";
     default:
-      return "bg-slate-800/80 text-slate-300 border-slate-700/80";
+      return "bg-slate-500/12 text-slate-300 border-slate-500/30";
   }
 };
 
 export const CreditPage: React.FC = () => {
   const [availableData, setAvailableData] = useState<CreditResponse | null>(null);
   const [unavailableData, setUnavailableData] = useState<CreditResponse | null>(null);
-  const [stats, setStats] = useState<CreditStats>({ total_count: 0, available_count: 0, unavailable_count: 0 });
+  const [stats, setStats] = useState<CreditStats>({
+    total_count: 0,
+    available_count: 0,
+    unavailable_count: 0,
+  });
 
   const [searchAvailable, setSearchAvailable] = useState("");
   const [searchUnavailable, setSearchUnavailable] = useState("");
@@ -120,10 +131,13 @@ export const CreditPage: React.FC = () => {
   const [pageUnavailable, setPageUnavailable] = useState(1);
   const [loadingAvailable, setLoadingAvailable] = useState(false);
   const [loadingUnavailable, setLoadingUnavailable] = useState(false);
+
   const [selectedCredit, setSelectedCredit] = useState<CreditNote | null>(null);
-  const [refundCredit,setRefundCredit]=useState<CreditNote|null>(null);
-  const [historyVersion,setHistoryVersion]=useState(0);
-  const [showHistory, setShowHistory] = useState(true);
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const [refundCredit, setRefundCredit] = useState<CreditNote | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [history, setHistory] = useState<CreditApplicationResponse | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -131,6 +145,18 @@ export const CreditPage: React.FC = () => {
   const [historyPage, setHistoryPage] = useState(1);
 
   const LIMIT = 10;
+
+  const handleOpenDetail = (item: CreditNote) => {
+    setSelectedCredit(item);
+    setIsDetailOpen(true);
+  };
+
+  const handleCopy = (text: string, field: string) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 1800);
+  };
 
   const fetchAvailable = useCallback(async () => {
     setLoadingAvailable(true);
@@ -181,7 +207,6 @@ export const CreditPage: React.FC = () => {
   }, [fetchUnavailable]);
 
   useEffect(() => {
-    if (!showHistory) return;
     const controller = new AbortController();
     const params = new URLSearchParams({
       page: String(historyPage),
@@ -205,9 +230,8 @@ export const CreditPage: React.FC = () => {
         if (!controller.signal.aborted) setHistoryLoading(false);
       });
     return () => controller.abort();
-  }, [showHistory, historyPage, historySearch, historyVersion]);
+  }, [historyPage, historySearch, historyVersion]);
 
-  // Debounced search
   useEffect(() => {
     const t = setTimeout(() => setPageAvailable(1), 400);
     return () => clearTimeout(t);
@@ -221,15 +245,15 @@ export const CreditPage: React.FC = () => {
   const renderPagination = (
     pagination: { page: number; total: number; total_pages: number } | undefined,
     currentPage: number,
-    setPage: (p: number) => void,
+    setPage: (p: number) => void
   ) => {
-    if (!pagination || pagination.total_pages <= 0) return null;
+    if (!pagination || pagination.total_pages <= 1) return null;
     return (
-      <div className="px-4 py-2.5 border-t border-slate-800/80 bg-slate-950/30">
+      <div className="px-4 py-3 border-t border-slate-800/90 bg-[#090F1C]">
         <TablePagination
           currentPage={currentPage}
           totalPages={pagination.total_pages}
-          pageSize={10}
+          pageSize={LIMIT}
           onPageChange={setPage}
           className="pt-0 border-t-0"
         />
@@ -237,342 +261,332 @@ export const CreditPage: React.FC = () => {
     );
   };
 
-  const renderCreditTable = (
-    items: CreditNote[],
-    loading: boolean,
-    showActions: boolean,
-  ) => {
+  const renderCreditTable = (items: CreditNote[], loading: boolean, compactEmpty = false) => {
     if (loading) {
       return (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 size={24} className="animate-spin text-cyan-400" />
-          <span className="ml-2 text-slate-400 text-sm">Đang tải...</span>
+        <div className={`flex items-center justify-center bg-[#070C17] ${compactEmpty ? "py-8" : "py-14"}`}>
+          <Loader2 size={20} className="animate-spin text-sky-400" />
+          <span className="ml-2 text-slate-400 text-xs font-medium">Đang tải dữ liệu credit...</span>
         </div>
       );
     }
     if (!items.length) {
       return (
-        <div className="flex flex-col items-center justify-center py-16 text-slate-500">
-          <FileText size={36} className="mb-2 opacity-40" />
-          <span className="text-sm">Không có dữ liệu credit</span>
+        <div
+          className={`flex items-center justify-center gap-2 text-slate-500 bg-[#070C17] ${
+            compactEmpty ? "py-6 px-4" : "flex-col py-14"
+          }`}
+        >
+          <FileText size={compactEmpty ? 16 : 30} className="opacity-45 shrink-0" />
+          <span className="text-xs font-medium">Chưa có phiếu credit nào trong mục này</span>
         </div>
       );
     }
 
     return (
-      <div className="w-full">
-        {/* Desktop View */}
-        <div className="hidden sm:block overflow-x-auto custom-scrollbar flex-1 w-full">
-          <table className="w-full text-sm min-w-[800px] border-collapse">
-            <thead className="bg-slate-950/60 border-b border-slate-800/80">
-              <tr>
-                <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mã Credit</th>
-                <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Khách hàng</th>
-                <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Đơn nguồn</th>
-                <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Số tiền Credit</th>
-                <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Còn lại</th>
-                <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Trạng thái</th>
-                <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Thao tác</th>
+      <div className="w-full bg-[#070C17]">
+        {/* Desktop View — 3D Floating Row Cards tách rãnh */}
+        <div className="hidden sm:block overflow-x-auto custom-scrollbar w-full px-3 py-2">
+          <table className={`w-full ${compactEmpty ? "min-w-[600px]" : "min-w-[780px]"} table-fixed border-separate border-spacing-y-2 text-left tabular-nums`}>
+            <thead>
+              <tr className="text-[11px] font-bold text-slate-400 uppercase tracking-wider select-none">
+                <th className="py-2.5 px-3 w-[22%] bg-[#0B1324] border-y border-l border-sky-400/15 rounded-l-xl">Mã Credit</th>
+                <th className="py-2.5 px-3 w-[22%] bg-[#0B1324] border-y border-sky-400/15">Khách hàng</th>
+                {!compactEmpty && (
+                  <th className="py-2.5 px-3 w-[16%] bg-[#0B1324] border-y border-sky-400/15">Đơn nguồn</th>
+                )}
+                <th className="py-2.5 px-3 w-[16%] text-right bg-[#0B1324] border-y border-sky-400/15">Giá trị</th>
+                <th className="py-2.5 px-3 w-[16%] text-right bg-[#0B1324] border-y border-sky-400/15">Còn lại</th>
+                <th className="py-2.5 px-3 w-[18%] text-center bg-[#0B1324] border-y border-r border-sky-400/15 rounded-r-xl">Trạng thái</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {items.map((item) => (
-                <tr
-                  key={item.id}
-                  className="hover:bg-slate-800/40 transition-colors"
-                >
-                  <td className="px-4 py-3.5">
-                    <span className="font-mono text-cyan-400 text-xs font-bold">{item.credit_code}</span>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="text-slate-100 text-sm font-medium">{item.customer_name || "—"}</div>
-                    {item.customer_contact && (
-                      <div className="text-slate-400 text-xs mt-0.5">{item.customer_contact}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700/70 text-slate-300 text-xs font-mono">
-                      {item.source_order_code || "—"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right">
-                    <span className="font-mono text-amber-300 font-semibold text-sm tabular-nums">
-                      {formatCurrency(item.refund_amount)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right">
-                    <span className={`font-mono font-bold text-sm tabular-nums ${item.available_amount > 0 ? "text-emerald-400" : "text-slate-500"}`}>
-                      {formatCurrency(item.available_amount)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-center">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadgeClass(item.status, item.is_available)}`}>
-                      {Number(item.refunded_total) > 0 && !item.is_available ? "Đã tất toán" : statusLabel(item.status, item.is_available)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-center">
-                    <div className="flex items-center justify-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCredit(item)}
-                        className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
-                        title="Chi tiết"
-                      >
-                        <Eye size={15} />
-                      </button>
-                      {showActions && (
-                        <>
-                          <button
-                            type="button"
-                            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
-                            title="Hủy credit"
-                          >
-                            <XCircle size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer"
-                            title="Xác nhận hoàn"
-                            onClick={() => setRefundCredit(item)}
-                          >
-                            <CheckCircle size={15} />
-                          </button>
-                        </>
+            <tbody className="text-xs">
+              {items.map((item) => {
+                const isSelected = isDetailOpen && selectedCredit?.id === item.id;
+                const rowCellClass = isSelected
+                  ? "bg-sky-500/[0.12] border-y border-sky-400/50 first:border-l-[3px] first:border-l-sky-400 first:rounded-l-xl last:border-r last:rounded-r-xl shadow-[inset_0_1px_0_rgba(186,230,253,0.18)] transition-colors"
+                  : "bg-[#111C31] group-hover:bg-[#162542] border-y border-sky-400/[0.14] group-hover:border-sky-400/35 first:border-l first:rounded-l-xl last:border-r last:rounded-r-xl shadow-[inset_0_1px_0_rgba(186,230,253,0.10)] transition-colors";
+
+                return (
+                  <tr
+                    key={item.id}
+                    onClick={() => handleOpenDetail(item)}
+                    className="group cursor-pointer"
+                  >
+                    <td className={`px-3 py-2.5 min-w-0 overflow-hidden ${rowCellClass}`}>
+                      <div className="font-mono text-sky-300 text-xs font-bold truncate group-hover:text-sky-200" title={item.credit_code}>
+                        {item.credit_code}
+                      </div>
+                      {compactEmpty && item.source_order_code && (
+                        <div className="text-[10.5px] font-mono text-slate-400 truncate mt-0.5">
+                          Nguồn: {item.source_order_code}
+                        </div>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className={`px-3 py-2.5 min-w-0 overflow-hidden ${rowCellClass}`}>
+                      <div className="text-slate-100 font-bold truncate group-hover:text-sky-200 transition-colors" title={item.customer_name || ""}>
+                        {item.customer_name || "—"}
+                      </div>
+                      {item.customer_contact && (
+                        <div className="text-slate-400 text-[11px] truncate mt-0.5" title={item.customer_contact}>
+                          {item.customer_contact}
+                        </div>
+                      )}
+                    </td>
+                    {!compactEmpty && (
+                      <td className={`px-3 py-2.5 whitespace-nowrap ${rowCellClass}`}>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#090F1C] border border-slate-700/80 text-slate-300 text-[11px] font-mono">
+                          {item.source_order_code || "—"}
+                        </span>
+                      </td>
+                    )}
+                    <td className={`px-3 py-2.5 text-right whitespace-nowrap ${rowCellClass}`}>
+                      <span className="font-mono text-amber-300 font-bold">
+                        {formatCurrency(item.refund_amount)}
+                      </span>
+                    </td>
+                    <td className={`px-3 py-2.5 text-right whitespace-nowrap ${rowCellClass}`}>
+                      <span className={`font-mono font-bold ${item.available_amount > 0 ? "text-emerald-400" : "text-slate-500"}`}>
+                        {formatCurrency(item.available_amount)}
+                      </span>
+                    </td>
+                    <td className={`px-3 py-2.5 text-center whitespace-nowrap ${rowCellClass}`}>
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusBadgeClass(item.status, item.is_available)}`}>
+                        {statusLabel(item)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        {/* Mobile View */}
-        <div className="block sm:hidden p-3 space-y-3">
-          {items.map((item) => (
-            <div key={item.id} className="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 space-y-3 shadow-md">
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                <span className="font-mono text-cyan-400 text-xs font-bold">{item.credit_code}</span>
-                <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${statusBadgeClass(item.status, item.is_available)}`}>
-                  {item.is_available ? <CheckCircle size={10} /> : <XCircle size={10} />}
-                  {Number(item.refunded_total) > 0 && !item.is_available ? "Đã tất toán" : statusLabel(item.status, item.is_available)}
-                </span>
-              </div>
-              <div className="space-y-1.5 text-xs text-slate-300">
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">Khách hàng:</span>
-                  <span className="font-medium text-right text-slate-100">
-                    {item.customer_name || "—"}
-                    {item.customer_contact && <span className="block text-[10px] text-slate-400">{item.customer_contact}</span>}
+
+        {/* Mobile View — Bấm card trượt SlideOverDrawer */}
+        <div className="block sm:hidden p-2.5 space-y-2.5">
+          {items.map((item) => {
+            const isSelected = isDetailOpen && selectedCredit?.id === item.id;
+            return (
+              <div
+                key={item.id}
+                onClick={() => handleOpenDetail(item)}
+                className={`sub-block-3d p-3.5 rounded-xl space-y-2.5 cursor-pointer transition active:scale-[0.995] ${
+                  isSelected ? "border-sky-400/50 bg-sky-500/[0.08]" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                  <span className="font-mono text-sky-300 text-xs font-bold">{item.credit_code}</span>
+                  <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${statusBadgeClass(item.status, item.is_available)}`}>
+                    {item.is_available ? <CheckCircle size={10} /> : <XCircle size={10} />}
+                    {statusLabel(item)}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">Đơn gốc:</span>
-                  <span className="font-mono text-slate-200">{item.source_order_code || "—"}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">Số tiền Credit:</span>
-                  <span className="font-mono text-amber-300 font-semibold">{formatCurrency(item.refund_amount)}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">Còn lại:</span>
-                  <span className="font-mono font-bold text-emerald-400">{formatCurrency(item.available_amount)}</span>
+                <div className="space-y-1 text-xs text-slate-300 tabular-nums">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Khách hàng</span>
+                    <span className="font-semibold text-right text-slate-100 truncate">{item.customer_name || "—"}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Đơn nguồn</span>
+                    <span className="font-mono text-slate-200">{item.source_order_code || "—"}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Giá trị / Còn lại</span>
+                    <span className="font-mono font-bold">
+                      <span className="text-amber-300">{formatCurrency(item.refund_amount)}</span>
+                      <span className="text-slate-600 mx-1">/</span>
+                      <span className={item.available_amount > 0 ? "text-emerald-400" : "text-slate-500"}>
+                        {formatCurrency(item.available_amount)}
+                      </span>
+                    </span>
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-slate-800/80">
-                {showActions && (
-                  <button
-                    type="button"
-                    title="Xác nhận hoàn"
-                    onClick={() => setRefundCredit(item)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold hover:bg-emerald-500/25 transition-colors cursor-pointer"
-                  >
-                    Xác nhận hoàn
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedCredit(item)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/80 text-slate-200 transition-colors cursor-pointer"
-                >
-                  Xem chi tiết
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
   };
 
-  return (
-    <div className="p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/60 p-4 sm:p-6 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-gradient-to-tr from-cyan-500/20 to-blue-500/10 text-cyan-400 rounded-xl border border-cyan-500/30 shadow-inner">
-            <CreditCard className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-white tracking-wide">Nhật Ký Tín Dụng &amp; Refund Credit</h1>
-            <p className="text-xs text-slate-400">Quản lý các khoản dư, credit tích lũy và lịch sử hoàn tiền của khách hàng</p>
-          </div>
-        </div>
-      </div>
+  const creditUsedAmount = selectedCredit
+    ? Math.max(0, Number(selectedCredit.refund_amount || 0) - Number(selectedCredit.available_amount || 0))
+    : 0;
+  const creditRemainPct =
+    selectedCredit && selectedCredit.refund_amount > 0
+      ? Math.max(0, Math.min(100, Math.round((selectedCredit.available_amount / selectedCredit.refund_amount) * 100)))
+      : 0;
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+  const renderHistoryFeed = () => {
+    if (historyLoading || historyError || !history?.items.length) {
+      return (
+        <div role="status" className="px-4 py-12 text-center text-xs text-slate-400 bg-[#070C17]">
+          {historyLoading
+            ? "Đang tải lịch sử sử dụng credit..."
+            : historyError
+            ? "Không thể tải lịch sử sử dụng credit."
+            : "Chưa có giao dịch sử dụng credit."}
+        </div>
+      );
+    }
+
+    return (
+      <div className="p-3 space-y-2 bg-[#070C17]">
+        {history.items.map((item) => (
+          <div
+            key={item.id}
+            className="sub-block-3d rounded-xl px-3.5 py-2.5 space-y-1.5 hover:border-sky-400/35 transition-colors tabular-nums"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono text-xs font-bold text-sky-300 truncate">{item.credit_code}</span>
+                {item.kind === "REFUND" ? (
+                  <span className="shrink-0 rounded-md border border-emerald-500/30 bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    Hoàn · BL #{item.receipt_id}
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded-md bg-[#090F1C] border border-slate-700/80 px-1.5 py-0.5 text-[10px] font-mono text-slate-200">
+                    → {item.target_order_code || "—"}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10.5px] font-mono text-slate-400 shrink-0">
+                {applicationDateTime.format(new Date(item.applied_at))}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-400 truncate">
+                {item.kind === "REFUND"
+                  ? item.financial_account_name || "Hoàn tiền ngân hàng"
+                  : "Áp dụng thanh toán đơn hàng"}
+              </span>
+              <div className="flex items-center gap-2.5 font-mono shrink-0">
+                <span className="font-bold text-amber-300">-{formatCurrency(item.applied_amount)}</span>
+                <span className="text-slate-600">|</span>
+                <span className={item.remaining_amount > 0 ? "font-bold text-emerald-400" : "text-slate-500"}>
+                  Còn {formatCurrency(item.remaining_amount)}
+                </span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-5 pb-12 max-w-[1650px] mx-auto">
+      {/* 1. Flush Page Header (G1 / C3) */}
+      <PageHeader
+        title="Nhật ký tín dụng & hoàn tiền Credit"
+        subtitle="Quản lý các khoản dư, credit tích lũy và lịch sử hoàn tiền của khách hàng"
+        badge={`Tổng: ${stats.total_count} phiếu`}
+        icon={CreditCard}
+        iconAccent="sky"
+      />
+
+      {/* 2. 3 Thẻ KPI Thống Kê (C3 — chỉ hiển thị số liệu) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <StatCard
-          title="Tổng Credit"
-          value={stats.total_count}
-          subtitle="Toàn bộ phiếu credit đã phát hành"
-          icon={CreditCard}
-          accent="cyan"
-        />
-        <StatCard
-          title="Credit Khả Dụng"
-          value={stats.available_count}
+          title="Credit khả dụng"
+          value={`${new Intl.NumberFormat("vi-VN").format(stats.available_count)} phiếu`}
           subtitle="Còn số dư để áp dụng hoặc hoàn tiền"
           icon={CheckCircle}
           accent="emerald"
         />
         <StatCard
-          title="Không Khả Dụng / Đã Áp Dụng"
-          value={stats.unavailable_count}
-          subtitle="Đã sử dụng hết, tất toán hoặc đã hủy"
+          title="Lịch sử sử dụng"
+          value={`${new Intl.NumberFormat("vi-VN").format(history?.pagination.total ?? 0)} giao dịch`}
+          subtitle="Nhật ký áp dụng đơn hàng & hoàn tiền"
+          icon={History}
+          accent="cyan"
+        />
+        <StatCard
+          title="Credit không khả dụng"
+          value={`${new Intl.NumberFormat("vi-VN").format(stats.unavailable_count)} phiếu`}
+          subtitle="Đã áp dụng hết, tất toán hoặc đã hủy"
           icon={Archive}
           accent="purple"
         />
       </div>
 
-      {/* Form 1: Credit Khả dụng */}
-      <div className="bg-slate-900/60 border border-slate-800/80 backdrop-blur-xl shadow-xl rounded-2xl overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-800/80 bg-slate-950/30">
-          <h2 className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
-            <CheckCircle size={15} />
-            Credit Khả Dụng
-            {stats.available_count > 0 && (
-              <span className="ml-1 px-2 py-0.5 text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 rounded-full">
-                {stats.available_count}
-              </span>
-            )}
-          </h2>
-          <div className="relative w-full sm:w-64">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Tìm kiếm credit..."
-              value={searchAvailable}
-              onChange={(e) => setSearchAvailable(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-950/70 border border-slate-800 rounded-xl text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 transition-colors"
-            />
-          </div>
-        </div>
-        {renderCreditTable(availableData?.items || [], loadingAvailable, true)}
-        {renderPagination(availableData?.pagination, pageAvailable, setPageAvailable)}
-      </div>
+      {/* 3. Bố cục Bento 3 Form (7 : 5) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Cột Trái (7/12): Credit khả dụng + Credit không khả dụng */}
+        <div className="lg:col-span-7 space-y-5 min-w-0">
+          {/* Form 1: Credit khả dụng */}
+          <section className="panel-3d rounded-2xl overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-800/90 bg-[#090F1C]">
+              <div className="flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                <h2 className="text-xs font-bold text-white uppercase tracking-wider">Credit khả dụng</h2>
+                <span className="px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums bg-emerald-500/12 text-emerald-300 border border-emerald-500/30 rounded-full">
+                  {stats.available_count}
+                </span>
+              </div>
+              <SearchInput
+                value={searchAvailable}
+                onChange={setSearchAvailable}
+                placeholder="Tìm credit khả dụng..."
+                className="w-full sm:w-56"
+                inputClassName="py-1.5"
+              />
+            </div>
+            {renderCreditTable(availableData?.items || [], loadingAvailable, true)}
+            {renderPagination(availableData?.pagination, pageAvailable, setPageAvailable)}
+          </section>
 
-      {/* Form 2: Lịch sử sử dụng & Credit không khả dụng */}
-      <div className="bg-slate-900/60 border border-slate-800/80 backdrop-blur-xl shadow-xl rounded-2xl overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-800/80 bg-slate-950/30">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-950/70 border border-slate-800/80 w-fit">
-            <button
-              type="button"
-              aria-pressed={showHistory}
-              onClick={() => setShowHistory(true)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                showHistory
-                  ? "bg-gradient-to-r from-cyan-500/20 to-blue-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
-              }`}
-            >
-              Lịch sử sử dụng credit
-            </button>
-            <button
-              type="button"
-              aria-pressed={!showHistory}
-              onClick={() => setShowHistory(false)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                !showHistory
-                  ? "bg-gradient-to-r from-cyan-500/20 to-blue-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
-              }`}
-            >
-              Credit không khả dụng
-            </button>
-          </div>
-          <div className="relative w-full sm:w-64">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              aria-label={showHistory ? "Tìm theo mã credit hoặc mã đơn nhận" : "Tìm kiếm credit"}
-              placeholder={showHistory ? "Tìm mã credit hoặc mã đơn..." : "Tìm kiếm credit..."}
-              value={showHistory ? historySearch : searchUnavailable}
-              onChange={(e) => {
-                if (showHistory) {
-                  setHistorySearch(e.target.value);
-                  setHistoryPage(1);
-                } else {
-                  setSearchUnavailable(e.target.value);
-                }
-              }}
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-950/70 border border-slate-800 rounded-xl text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 transition-colors"
-            />
-          </div>
-        </div>
-        {showHistory ? (
-          <>
-            {historyLoading || historyError || !history?.items.length ? (
-              <div role="status" className="px-4 py-14 text-center text-sm text-slate-400">
-                {historyLoading ? "Đang tải lịch sử…" : historyError
-                  ? "Không thể tải lịch sử sử dụng credit." : "Không có giao dịch sử dụng credit."}
+          {/* Form 2: Credit không khả dụng */}
+          <section className="panel-3d rounded-2xl overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-800/90 bg-[#090F1C]">
+              <div className="flex items-center gap-2">
+                <Archive className="w-4 h-4 text-blue-400 shrink-0" />
+                <h2 className="text-xs font-bold text-white uppercase tracking-wider">Credit không khả dụng</h2>
+                <span className="px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums bg-blue-500/12 text-blue-300 border border-blue-400/30 rounded-full">
+                  {stats.unavailable_count}
+                </span>
               </div>
-            ) : (
-              <div className="overflow-x-auto custom-scrollbar">
-                <table aria-label="Lịch sử sử dụng credit" className="w-full whitespace-nowrap text-left text-sm border-collapse">
-                  <thead className="bg-slate-950/60 border-b border-slate-800/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    <tr>
-                      <th scope="col" className="px-4 py-3">Mã credit gốc</th>
-                      <th scope="col" className="px-4 py-3">Đơn nhận / Biên lai hoàn</th>
-                      <th scope="col" className="px-4 py-3 text-right">Số tiền sử dụng / Hoàn</th>
-                      <th scope="col" className="px-4 py-3 text-right">Còn lại sau lần này</th>
-                      <th scope="col" className="px-4 py-3">Thời điểm áp dụng</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {history.items.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
-                        <th scope="row" className="px-4 py-3.5 font-mono text-xs font-bold text-cyan-400">{item.credit_code}</th>
-                        <td className="px-4 py-3.5 text-slate-200">
-                          {item.kind === "REFUND" ? (
-                            <>
-                              <span className="text-emerald-400 font-medium">Hoàn tiền · Biên lai #{item.receipt_id}</span>
-                              <span className="block text-xs text-slate-400">{item.financial_account_name || "—"}</span>
-                            </>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700/70 text-slate-200 text-xs font-mono">
-                              {item.target_order_code || "—"}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-mono text-amber-300 font-semibold tabular-nums">{formatCurrency(item.applied_amount)}</td>
-                        <td className="px-4 py-3.5 text-right font-mono text-emerald-400 font-bold tabular-nums">{formatCurrency(item.remaining_amount)}</td>
-                        <td className="px-4 py-3.5 text-slate-300 text-xs font-mono">{applicationDateTime.format(new Date(item.applied_at))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {!historyLoading && !historyError && renderPagination(history?.pagination, historyPage, setHistoryPage)}
-          </>
-        ) : (
-          <>
-            {renderCreditTable(unavailableData?.items || [], loadingUnavailable, false)}
+              <SearchInput
+                value={searchUnavailable}
+                onChange={setSearchUnavailable}
+                placeholder="Tìm credit đã dùng/hủy..."
+                className="w-full sm:w-56"
+                inputClassName="py-1.5"
+              />
+            </div>
+            {renderCreditTable(unavailableData?.items || [], loadingUnavailable, true)}
             {renderPagination(unavailableData?.pagination, pageUnavailable, setPageUnavailable)}
-          </>
-        )}
+          </section>
+        </div>
+
+        {/* Cột Phải (5/12): Form 3 — Lịch sử sử dụng credit */}
+        <section className="lg:col-span-5 panel-3d rounded-2xl overflow-hidden min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-800/90 bg-[#090F1C]">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-sky-400 shrink-0" />
+              <h2 className="text-xs font-bold text-white uppercase tracking-wider">Lịch sử sử dụng</h2>
+              <span className="px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums bg-sky-500/12 text-sky-300 border border-sky-400/25 rounded-full">
+                {history?.pagination.total ?? 0}
+              </span>
+            </div>
+            <SearchInput
+              value={historySearch}
+              onChange={(val) => {
+                setHistorySearch(val);
+                setHistoryPage(1);
+              }}
+              placeholder="Tìm mã credit / đơn..."
+              className="w-full sm:w-52"
+              inputClassName="py-1.5"
+            />
+          </div>
+          {renderHistoryFeed()}
+          {!historyLoading && !historyError && renderPagination(history?.pagination, historyPage, setHistoryPage)}
+        </section>
       </div>
 
+      {/* Refund Modal */}
       <CreditRefundModal
         credit={refundCredit}
         onClose={() => setRefundCredit(null)}
@@ -583,68 +597,227 @@ export const CreditPage: React.FC = () => {
         }}
       />
 
-      {/* Detail Modal */}
-      <BaseModal
-        isOpen={Boolean(selectedCredit)}
-        onClose={() => setSelectedCredit(null)}
-        title={`Chi tiết Credit${selectedCredit ? ` · ${selectedCredit.credit_code}` : ""}`}
-      >
-        {selectedCredit && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Mã Credit</div>
-                <div className="text-cyan-400 font-mono font-bold text-sm">{selectedCredit.credit_code}</div>
-              </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Trạng thái</div>
-                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadgeClass(selectedCredit.status, selectedCredit.is_available)}`}>
-                  {statusLabel(selectedCredit.status, selectedCredit.is_available)}
+      {/* Detail Slide-Over Drawer (L-YT4 — full-height, trượt GPU 60fps) */}
+      {selectedCredit && (
+        <SlideOverDrawer
+          isOpen={isDetailOpen}
+          onClose={() => setIsDetailOpen(false)}
+          size="md"
+          hideCloseButton
+          bodyClassName="p-3 space-y-2.5"
+          icon={
+            <div
+              className="icon-3d-pedestal w-9 h-9 rounded-xl text-white"
+              style={
+                {
+                  background: "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)",
+                  "--ic-lip": "#1E3A8A",
+                  "--ic-shadow": "rgba(14, 165, 233, 0.42)",
+                } as React.CSSProperties
+              }
+            >
+              <CreditCard className="w-4 h-4" />
+            </div>
+          }
+          title={
+            <>
+              <span className="font-mono text-sky-300">{selectedCredit.credit_code}</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusBadgeClass(
+                  selectedCredit.status,
+                  selectedCredit.is_available
+                )}`}
+              >
+                {statusLabel(selectedCredit)}
+              </span>
+            </>
+          }
+          subtitle={selectedCredit.customer_name || "Phiếu tín dụng khách hàng"}
+          headerActions={
+            <span
+              className={`px-2.5 py-1 rounded-xl border text-xs font-bold font-mono tabular-nums ${
+                selectedCredit.available_amount > 0
+                  ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-300"
+                  : "bg-slate-500/12 border-slate-500/30 text-slate-400"
+              }`}
+            >
+              Còn {formatCurrency(selectedCredit.available_amount)}
+            </span>
+          }
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setIsDetailOpen(false)}
+                className="sub-block-3d px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                Đóng
+              </button>
+              {selectedCredit.is_available && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedCredit;
+                    setIsDetailOpen(false);
+                    setRefundCredit(target);
+                  }}
+                  className="flex-1 px-4 py-2 rounded-xl text-xs font-bold text-emerald-950 transition-all cursor-pointer active:translate-y-0.5 inline-flex items-center justify-center gap-1.5"
+                  style={{
+                    background: "linear-gradient(145deg, #34D399 0%, #059669 100%)",
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.4), 0 3px 0 #065F46",
+                  }}
+                >
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  <span>Xác nhận hoàn tiền</span>
+                </button>
+              )}
+            </>
+          }
+        >
+          {/* Block 1: Số dư & Tiến độ sử dụng */}
+          <div className="sub-block-3d rounded-[14px] p-3 space-y-2 text-xs">
+            <div className="grid grid-cols-2 gap-1.5 tabular-nums text-[11px]">
+              <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+                <span className="text-[10.5px] text-slate-400 shrink-0">Tổng Credit</span>
+                <span className="font-bold font-mono text-amber-300 truncate">
+                  {formatCurrency(selectedCredit.refund_amount)}
                 </span>
               </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Khách hàng</div>
-                <div className="text-slate-100 text-sm font-medium">{selectedCredit.customer_name || "—"}</div>
-                {selectedCredit.customer_contact && (
-                  <div className="text-slate-400 text-xs mt-0.5">{selectedCredit.customer_contact}</div>
-                )}
-              </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Đơn nguồn</div>
-                <div className="text-slate-200 font-mono text-sm">{selectedCredit.source_order_code || "—"}</div>
-              </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Số tiền Credit</div>
-                <div className="text-amber-300 font-mono font-bold text-sm">{formatCurrency(selectedCredit.refund_amount)}</div>
-              </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Còn lại</div>
-                <div className={`font-mono font-bold text-sm ${selectedCredit.available_amount > 0 ? "text-emerald-400" : "text-slate-500"}`}>
+              <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+                <span className="text-[10.5px] text-slate-400 shrink-0">Còn khả dụng</span>
+                <span
+                  className={`font-bold font-mono truncate ${
+                    selectedCredit.available_amount > 0 ? "text-emerald-400" : "text-slate-500"
+                  }`}
+                >
                   {formatCurrency(selectedCredit.available_amount)}
-                </div>
+                </span>
               </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Đã áp dụng</div>
-                <div className="text-slate-200 font-mono text-sm">{formatCurrency(selectedCredit.applied_total)} ({selectedCredit.applied_count} lần)</div>
+              <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+                <span className="text-[10.5px] text-slate-400 shrink-0">
+                  Đã áp dụng ({selectedCredit.applied_count})
+                </span>
+                <span className="font-bold font-mono text-sky-300 truncate">
+                  {formatCurrency(selectedCredit.applied_total)}
+                </span>
               </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Đã hoàn tiền</div>
-                <div className="text-emerald-400 font-mono font-semibold text-sm">{formatCurrency(selectedCredit.refunded_total || 0)}</div>
-              </div>
-              <div className="col-span-2 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Ngày phát hành</div>
-                <div className="text-slate-200 font-mono text-sm">{formatDate(selectedCredit.issued_at)}</div>
+              <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+                <span className="text-[10.5px] text-slate-400 shrink-0">Đã hoàn tiền</span>
+                <span className="font-bold font-mono text-emerald-300 truncate">
+                  {formatCurrency(selectedCredit.refunded_total || 0)}
+                </span>
               </div>
             </div>
-            {selectedCredit.note && (
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-                <div className="text-[11px] text-slate-400 mb-1">Ghi chú</div>
-                <div className="text-slate-300 text-sm">{selectedCredit.note}</div>
+
+            <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-1.5 text-[11px] tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] text-slate-400">Số dư còn lại</span>
+                <span className="font-mono font-semibold text-sky-300">
+                  {creditRemainPct}% · Đã dùng {formatCurrency(creditUsedAmount)}
+                </span>
               </div>
-            )}
+              <div className="h-1.5 w-full rounded-full bg-black/55 overflow-hidden">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${creditRemainPct}%`,
+                    background: "linear-gradient(145deg, #34D399 0%, #059669 100%)",
+                  }}
+                />
+              </div>
+            </div>
           </div>
-        )}
-      </BaseModal>
+
+          {/* Block 2: Khách hàng & Đơn nguồn */}
+          <div className="sub-block-3d rounded-[14px] p-3 space-y-2 text-xs">
+            <div className="flex items-center gap-2 pb-1.5 border-b border-white/[0.07]">
+              <span
+                className="icon-3d-pedestal w-6 h-6 rounded-[8px] text-amber-950"
+                style={
+                  {
+                    background: "linear-gradient(145deg, #FBBF24 0%, #D97706 100%)",
+                    "--ic-lip": "#92400E",
+                    "--ic-shadow": "rgba(245,158,11,0.4)",
+                  } as React.CSSProperties
+                }
+              >
+                <User className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-bold text-white">Khách hàng &amp; Nguồn phát hành</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+              <div className="p-2.5 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-slate-400">Khách hàng &amp; Liên hệ</span>
+                  {selectedCredit.customer_contact && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedCredit.customer_contact, "contact")}
+                      className="text-sky-300 font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0"
+                    >
+                      {copiedField === "contact" ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedField === "contact" ? "Đã chép" : "Chép"}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="font-semibold text-white truncate">
+                  {selectedCredit.customer_name || "—"}
+                </div>
+                <div className="text-[10.5px] text-slate-400 truncate tabular-nums">
+                  {selectedCredit.customer_contact || "Chưa có liên hệ"}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-slate-400">Đơn nguồn</span>
+                  {selectedCredit.source_order_code && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedCredit.source_order_code, "source")}
+                      className="text-sky-300 font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0"
+                    >
+                      {copiedField === "source" ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedField === "source" ? "Đã chép" : "Chép"}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="font-mono font-bold text-sky-300 truncate">
+                  {selectedCredit.source_order_code || "—"}
+                </div>
+                <div className="text-[10.5px] text-slate-400 font-mono tabular-nums">
+                  Phát hành: {formatDate(selectedCredit.issued_at)}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5 text-[11px]">
+              <div className="text-[10px] font-medium text-slate-400 flex items-center gap-1">
+                <FileText className="w-3 h-3 shrink-0" />
+                <span>Ghi chú phiếu credit</span>
+              </div>
+              <p
+                className={`whitespace-pre-wrap leading-snug ${
+                  selectedCredit.note ? "text-slate-200" : "text-slate-500 italic"
+                }`}
+              >
+                {selectedCredit.note && selectedCredit.note.trim() !== ""
+                  ? selectedCredit.note
+                  : "Chưa có ghi chú."}
+              </p>
+            </div>
+          </div>
+        </SlideOverDrawer>
+      )}
     </div>
   );
 };

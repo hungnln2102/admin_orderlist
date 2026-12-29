@@ -2,10 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   PackagePlus,
   Plus,
-  Search,
   RefreshCw,
   Calendar,
-  Eye,
   Trash2,
   Edit3,
   Coffee,
@@ -19,10 +17,17 @@ import {
   ChevronRight,
   EyeOff,
 } from "lucide-react";
-import { CustomSelect } from "@/shared/components";
+import {
+  CustomSelect,
+  PageHeader,
+  SearchInput,
+  StatCard,
+  TablePagination,
+  TabSwitcher,
+  type TabSwitcherItem,
+} from "@/shared/components";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { useUrlPagination } from "@/shared/hooks/useUrlPagination";
-import { TablePagination } from "@/shared/components/TablePagination";
 import {
   PaymentAccount,
   StoreExpenseItem,
@@ -33,6 +38,8 @@ import { ExternalImportCreateModal } from "./components/ExternalImportCreateModa
 import { ExternalImportEditModal } from "./components/ExternalImportEditModal";
 import { ExternalImportDetailModal } from "./components/ExternalImportDetailModal";
 
+type ExpenseTab = "all" | "external_import" | "monthly_expense";
+
 export const ExternalImportsFeature: React.FC = () => {
   const notify = useNotification();
 
@@ -40,7 +47,7 @@ export const ExternalImportsFeature: React.FC = () => {
   const now = new Date();
   const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
-  const [activeTab, setActiveTab] = useState<"all" | "external_import" | "monthly_expense">("all");
+  const [activeTab, setActiveTab] = useState<ExpenseTab>("all");
   const [search, setSearch] = useState<string>("");
   const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
   const [hideZeroAmount, setHideZeroAmount] = useState<boolean>(false);
@@ -60,26 +67,35 @@ export const ExternalImportsFeature: React.FC = () => {
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (hideZeroAmount && Number(item.amount || 0) === 0) return false;
-      if (selectedAccountId !== "ALL" && String(item.shopBankAccountId || "") !== selectedAccountId) {
+      if (
+        selectedAccountId !== "ALL" &&
+        String(item.shopBankAccountId || "") !== selectedAccountId
+      ) {
         return false;
       }
       return true;
     });
   }, [items, hideZeroAmount, selectedAccountId]);
 
-  const { page, setPage, resetPage } = useUrlPagination(Math.ceil(filteredItems.length / pageSize) || 1);
+  const { page, setPage, resetPage } = useUrlPagination(
+    Math.ceil(filteredItems.length / pageSize) || 1
+  );
   const pagedItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
 
   const handlePrevMonth = () => {
     const [y, m] = selectedMonth.split("-").map(Number);
     const prev = new Date(y, m - 2, 1);
-    setSelectedMonth(`${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`);
+    setSelectedMonth(
+      `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`
+    );
   };
 
   const handleNextMonth = () => {
     const [y, m] = selectedMonth.split("-").map(Number);
     const next = new Date(y, m, 1);
-    setSelectedMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+    setSelectedMonth(
+      `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`
+    );
   };
 
   const accountOptions = useMemo(
@@ -93,18 +109,26 @@ export const ExternalImportsFeature: React.FC = () => {
     [accounts]
   );
 
-  const externalSharePct = stats.totalAmount > 0 ? Math.round((stats.externalImportTotal / stats.totalAmount) * 100) : 0;
-  const monthlySharePct = stats.totalAmount > 0 ? Math.round((stats.monthlyExpenseTotal / stats.totalAmount) * 100) : 0;
-  const zeroAmountCount = useMemo(() => items.filter((i) => Number(i.amount || 0) === 0).length, [items]);
+  const externalSharePct =
+    stats.totalAmount > 0
+      ? Math.round((stats.externalImportTotal / stats.totalAmount) * 100)
+      : 0;
+  const monthlySharePct =
+    stats.totalAmount > 0
+      ? Math.round((stats.monthlyExpenseTotal / stats.totalAmount) * 100)
+      : 0;
+  const zeroAmountCount = useMemo(
+    () => items.filter((i) => Number(i.amount || 0) === 0).length,
+    [items]
+  );
 
-  // Modal States
+  // Modal & Drawer States
   const [createModalOpen, setCreateModalOpen] = useState<boolean>(false);
   const [editModalOpen, setEditModalOpen] = useState<boolean>(false);
   const [detailModalOpen, setDetailModalOpen] = useState<boolean>(false);
   const [activeItem, setActiveItem] = useState<StoreExpenseItem | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  // Form State
   const [formData, setFormData] = useState<ExpenseFormData>({
     amount: "",
     expense_type: "external_import",
@@ -141,12 +165,19 @@ export const ExternalImportsFeature: React.FC = () => {
       if (!res.ok) throw new Error("Không thể tải danh sách chi phí");
       const json = await res.json();
       if (json.success) {
-        setItems(json.data || []);
+        const rows: StoreExpenseItem[] = json.data || [];
+        setItems(rows);
         resetPage();
         if (json.stats) setStats(json.stats);
+        setActiveItem((prev) => {
+          if (!prev) return prev;
+          return rows.find((r) => r.id === prev.id) || prev;
+        });
       }
-    } catch (err: any) {
-      notify.error(err.message || "Lỗi khi tải dữ liệu chi phí", "Thất Bại");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Lỗi khi tải dữ liệu chi phí";
+      notify.error(msg, "Thất Bại");
     } finally {
       setLoading(false);
     }
@@ -163,14 +194,18 @@ export const ExternalImportsFeature: React.FC = () => {
   const handleRefresh = () => {
     fetchAccounts();
     fetchExpenses();
-    notify.success("Đã làm mới dữ liệu chi phí và tài khoản nguồn!", "Thành Công");
+    notify.success(
+      "Đã làm mới dữ liệu chi phí và tài khoản nguồn!",
+      "Thành Công"
+    );
   };
 
   const openCreateModal = () => {
     const defaultAcc = accounts.find((a) => a.isDefault);
     setFormData({
       amount: "",
-      expense_type: activeTab === "monthly_expense" ? "monthly_expense" : "external_import",
+      expense_type:
+        activeTab === "monthly_expense" ? "monthly_expense" : "external_import",
       expense_date: new Date().toISOString().split("T")[0],
       reason: "",
       linked_order_code: "",
@@ -189,7 +224,9 @@ export const ExternalImportsFeature: React.FC = () => {
       expense_date: item.expenseDate,
       reason: item.reason || "",
       linked_order_code: item.linkedOrderCode || "",
-      shop_bank_account_id: item.shopBankAccountId ? String(item.shopBankAccountId) : "",
+      shop_bank_account_id: item.shopBankAccountId
+        ? String(item.shopBankAccountId)
+        : "",
     });
     setEditModalOpen(true);
   };
@@ -222,24 +259,37 @@ export const ExternalImportsFeature: React.FC = () => {
           expense_date: formData.expense_date,
           reason: formData.reason.trim(),
           linked_order_code: formData.linked_order_code.trim() || null,
-          shop_bank_account_id: formData.shop_bank_account_id ? Number(formData.shop_bank_account_id) : null,
+          shop_bank_account_id: formData.shop_bank_account_id
+            ? Number(formData.shop_bank_account_id)
+            : null,
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || "Tạo bản ghi thất bại");
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Tạo bản ghi thất bại");
+      }
 
-      const acc = accounts.find((a) => String(a.id) === formData.shop_bank_account_id);
-      const accText = acc ? ` (Đã trừ ví ${acc.bankShortCode || acc.label})` : " (Tiền mặt)";
+      const acc = accounts.find(
+        (a) => String(a.id) === formData.shop_bank_account_id
+      );
+      const accText = acc
+        ? ` (Đã trừ ví ${acc.bankShortCode || acc.label})`
+        : " (Tiền mặt)";
 
       notify.success(
-        `Đã ghi nhận ${formData.expense_type === "external_import" ? "nhập ngoài luồng" : "chi phí tháng"}: ${amountNum.toLocaleString("vi-VN")} ₫${accText}`,
+        `Đã ghi nhận ${
+          formData.expense_type === "external_import"
+            ? "nhập ngoài luồng"
+            : "chi phí tháng"
+        }: ${amountNum.toLocaleString("vi-VN")} ₫${accText}`,
         "Ghi Nhận Thành Công"
       );
       setCreateModalOpen(false);
       fetchAccounts();
       fetchExpenses();
-    } catch (err: any) {
-      notify.error(err.message || "Lỗi khi tạo chi phí", "Thất Bại");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Lỗi khi tạo chi phí";
+      notify.error(msg, "Thất Bại");
     } finally {
       setSubmitting(false);
     }
@@ -265,23 +315,29 @@ export const ExternalImportsFeature: React.FC = () => {
           expense_date: formData.expense_date,
           reason: formData.reason.trim(),
           linked_order_code: formData.linked_order_code.trim() || null,
-          shop_bank_account_id: formData.shop_bank_account_id ? Number(formData.shop_bank_account_id) : null,
+          shop_bank_account_id: formData.shop_bank_account_id
+            ? Number(formData.shop_bank_account_id)
+            : null,
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || "Cập nhật thất bại");
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Cập nhật thất bại");
+      }
 
       notify.success("Đã cập nhật bản ghi thành công!", "Thành Công");
       setEditModalOpen(false);
       fetchExpenses();
-    } catch (err: any) {
-      notify.error(err.message || "Lỗi khi cập nhật chi phí", "Thất Bại");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Lỗi khi cập nhật chi phí";
+      notify.error(msg, "Thất Bại");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDelete = async (item: StoreExpenseItem) => {
+  const handleDelete = (item: StoreExpenseItem) => {
     notify.confirm({
       title: "Xác Nhận Xóa Chi Phí",
       message: `Xác nhận xóa bản ghi chi phí "${item.reason}" (${item.amount.toLocaleString("vi-VN")} ₫)?`,
@@ -293,426 +349,505 @@ export const ExternalImportsFeature: React.FC = () => {
             method: "DELETE",
           });
           const json = await res.json();
-          if (!res.ok || !json.success) throw new Error(json.error || "Xóa thất bại");
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || "Xóa thất bại");
+          }
 
           notify.success("Đã xóa bản ghi chi phí thành công!", "Đã Xóa");
+          if (activeItem?.id === item.id) {
+            setDetailModalOpen(false);
+          }
           fetchExpenses();
-        } catch (err: any) {
-          notify.error(err.message || "Lỗi khi xóa chi phí", "Thất Bại");
+        } catch (err: unknown) {
+          const msg =
+            err instanceof Error ? err.message : "Lỗi khi xóa chi phí";
+          notify.error(msg, "Thất Bại");
         }
       },
     });
   };
 
   const formatVND = (val: number) =>
-    new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(val);
+    new Intl.NumberFormat("vi-VN", {
+      style: "currency",
+      currency: "VND",
+    }).format(val);
+
+  const tabs: ReadonlyArray<TabSwitcherItem<ExpenseTab>> = [
+    {
+      key: "all",
+      label: "Tất cả khoản chi",
+      shortLabel: "Tất cả",
+      count: stats.totalCount,
+      accent: "sky",
+    },
+    {
+      key: "external_import",
+      label: "Nhập ngoài luồng",
+      shortLabel: "Ngoài luồng",
+      icon: Boxes,
+      accent: "sky",
+    },
+    {
+      key: "monthly_expense",
+      label: "Chi phí biến đổi tháng",
+      shortLabel: "Chi phí tháng",
+      icon: Coffee,
+      accent: "amber",
+    },
+  ];
+
+  const monthDisplay = `${selectedMonth.slice(5)}/${selectedMonth.slice(0, 4)}`;
+  const personalExternalTotal = Math.max(
+    0,
+    stats.externalImportTotal - (stats.externalImportShopTotal || 0)
+  );
 
   return (
-    <div className="p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto font-sans text-slate-100">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/60 p-4 sm:p-6 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-gradient-to-tr from-amber-500/20 to-orange-500/10 text-amber-400 rounded-xl border border-amber-500/30 shadow-inner">
-            <PackagePlus className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
-                Kế Toán & Chi Tiêu
-              </span>
-              <span className="text-xs text-slate-500">•</span>
-              <span className="text-xs text-emerald-400 font-medium flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Khấu Trừ Số Dư Ngân Hàng
-              </span>
+    <div className="space-y-4 sm:space-y-5 pb-8">
+      {/* 1. Flush PageHeader (dùng chung) */}
+      <PageHeader
+        title="Chi Phí & Nhập Ngoài Luồng"
+        subtitle="Ghi nhận chi phí ôm lô hàng, chi tiêu tháng và đối chiếu trừ số dư tài khoản ngân hàng Shop"
+        badge={`Tháng ${monthDisplay} · ${stats.totalCount} khoản`}
+        icon={PackagePlus}
+        iconAccent="amber"
+        actions={
+          <>
+            <div className="inline-flex items-center gap-1 rounded-xl border border-sky-400/15 bg-[#0D1628] p-1 text-xs">
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#152440] hover:text-white cursor-pointer"
+                title="Tháng trước"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <div className="flex items-center gap-1.5 px-1.5">
+                <Calendar className="h-3.5 w-3.5 text-sky-400" />
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="bg-transparent font-mono text-xs font-semibold text-white focus:outline-none cursor-pointer"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#152440] hover:text-white cursor-pointer"
+                title="Tháng sau"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <h1 className="text-xl font-bold text-white tracking-wide mt-1">
-              Quản Trị Chi Phí & Nhập Ngoài Luồng
-            </h1>
-            <p className="text-xs text-slate-400">
-              Ghi nhận chi phí ôm lô hàng (trừ vào LN ngày), chi tiêu tháng và chọn trừ trực tiếp tài khoản ngân hàng Shop
-            </p>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Bộ chọn Tháng kèm nút < / > */}
-          <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/80 text-xs">
             <button
               type="button"
-              onClick={handlePrevMonth}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/70 transition-colors cursor-pointer"
-              title="Tháng trước"
+              onClick={handleRefresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/15 bg-[#0D1628] px-3 py-2 text-xs font-medium text-slate-200 shadow-[inset_0_1px_0_rgba(148,184,242,0.10)] transition hover:border-sky-400/30 hover:bg-[#13203A] active:scale-95 disabled:opacity-50 cursor-pointer"
+              title="Làm mới"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <div className="flex items-center gap-1.5 px-1.5">
-              <Calendar className="w-3.5 h-3.5 text-cyan-400" />
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="bg-transparent text-white font-medium focus:outline-none cursor-pointer"
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-sky-400 ${loading ? "animate-spin" : ""}`}
               />
-            </div>
+              <span className="hidden sm:inline">Làm mới</span>
+            </button>
+
             <button
               type="button"
-              onClick={handleNextMonth}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/70 transition-colors cursor-pointer"
-              title="Tháng sau"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <button
-            onClick={handleRefresh}
-            title="Làm mới"
-            className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl border border-slate-700 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-cyan-400" : ""}`} />
-          </button>
-
-          <button
-            onClick={openCreateModal}
-            className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-bold rounded-xl shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer text-xs"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Thêm Bản Ghi Mới</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 3 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Card 1: Tổng Chi Tiêu Tháng */}
-        <div className="relative overflow-hidden p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-slate-800/80 backdrop-blur-md shadow-lg">
-          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-rose-500 to-amber-500 opacity-85" />
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Tổng Chi Phí Tháng {selectedMonth.slice(5)}/{selectedMonth.slice(0, 4)}
-            </span>
-            <div className="p-2 bg-rose-500/10 text-rose-400 rounded-lg border border-rose-500/20">
-              <TrendingDown className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black font-mono text-rose-400 tracking-tight">
-              {formatVND(stats.totalAmount)}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
-              <span>Đã ghi nhận <strong className="text-slate-200 font-mono">{stats.totalCount}</strong> khoản chi trong tháng</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: Nhập ngoài luồng */}
-        <div className="relative overflow-hidden p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-cyan-500/20 backdrop-blur-md shadow-lg">
-          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-cyan-400 to-blue-500 opacity-85" />
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-                Chi Phí Nhập Ngoài Luồng
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                {externalSharePct}%
-              </span>
-            </div>
-            <div className="p-2 bg-cyan-500/10 text-cyan-400 rounded-lg border border-cyan-500/20">
-              <Boxes className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black font-mono text-cyan-400 tracking-tight">
-              {formatVND(stats.externalImportTotal)}
-            </div>
-            <div className="text-[11px] text-slate-300 mt-1 flex flex-col gap-0.5 font-mono">
-              <span className="text-emerald-400 font-medium">
-                🏦 TK Shop (Có BĐ): {formatVND(stats.externalImportShopTotal || 0)}
-              </span>
-              <span className="text-slate-400">
-                💵 Ví Cá Nhân (Ko BĐ): {formatVND(Math.max(0, stats.externalImportTotal - (stats.externalImportShopTotal || 0)))}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Chi phí biến đổi & sinh hoạt */}
-        <div className="relative overflow-hidden p-5 rounded-2xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-amber-500/20 backdrop-blur-md shadow-lg">
-          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-amber-400 to-orange-500 opacity-85" />
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                Chi Phí Biến Đổi &amp; Sinh Hoạt
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                {monthlySharePct}%
-              </span>
-            </div>
-            <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg border border-amber-500/20">
-              <Coffee className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black font-mono text-amber-400 tracking-tight">
-              {formatVND(stats.monthlyExpenseTotal)}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-1">
-              <span>Ăn uống, cafe, sinh hoạt, vận hành ngẫu nhiên</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs, Account Filter, Hide Zero & Search Controls */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-slate-900/50 p-3 rounded-2xl border border-slate-800/80">
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-950/80 rounded-xl border border-slate-800 w-fit">
-          <button
-            onClick={() => setActiveTab("all")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === "all"
-                ? "bg-slate-800 text-white shadow-md border border-slate-700/80"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <span>Tất Cả Khoản Chi</span>
-            <span className="px-1.5 py-0.2 bg-slate-700/60 rounded font-mono text-[10px]">
-              {stats.totalCount}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("external_import")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === "external_import"
-                ? "bg-cyan-500/20 text-cyan-300 shadow-md border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Boxes className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Nhập Ngoài Luồng</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("monthly_expense")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === "monthly_expense"
-                ? "bg-amber-500/20 text-amber-300 shadow-md border border-amber-500/30"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Coffee className="w-3.5 h-3.5 text-amber-400" />
-            <span>Chi Phí Biến Đổi Tháng</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 xl:justify-end">
-          <div className="min-w-[200px]">
-            <CustomSelect
-              value={selectedAccountId}
-              onChange={(val) => {
-                setSelectedAccountId(val);
-                resetPage();
-              }}
-              options={accountOptions}
-              size="sm"
-              accent="cyan"
-              leadingIcon={<Landmark className="w-3.5 h-3.5 text-cyan-400" />}
-              ariaLabel="Lọc theo tài khoản chi"
-            />
-          </div>
-
-          {zeroAmountCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setHideZeroAmount((prev) => !prev);
-                resetPage();
-              }}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                hideZeroAmount
-                  ? "bg-amber-500/20 text-amber-200 border-amber-500/40"
-                  : "bg-slate-950/70 text-slate-300 border-slate-800 hover:bg-slate-800"
-              }`}
-              title="Ẩn các giao dịch có số tiền bằng 0 đ"
-            >
-              <EyeOff className="w-3.5 h-3.5 text-amber-400" />
-              <span>Ẩn dòng 0 đ ({zeroAmountCount})</span>
-            </button>
-          )}
-
-          {/* Search Bar */}
-          <div className="relative flex-1 min-w-[220px] max-w-[280px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm lý do, mã trace, tài khoản..."
-              className="w-full bg-slate-950/70 pl-10 pr-4 py-2 rounded-xl border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50"
-            />
-          </div>
-
-          <span className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/80 text-[11px] font-mono text-slate-400">
-            Hiển thị: <strong className="text-cyan-300 font-bold">{filteredItems.length}</strong> / {items.length}
-          </span>
-        </div>
-      </div>
-
-      {/* Main Table Container */}
-      <div className="bg-slate-900/60 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl overflow-hidden">
-        {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
-            <span className="text-xs text-slate-400">Đang tải dữ liệu chi phí...</span>
-          </div>
-        ) : pagedItems.length === 0 ? (
-          <div className="py-16 px-4 text-center">
-            <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-slate-800/80 border border-slate-700/60 flex items-center justify-center text-slate-500">
-              <PackagePlus className="w-7 h-7" />
-            </div>
-            <h3 className="text-base font-bold text-white mb-1">
-              Chưa Có Khoản Chi Phí Nào Trong Tháng {selectedMonth}
-            </h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto mb-6">
-              Bạn có thể ghi nhận đợt nhập hàng ngoài luồng mới hoặc ghi chi phí ăn uống, vận hành phát sinh trong tháng.
-            </p>
-            <button
               onClick={openCreateModal}
-              className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-bold rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/20"
+              className="btn-3d-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Ghi Nhận Khoản Chi Đầu Tiên</span>
+              <Plus className="h-4 w-4" />
+              <span>Thêm bản ghi mới</span>
             </button>
+          </>
+        }
+      />
+
+      {/* 2. 3 Static StatCards (dùng chung) */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+        <StatCard
+          title={`Tổng chi phí tháng ${monthDisplay}`}
+          value={formatVND(stats.totalAmount)}
+          subtitle={`Đã ghi nhận ${stats.totalCount} khoản chi trong tháng`}
+          accent="rose"
+          icon={TrendingDown}
+        />
+        <StatCard
+          title={`Nhập ngoài luồng (${externalSharePct}%)`}
+          value={formatVND(stats.externalImportTotal)}
+          subtitle={`TK Shop: ${formatVND(stats.externalImportShopTotal || 0)} · Ví CN: ${formatVND(personalExternalTotal)}`}
+          accent="cyan"
+          icon={Boxes}
+        />
+        <StatCard
+          title={`Chi phí biến đổi & sinh hoạt (${monthlySharePct}%)`}
+          value={formatVND(stats.monthlyExpenseTotal)}
+          subtitle="Ăn uống, cafe, sinh hoạt, vận hành phát sinh"
+          accent="amber"
+          icon={Coffee}
+        />
+      </div>
+
+      {/* 3. Main Workspace Panel (TabSwitcher + Filter + 3D Floating Table) */}
+      <div className="panel-3d overflow-hidden">
+        <div className="border-b border-sky-400/[0.10] bg-[#0B1324] p-3 sm:p-4 space-y-3">
+          <TabSwitcher
+            tabs={tabs}
+            activeTab={activeTab}
+            onChange={(tab) => {
+              setActiveTab(tab);
+              resetPage();
+            }}
+          />
+
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Tìm lý do, mã trace, tài khoản chi..."
+              className="w-full lg:max-w-md"
+            />
+
+            <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+              <div className="min-w-[205px] flex-1 sm:flex-none">
+                <CustomSelect
+                  value={selectedAccountId}
+                  onChange={(val) => {
+                    setSelectedAccountId(val);
+                    resetPage();
+                  }}
+                  options={accountOptions}
+                  size="sm"
+                  accent="cyan"
+                  leadingIcon={<Landmark className="w-3.5 h-3.5 text-sky-400" />}
+                  ariaLabel="Lọc theo tài khoản chi"
+                />
+              </div>
+
+              {zeroAmountCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHideZeroAmount((prev) => !prev);
+                    resetPage();
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                    hideZeroAmount
+                      ? "border-amber-400/40 bg-amber-500/18 text-amber-200"
+                      : "border-sky-400/15 bg-[#0D1628] text-slate-300 hover:bg-[#13203A]"
+                  }`}
+                  title="Ẩn các giao dịch có số tiền bằng 0 đ"
+                >
+                  <EyeOff className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Ẩn dòng 0 đ ({zeroAmountCount})</span>
+                </button>
+              )}
+
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/[0.12] bg-[#070C17] px-3 py-2 font-mono text-[11px] text-slate-400 tabular-nums">
+                <span>Hiển thị:</span>
+                <strong className="font-bold text-sky-300">
+                  {filteredItems.length}
+                </strong>
+                <span>/ {items.length}</span>
+              </span>
+            </div>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+        </div>
+
+        {/* Mobile 3D Card List (< 640px) */}
+        <div className="block sm:hidden bg-[#070C17] p-2.5 space-y-2.5">
+          {loading ? (
+            <div className="py-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2.5">
+              <Loader2 className="w-6 h-6 text-sky-400 animate-spin" />
+              <span className="text-xs">Đang tải dữ liệu chi phí...</span>
+            </div>
+          ) : pagedItems.length === 0 ? (
+            <div className="py-12 px-4 text-center space-y-2">
+              <PackagePlus className="w-9 h-9 text-slate-600 mx-auto" />
+              <div className="text-xs font-semibold text-slate-300">
+                Chưa có khoản chi phí nào trong tháng {monthDisplay}
+              </div>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="btn-3d-primary mt-2 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Ghi nhận khoản chi đầu tiên</span>
+              </button>
+            </div>
+          ) : (
+            pagedItems.map((item) => {
+              const isExternal = ["external_import", "mavn_import"].includes(
+                item.expenseType
+              );
+              const isZero = Number(item.amount || 0) === 0;
+              const isSelected = detailModalOpen && activeItem?.id === item.id;
+
+              return (
+                <div
+                  key={`mobile-exp-${item.id}`}
+                  onClick={() => openDetailModal(item)}
+                  className={`rounded-2xl border p-3.5 transition-all active:scale-[0.99] cursor-pointer space-y-2 ${
+                    isSelected
+                      ? "bg-[#152746] border-sky-400/50"
+                      : "bg-[#111C31] border-sky-400/[0.14]"
+                  } ${isZero ? "opacity-60" : ""}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    {isExternal ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-sky-400/25 bg-sky-500/12 px-2 py-0.5 text-[10.5px] font-bold text-sky-200">
+                        <Boxes className="h-3 w-3" /> Nhập ngoài luồng
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/25 bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-bold text-amber-200">
+                        <Coffee className="h-3 w-3" /> Chi phí tháng
+                      </span>
+                    )}
+                    <span
+                      className={`font-mono text-xs font-extrabold tabular-nums ${
+                        isZero ? "text-slate-500" : "text-rose-400"
+                      }`}
+                    >
+                      {isZero ? formatVND(0) : `-${formatVND(item.amount)}`}
+                    </span>
+                  </div>
+
+                  <div className="text-xs font-semibold text-white line-clamp-2">
+                    {item.reason || "—"}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-sky-400/[0.10] pt-2 text-[11px] text-slate-400">
+                    <span className="font-mono tabular-nums">
+                      {item.expenseDate}
+                      {item.linkedOrderCode ? ` · ${item.linkedOrderCode}` : ""}
+                    </span>
+                    <div
+                      className="inline-flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(item)}
+                        className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item)}
+                        className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop 6-Column 3D Floating Row Cards Table (>= 640px, T2) */}
+        <div className="hidden sm:block bg-[#070C17] px-3 py-2 overflow-x-auto custom-scrollbar min-h-[380px]">
+          {loading ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
+              <Loader2 className="w-7 h-7 text-sky-400 animate-spin" />
+              <span className="text-xs">Đang tải dữ liệu chi phí...</span>
+            </div>
+          ) : pagedItems.length === 0 ? (
+            <div className="py-16 px-4 text-center">
+              <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-[#111C31] border border-sky-400/15 flex items-center justify-center text-slate-500">
+                <PackagePlus className="w-7 h-7" />
+              </div>
+              <h3 className="text-sm font-bold text-white mb-1">
+                Chưa có khoản chi phí nào trong tháng {monthDisplay}
+              </h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto mb-5">
+                Bạn có thể ghi nhận đợt nhập hàng ngoài luồng mới hoặc chi phí ăn uống, vận hành phát sinh trong tháng.
+              </p>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="btn-3d-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ghi nhận khoản chi đầu tiên</span>
+              </button>
+            </div>
+          ) : (
+            <table className="w-full min-w-[920px] table-fixed text-left border-separate border-spacing-y-2 text-xs">
+              <colgroup>
+                <col style={{ width: "12%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "26%" }} />
+                <col style={{ width: "24%" }} />
+                <col style={{ width: "10%" }} />
+              </colgroup>
               <thead>
-                <tr className="border-b border-slate-800/80 bg-slate-950/40 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <th className="py-3.5 px-4">Ngày Chi Phí</th>
-                  <th className="py-3.5 px-4">Phân Loại</th>
-                  <th className="py-3.5 px-4 text-right">Số Tiền</th>
-                  <th className="py-3.5 px-4">Lý Do / Diễn Giải</th>
-                  <th className="py-3.5 px-4">Mã Trace / Đơn Hàng</th>
-                  <th className="py-3.5 px-4">Tài Khoản Chi / Nguồn Tiền</th>
-                  <th className="py-3.5 px-4 text-center">Thao Tác</th>
+                <tr className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-slate-400 select-none whitespace-nowrap">
+                  <th className="bg-[#0B1324] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.08]">
+                    NGÀY CHI
+                  </th>
+                  <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08]">
+                    PHÂN LOẠI
+                  </th>
+                  <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08] text-right">
+                    SỐ TIỀN
+                  </th>
+                  <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08]">
+                    LÝ DO / DIỄN GIẢI
+                  </th>
+                  <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08]">
+                    MÃ TRACE &amp; NGUỒN TIỀN
+                  </th>
+                  <th className="bg-[#0B1324] py-3 px-3 rounded-r-xl border-y border-r border-sky-400/[0.08] text-center">
+                    THAO TÁC
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/50">
+              <tbody>
                 {pagedItems.map((item) => {
-                  const isExternal = ["external_import", "mavn_import"].includes(item.expenseType);
+                  const isExternal = ["external_import", "mavn_import"].includes(
+                    item.expenseType
+                  );
                   const isZero = Number(item.amount || 0) === 0;
+                  const isSelected = detailModalOpen && activeItem?.id === item.id;
+                  const cellBase = isSelected
+                    ? "bg-[#152746] border-sky-400/50 shadow-[inset_0_1px_0_rgba(148,184,242,0.18)]"
+                    : "bg-[#111C31] border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35";
+
                   return (
                     <tr
                       key={item.id}
-                      className={`hover:bg-slate-800/40 transition-colors group ${isZero ? "opacity-60" : ""}`}
+                      onClick={() => openDetailModal(item)}
+                      className={`group cursor-pointer transition-colors ${
+                        isZero ? "opacity-60" : ""
+                      }`}
                     >
-                      {/* Ngày Chi Phí */}
-                      <td className="py-3.5 px-4 font-mono font-medium text-slate-200">
-                        <div className="flex items-center gap-2">
-                          <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                          <span>{item.expenseDate}</span>
-                        </div>
+                      {/* Col 1: Date */}
+                      <td
+                        className={`py-3.5 px-4 rounded-l-xl border-y font-mono font-semibold text-slate-200 whitespace-nowrap tabular-nums transition-colors ${cellBase} ${
+                          isSelected ? "border-l-[3px] border-l-sky-400" : "border-l"
+                        }`}
+                      >
+                        {item.expenseDate}
                       </td>
 
-                      {/* Phân Loại */}
-                      <td className="py-3.5 px-4">
+                      {/* Col 2: Category */}
+                      <td
+                        className={`py-3.5 px-3 border-y whitespace-nowrap transition-colors ${cellBase}`}
+                      >
                         {isExternal ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                            <Boxes className="w-3 h-3" />
-                            Nhập Ngoài Luồng
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-sky-500/12 px-2.5 py-1 text-[11px] font-bold text-sky-200">
+                            <Boxes className="h-3 w-3" />
+                            <span>Nhập ngoài luồng</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                            <Coffee className="w-3 h-3" />
-                            Chi Phí Tháng
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-500/12 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                            <Coffee className="h-3 w-3" />
+                            <span>Chi phí tháng</span>
                           </span>
                         )}
                       </td>
 
-                      {/* Số Tiền */}
-                      <td className={`py-3.5 px-4 text-right font-mono font-bold ${isZero ? "text-slate-500" : "text-rose-400"}`}>
+                      {/* Col 3: Amount */}
+                      <td
+                        className={`py-3.5 px-3 border-y text-right font-mono font-extrabold whitespace-nowrap tabular-nums transition-colors ${cellBase} ${
+                          isZero ? "text-slate-500" : "text-rose-400"
+                        }`}
+                      >
                         {isZero ? formatVND(0) : `-${formatVND(item.amount)}`}
                       </td>
 
-                      {/* Lý Do */}
-                      <td className="py-3.5 px-4 max-w-[280px] truncate text-slate-300 font-medium" title={item.reason}>
-                        {item.reason || "—"}
+                      {/* Col 4: Reason */}
+                      <td
+                        className={`py-3.5 px-3 border-y max-w-0 transition-colors ${cellBase}`}
+                      >
+                        <div
+                          className="truncate font-semibold text-slate-100"
+                          title={item.reason}
+                        >
+                          {item.reason || "—"}
+                        </div>
                       </td>
 
-                      {/* Mã Trace / Đơn hàng */}
-                      <td className="py-3.5 px-4">
-                        {item.linkedOrderCode ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[11px] font-semibold bg-slate-800 border border-slate-700 text-sky-400">
-                            <Tag className="w-3 h-3" />
-                            {item.linkedOrderCode}
-                          </span>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
-                      </td>
+                      {/* Col 5: Trace Code & Payment Source */}
+                      <td
+                        className={`py-3.5 px-3 border-y max-w-0 transition-colors ${cellBase}`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {item.linkedOrderCode && (
+                            <span className="shrink-0 inline-flex items-center gap-1 rounded-md border border-sky-400/20 bg-[#070C17] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-sky-300">
+                              <Tag className="h-2.5 w-2.5" />
+                              {item.linkedOrderCode}
+                            </span>
+                          )}
 
-                      {/* Nguồn Chi / Tài khoản */}
-                      <td className="py-3.5 px-4 text-slate-300 text-[11px]">
-                        {item.shopBankAccountId && item.bankAccountNumber ? (
-                          item.bankAccountScope === "SHOP" ? (
-                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 font-medium">
-                              <Landmark className="w-3.5 h-3.5 text-indigo-400" />
-                              <span>{item.bankShortCode || item.bankAccountLabel || "Ngân hàng"}</span>
-                              <span className="text-slate-400 font-mono text-[10px]">({item.bankAccountNumber})</span>
-                              <span className="text-[9px] px-1 py-0.2 rounded bg-indigo-500/30 text-indigo-200 font-semibold uppercase ml-1">
-                                TK Shop: Có BĐ
-                              </span>
-                            </div>
+                          {item.shopBankAccountId && item.bankAccountNumber ? (
+                            <span
+                              className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                                item.bankAccountScope === "SHOP"
+                                  ? "border-indigo-400/30 bg-indigo-500/15 text-indigo-200"
+                                  : "border-slate-700/80 bg-[#0B1324] text-slate-300"
+                              }`}
+                            >
+                              {item.bankAccountScope === "SHOP"
+                                ? "TK Shop"
+                                : "Ví CN"}
+                            </span>
+                          ) : item.paymentReceiptId ? (
+                            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-emerald-300">
+                              <Receipt className="h-3 w-3" />#
+                              {item.paymentReceiptId}
+                            </span>
                           ) : (
-                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-medium">
-                              <Landmark className="w-3.5 h-3.5 text-slate-400" />
-                              <span>{item.bankShortCode || item.bankAccountLabel || "Ví cá nhân"}</span>
-                              <span className="text-slate-400 font-mono text-[10px]">({item.bankAccountNumber})</span>
-                              <span className="text-[9px] px-1 py-0.2 rounded bg-slate-700 text-slate-400 font-semibold ml-1">
-                                Ví Cá Nhân (Ko BĐ)
-                              </span>
-                            </div>
-                          )
-                        ) : item.paymentReceiptId ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 font-mono">
-                            <Receipt className="w-3.5 h-3.5" />
-                            Biên lai #{item.paymentReceiptId}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-400 italic text-[11px]">
-                            💵 Tiền mặt / Ví cá nhân (Không BĐ)
-                          </span>
+                            <span className="rounded-md border border-slate-700/60 bg-[#0B1324] px-1.5 py-0.5 text-[10px] text-slate-400">
+                              Tiền mặt / Ví CN
+                            </span>
+                          )}
+                        </div>
+                        {item.shopBankAccountId && item.bankAccountNumber && (
+                          <div className="mt-0.5 truncate font-mono text-[10.5px] text-slate-400">
+                            {item.bankShortCode ||
+                              item.bankAccountLabel ||
+                              "Ngân hàng"}{" "}
+                            ({item.bankAccountNumber})
+                          </div>
                         )}
                       </td>
 
-                      {/* Thao Tác */}
-                      <td className="py-3.5 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5 opacity-80 group-hover:opacity-100 transition-opacity">
+                      {/* Col 6: Actions */}
+                      <td
+                        className={`py-3.5 px-3 rounded-r-xl border-y border-r text-center whitespace-nowrap transition-colors ${cellBase}`}
+                      >
+                        <div className="inline-flex items-center gap-1">
                           <button
-                            onClick={() => openDetailModal(item)}
-                            title="Xem chi tiết"
-                            className="p-1.5 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            onClick={() => openEditModal(item)}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditModal(item);
+                            }}
                             title="Chỉnh sửa"
-                            className="p-1.5 hover:bg-slate-700 text-slate-400 hover:text-cyan-400 rounded-lg transition-colors cursor-pointer"
+                            className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 transition hover:border-amber-400/40 hover:text-amber-300 cursor-pointer"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <Edit3 className="h-3.5 w-3.5" />
                           </button>
-
                           <button
-                            onClick={() => handleDelete(item)}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDelete(item);
+                            }}
                             title="Xóa bản ghi"
-                            className="p-1.5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
+                            className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 transition hover:border-rose-400/40 hover:text-rose-400 cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </td>
@@ -721,24 +856,26 @@ export const ExternalImportsFeature: React.FC = () => {
                 })}
               </tbody>
             </table>
+          )}
+        </div>
+
+        {/* Pagination Footer */}
+        {!loading && filteredItems.length > 0 && (
+          <div className="px-4 py-3 bg-[#0B1324] border-t border-sky-400/[0.10]">
+            <TablePagination
+              currentPage={page}
+              totalPages={Math.ceil(filteredItems.length / pageSize) || 1}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                resetPage();
+              }}
+              className="pt-0 border-t-0"
+            />
           </div>
         )}
       </div>
-
-      {!loading && filteredItems.length > 0 && (
-        <div className="pt-2">
-          <TablePagination
-            currentPage={page}
-            totalPages={Math.ceil(filteredItems.length / pageSize) || 1}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={(newSize) => {
-              setPageSize(newSize);
-              resetPage();
-            }}
-          />
-        </div>
-      )}
 
       {/* Modal Tạo Mới */}
       <ExternalImportCreateModal
@@ -765,14 +902,15 @@ export const ExternalImportsFeature: React.FC = () => {
         formatVND={formatVND}
       />
 
-      {/* Modal Chi Tiết */}
+      {/* Slide-Over Drawer Chi Tiết */}
       <ExternalImportDetailModal
         isOpen={detailModalOpen}
         onClose={() => setDetailModalOpen(false)}
         activeItem={activeItem}
         formatVND={formatVND}
+        onEdit={openEditModal}
+        onDelete={handleDelete}
       />
     </div>
   );
 };
-

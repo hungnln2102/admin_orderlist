@@ -26,6 +26,11 @@
 | **`StatCard`** | `@/shared/components` | Thẻ thống kê KPI chuẩn `C3` Compact Executive 3D kèm đế icon 3D 36px |
 | **`BaseModal` & `FormSection`** | `@/shared/components` | Khung Modal 3D chuẩn & khối con phân vùng (hỗ trợ 3 khuôn Form A/B/C) |
 | **`SlideOverDrawer`** | `@/shared/components` | Ngăn kéo trượt cạnh phải 3D cho màn hình Xem chi tiết & Thao tác nhanh |
+| **`IconPedestal`** | `@/shared/components` | Đế icon 3D chuẩn `C3` với preset màu (`sky`, `emerald`, `amber`, `rose`, `purple`, `slate`) |
+| **`PageHeader`** | `@/shared/components` | Tiêu đề trang Flush `G1` (IconPedestal + tiêu đề + badge tổng + mô tả + cụm nút hành động) |
+| **`TabSwitcher`** | `@/shared/components` | Thanh chuyển tab 3D có icon, nhãn gọn mobile và badge số lượng |
+| **`SearchInput`** | `@/shared/components` | Ô tìm kiếm chuẩn `M2` có icon kính lúp và nút xóa nhanh |
+| **`SegmentedControl`** | `@/shared/components` | Thanh lọc phân đoạn (`Tất cả / Tiền vào / Tiền ra`...) dùng chung desktop & mobile |
 | **`TablePagination`** | `@/shared/components` | Thanh phân trang bảng chuẩn hóa 10-20-50 dòng/trang |
 | **`useNotification`** | `@/shared/context/NotificationContext` | Hệ thống thông báo / Modal xác nhận Dark Theme thay thế dialog |
 | **`useClipboard`** | `@/shared/hooks/useClipboard` | Hook sao chép clipboard tự động hẹn giờ reset 1.5s |

@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./components/PricingFilterBar";
 export * from "./components/PricingTable";
+export * from "./components/PricingDetailDrawer";
 export * from "./components/PricingCreateEditModal";
 export * from "./components/QuickAddVariantModal";
 export * from "./components/SupplierCostModal";

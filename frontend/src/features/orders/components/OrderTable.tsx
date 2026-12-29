@@ -1,14 +1,8 @@
 import { TablePagination } from "@/shared/components/TablePagination";
 import React, { useState } from "react";
 import {
-  Eye,
   Edit2,
   Trash2,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  KeyRound,
   ShoppingBag,
 } from "lucide-react";
 import {
@@ -31,6 +25,7 @@ interface OrderTableProps {
   orders: Order[];
   loading: boolean;
   activeTab: OrderDatasetKey;
+  selectedOrderKey?: string | null;
   productsCatalog: CatalogProduct[];
   allSuppliersCatalog?: CatalogSupplier[];
   page: number;
@@ -56,6 +51,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   orders,
   loading,
   activeTab,
+  selectedOrderKey = null,
   productsCatalog,
   allSuppliersCatalog = [],
   page,
@@ -73,15 +69,8 @@ export const OrderTable: React.FC<OrderTableProps> = ({
   onCompleteOrder,
   onRecreateOrder,
   recreatingOrderId,
-  onIssueKey,
-  issuingKeyOrderId,
 }) => {
-  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [mobileViewMode, setMobileViewMode] = useState<"compact" | "full" | "table">("compact");
-
-  const toggleRow = (id: string) => {
-    setExpandedRowId((prev) => (prev === id ? null : id));
-  };
 
   const getSupplierDisplayName = (order: Order): string => {
     if (order.supplier_name && order.supplier_name.trim()) {
@@ -99,7 +88,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
   const isImportTab = activeTab === "import";
   const showActions = activeTab !== "expired" && activeTab !== "canceled";
-  const totalColumns = 7 + (isImportTab ? 1 : 0) + (showActions ? 1 : 0);
+  const totalColumns = 7 + (isImportTab ? 1 : 0);
   const formatMoney = (amount: number) => new Intl.NumberFormat("vi-VN").format(amount) + " ₫";
 
   const renderRemainingLabel = (remainingDays: number) =>
@@ -236,25 +225,24 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
   return (
     <div className="panel-3d rounded-[18px] overflow-hidden flex flex-col w-full">
-      {/* 1. Desktop & Laptop Table View */}
-      <div className="hidden sm:block overflow-x-auto custom-scrollbar flex-1 min-h-[420px] w-full">
-        <table className="w-full min-w-[830px] table-fixed border-collapse text-left tabular-nums">
+      {/* 1. Desktop & Laptop Table View (3D Floating Row Cards tách rãnh) */}
+      <div className="hidden sm:block overflow-x-auto custom-scrollbar flex-1 min-h-[420px] w-full bg-[#070C17] px-3 py-2">
+        <table className="w-full min-w-[830px] table-fixed border-separate border-spacing-y-2 text-left tabular-nums">
           <thead>
-            <tr className="bg-black/25 border-b border-sky-400/15 text-[11px] font-semibold text-slate-400 uppercase tracking-wider select-none">
-              <th className="py-3.5 px-2 w-9 sm:w-10 text-center">#</th>
-              <th className={`py-3.5 px-2.5 sm:px-3 ${activeTab === "import" ? "w-[20%]" : "w-[24%]"}`}>Mã Đơn & Sản Phẩm</th>
-              <th className={`py-3.5 px-2.5 sm:px-3 ${activeTab === "import" ? "w-[16%]" : "w-[18%]"}`}>Khách Hàng & Liên Hệ</th>
-              <th className={`py-3.5 px-2.5 sm:px-3 ${activeTab === "import" ? "w-[17%]" : "w-[19%]"}`}>Thông Tin & Slot</th>
-              <th className="py-3.5 px-2 w-[180px] text-center whitespace-nowrap">
+            <tr className="text-[11px] font-bold text-slate-400 uppercase tracking-wider select-none">
+              <th className="py-2.5 px-2 w-10 text-center bg-[#0B1324] border-y border-l border-sky-400/15 rounded-l-xl">#</th>
+              <th className={`py-2.5 px-2.5 sm:px-3 bg-[#0B1324] border-y border-sky-400/15 ${activeTab === "import" ? "w-[22%]" : "w-[25%]"}`}>Mã Đơn &amp; Sản Phẩm</th>
+              <th className={`py-2.5 px-2.5 sm:px-3 bg-[#0B1324] border-y border-sky-400/15 ${activeTab === "import" ? "w-[18%]" : "w-[21%]"}`}>Khách Hàng &amp; Liên Hệ</th>
+              <th className={`py-2.5 px-2.5 sm:px-3 bg-[#0B1324] border-y border-sky-400/15 ${activeTab === "import" ? "w-[19%]" : "w-[22%]"}`}>Thông Tin &amp; Slot</th>
+              <th className="py-2.5 px-2 w-[180px] text-center whitespace-nowrap bg-[#0B1324] border-y border-sky-400/15">
                 <span className="hidden xl:inline">Ngày Đăng Ký - </span>Hết Hạn
               </th>
-              <th className="py-3.5 px-2 w-24 text-right whitespace-nowrap">{isImportTab ? "Giá nhập" : "Giá Bán"}</th>
-              {isImportTab && <th className="py-3.5 px-2 w-32 text-right whitespace-nowrap">Giá trị còn lại</th>}
-              <th className="py-3.5 px-2 w-32 text-center whitespace-nowrap">Trạng Thái</th>
-              {showActions && <th className="py-3.5 px-2 w-20 text-right whitespace-nowrap">Thao Tác</th>}
+              <th className="py-2.5 px-2 w-24 text-right whitespace-nowrap bg-[#0B1324] border-y border-sky-400/15">{isImportTab ? "Giá nhập" : "Giá Bán"}</th>
+              {isImportTab && <th className="py-2.5 px-2 w-32 text-right whitespace-nowrap bg-[#0B1324] border-y border-sky-400/15">Giá trị còn lại</th>}
+              <th className="py-2.5 px-2 w-36 text-center whitespace-nowrap bg-[#0B1324] border-y border-r border-sky-400/15 rounded-r-xl">Trạng Thái</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60 text-xs">
+          <tbody className="text-xs">
             {loading ? (
               <tr>
                 <td colSpan={totalColumns} className="py-16 text-center text-slate-400">
@@ -281,383 +269,128 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                 const rowKey = `${isMavn ? "purchase" : "sales"}:${order.id}`;
                 const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name, order);
                 const remainingDays = calculateRemainingDays(order);
-                const isExpanded = expandedRowId === rowKey;
-
-                const supplierName = getSupplierDisplayName(order);
+                const isSelected = selectedOrderKey === rowKey;
                 const remainingValue = isMavn ? calculateImportRemainingValue(order) : calculateRemainingValue(order);
-                const isPaid = order.status === ORDER_STATUS.PAID || order.status === "Đã Thanh Toán" || Boolean(order.was_paid);
-                const rawWebhookAmount = order.webhook_amount ?? (order as any).latest_webhook_amount;
-                const webhookAmount = rawWebhookAmount != null
-                  ? Number(rawWebhookAmount)
-                  : (isPaid ? Number(order.price || 0) : 0);
-                const webhookDelta = order.remaining_amount != null
-                  ? -Number(order.remaining_amount)
-                  : order.batch_payment
-                  ? order.batch_payment.received - order.batch_payment.expected
-                  : Number(webhookAmount) - Number(order.price || 0);
+                const rowCellClass = isSelected
+                  ? "bg-sky-500/[0.12] border-y border-sky-400/50 first:border-l-[3px] first:border-l-sky-400 first:rounded-l-xl last:border-r last:rounded-r-xl shadow-[inset_0_1px_0_rgba(186,230,253,0.18)] transition-colors"
+                  : "bg-[#111C31] group-hover:bg-[#162542] border-y border-sky-400/[0.14] group-hover:border-sky-400/35 first:border-l first:rounded-l-xl last:border-r last:rounded-r-xl shadow-[inset_0_1px_0_rgba(186,230,253,0.10)] transition-colors";
 
                 return (
-                  <React.Fragment key={rowKey}>
-                    <tr
-                      onClick={() => toggleRow(rowKey)}
-                      className={`hover:bg-slate-800/50 transition-colors group border-b border-slate-800/40 cursor-pointer ${isExpanded ? "bg-slate-800/60" : ""
-                        }`}
-                    >
-                      {/* Index */}
-                      <td className="py-3.5 px-2 text-center text-slate-500 font-mono text-[11px] whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleRow(rowKey);
-                            }}
-                            className="text-slate-500 hover:text-cyan-400 p-0.5 rounded transition-colors"
-                          >
-                            {isExpanded ? (
-                              <ChevronUp className="w-3.5 h-3.5 text-cyan-400" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          <span>{(page - 1) * pageSize + idx + 1}</span>
-                        </div>
-                      </td>
+                  <tr
+                    key={rowKey}
+                    onClick={() => onOpenView(order)}
+                    className="group cursor-pointer"
+                  >
+                    {/* Index */}
+                    <td className={`py-3 px-2 text-center text-slate-400 font-mono text-[11px] whitespace-nowrap ${rowCellClass}`}>
+                      {(page - 1) * pageSize + idx + 1}
+                    </td>
 
-                      {/* Order Code Badge & Product Name */}
-                      <td className="py-3.5 px-2.5 sm:px-3 min-w-0 overflow-hidden">
-                        <div className="flex items-center gap-1.5 mb-1 min-w-0">
-                          <span
-                            title={`#${order.id_order}`}
-                            className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${prefixConfig.badgeBg} ${prefixConfig.badgeText} ${prefixConfig.badgeBorder} shadow-sm font-mono tracking-wider truncate max-w-full inline-block cursor-help`}
-                          >
-                            #{order.id_order}
-                          </span>
-                        </div>
-                        <div
-                          className="font-bold text-slate-100 group-hover:text-cyan-300 transition-colors truncate text-xs"
-                          title={String(displayProduct || order.id_product || "—")}
+                    {/* Order Code Badge & Product Name */}
+                    <td className={`py-3 px-2.5 sm:px-3 min-w-0 overflow-hidden ${rowCellClass}`}>
+                      <div className="flex items-center gap-1.5 mb-1 min-w-0">
+                        <span
+                          title={`#${order.id_order}`}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${prefixConfig.badgeBg} ${prefixConfig.badgeText} ${prefixConfig.badgeBorder} shadow-sm font-mono tracking-wider truncate max-w-full inline-block`}
                         >
-                          {displayProduct || order.id_product || "—"}
-                        </div>
-                      </td>
-
-                      {/* Customer & Contact */}
-                      <td className="py-3.5 px-2.5 sm:px-3 min-w-0 overflow-hidden">
-                        <div
-                          className="font-bold text-slate-100 group-hover:text-cyan-300 transition-colors truncate"
-                          title={order.customer || "Khách Vãng Lai"}
-                        >
-                          {order.customer || "Khách Vãng Lai"}
-                        </div>
-                        {order.contact && (
-                          <div
-                            className="text-[11px] text-slate-400 truncate mt-0.5"
-                            title={order.contact}
-                          >
-                            {order.contact}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Order Information & Slot */}
-                      <td className="py-3.5 px-2.5 sm:px-3 min-w-0 overflow-hidden">
-                        {order.information_order && (
-                          <div
-                            className="text-slate-200 truncate font-medium"
-                            title={order.information_order}
-                          >
-                            {order.information_order}
-                          </div>
-                        )}
-                        {order.slot && (
-                          <div
-                            className="text-[10.5px] text-cyan-400/90 font-mono mt-0.5 truncate"
-                            title={`Slot: ${order.slot}`}
-                          >
-                            Slot: {order.slot}
-                          </div>
-                        )}
-                        {!order.information_order && !order.slot && (
-                          <span className="text-slate-500">—</span>
-                        )}
-                      </td>
-
-                      {/* Registration & Expiration Dates */}
-                      <td
-                        className="py-3.5 px-2 text-center whitespace-nowrap"
-                        title={`Đăng ký: ${formatDateDisplay(order.order_date || order.created_at)} - Hết hạn: ${formatDateDisplay(order.expired_at)}`}
+                          #{order.id_order}
+                        </span>
+                      </div>
+                      <div
+                        className="font-bold text-slate-100 group-hover:text-sky-300 transition-colors truncate text-xs"
+                        title={String(displayProduct || order.id_product || "—")}
                       >
-                        <div className="text-amber-300 font-semibold font-mono text-[11px]">
-                          <span className="text-slate-400 font-normal">
-                            {formatDateDisplay(order.order_date || order.created_at)}
-                          </span>{" - "}
-                          <span>{formatDateDisplay(order.expired_at)}</span>
+                        {displayProduct || order.id_product || "—"}
+                      </div>
+                    </td>
+
+                    {/* Customer & Contact */}
+                    <td className={`py-3 px-2.5 sm:px-3 min-w-0 overflow-hidden ${rowCellClass}`}>
+                      <div
+                        className="font-bold text-slate-100 group-hover:text-sky-300 transition-colors truncate"
+                        title={isMavn ? getSupplierDisplayName(order) : order.customer || "Khách Vãng Lai"}
+                      >
+                        {isMavn ? getSupplierDisplayName(order) : order.customer || "Khách Vãng Lai"}
+                      </div>
+                      {order.contact && (
+                        <div
+                          className="text-[11px] text-slate-400 truncate mt-0.5"
+                          title={order.contact}
+                        >
+                          {order.contact}
                         </div>
-                        {activeTab !== "canceled" && (
-                          <div
-                            className={`text-[10px] font-bold mt-0.5 truncate ${remainingDays === 0
-                                ? "text-rose-400 font-extrabold animate-pulse"
-                                : remainingDays > 30
-                                  ? "text-slate-400"
-                                  : remainingDays > 0
-                                    ? "text-amber-400 animate-pulse"
-                                    : "text-rose-400"
-                              }`}
-                          >
-                            {remainingDays === 0
-                              ? "Hôm nay hết hạn"
-                              : remainingDays > 0
-                                ? `Còn ${remainingDays} ngày`
-                                : `Hết hạn ${Math.abs(remainingDays)} ngày`}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className={`py-3.5 px-2 text-right font-bold font-mono text-xs whitespace-nowrap overflow-hidden ${isImportTab ? "text-purple-300" : "text-emerald-400"}`}>
-                        {formatMoney(Number((isImportTab ? order.cost : order.price) || 0))}
-                      </td>
-
-                      {isImportTab && (
-                        <td className="py-3.5 px-2 text-right font-semibold text-cyan-300 font-mono text-xs whitespace-nowrap overflow-hidden">
-                          {formatMoney(remainingValue)}
-                        </td>
                       )}
+                    </td>
 
-                      {/* Status Badge */}
-                      <td className="py-3.5 px-2 text-center whitespace-nowrap overflow-hidden">
-                        {renderStatusBadge(order.status, order.has_partial_payment)}
-                      </td>
-
-                      {/* Action Buttons */}
-                      {showActions && (
-                        <td className="py-3.5 px-2 text-right whitespace-nowrap overflow-hidden">
-                          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              onClick={() => onOpenView(order)}
-                              title="Xem chi tiết"
-                              className="p-1 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => onOpenEdit(order)}
-                              title="Sửa đơn hàng"
-                              className="p-1 text-slate-400 hover:text-amber-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => onOpenDelete(order)}
-                              title="Xóa / Hủy đơn"
-                              className="p-1 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
+                    {/* Order Information & Slot */}
+                    <td className={`py-3 px-2.5 sm:px-3 min-w-0 overflow-hidden ${rowCellClass}`}>
+                      {order.information_order && (
+                        <div
+                          className="text-slate-200 truncate font-medium"
+                          title={order.information_order}
+                        >
+                          {order.information_order}
+                        </div>
                       )}
-                    </tr>
+                      {order.slot && (
+                        <div
+                          className="text-[10.5px] text-sky-400/90 font-mono mt-0.5 truncate"
+                          title={`Slot: ${order.slot}`}
+                        >
+                          Slot: {order.slot}
+                        </div>
+                      )}
+                      {!order.information_order && !order.slot && (
+                        <span className="text-slate-500">—</span>
+                      )}
+                    </td>
 
-                    {/* Expandable Dropdown Row */}
-                    {isExpanded && (
-                      <tr className="bg-slate-950/70 border-b border-slate-800/80 animate-in fade-in duration-200">
-                        <td colSpan={totalColumns} className="p-4 sm:p-5">
+                    {/* Registration & Expiration Dates */}
+                    <td
+                      className={`py-3 px-2 text-center whitespace-nowrap ${rowCellClass}`}
+                      title={`Đăng ký: ${formatDateDisplay(order.order_date || order.created_at)} - Hết hạn: ${formatDateDisplay(order.expired_at)}`}
+                    >
+                      <div className="text-amber-300 font-semibold font-mono text-[11px]">
+                        <span className="text-slate-400 font-normal">
+                          {formatDateDisplay(order.order_date || order.created_at)}
+                        </span>{" - "}
+                        <span>{formatDateDisplay(order.expired_at)}</span>
+                      </div>
+                      {activeTab !== "canceled" && (
+                        <div
+                          className={`text-[10px] font-bold mt-0.5 truncate ${remainingDays === 0
+                              ? "text-rose-400 font-extrabold animate-pulse"
+                              : remainingDays > 30
+                                ? "text-slate-400"
+                                : remainingDays > 0
+                                  ? "text-amber-400 animate-pulse"
+                                  : "text-rose-400"
+                            }`}
+                        >
+                          {remainingDays === 0
+                            ? "Hôm nay hết hạn"
+                            : remainingDays > 0
+                              ? `Còn ${remainingDays} ngày`
+                              : `Hết hạn ${Math.abs(remainingDays)} ngày`}
+                        </div>
+                      )}
+                    </td>
 
-                          <div className="bg-slate-900/90 rounded-2xl p-5 border border-slate-700/60 shadow-2xl space-y-4">
-                            {/* Header inside Panel */}
-                            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-white tracking-wide">Chi tiết đơn hàng</span>
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-lg text-xs font-bold border ${prefixConfig.badgeBg} ${prefixConfig.badgeText} ${prefixConfig.badgeBorder} font-mono`}
-                                >
-                                  #{order.id_order}
-                                </span>
-                              </div>
+                    <td className={`py-3 px-2 text-right font-bold font-mono text-xs whitespace-nowrap overflow-hidden ${isImportTab ? "text-amber-300" : "text-emerald-400"} ${rowCellClass}`}>
+                      {formatMoney(Number((isImportTab ? order.cost : order.price) || 0))}
+                    </td>
 
-                              <div className="flex items-center gap-2 flex-wrap">
-                                {order.can_issue_key && onIssueKey && (
-                                  <button
-                                    type="button"
-                                    disabled={issuingKeyOrderId === order.id}
-                                    onClick={() => onIssueKey(order)}
-                                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 rounded-full shadow-md shadow-emerald-900/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50 inline-flex items-center gap-1.5"
-                                  >
-                                    <KeyRound className="w-3.5 h-3.5" />
-                                    <span>{issuingKeyOrderId === order.id ? "Đang cấp key..." : "Cấp Key"}</span>
-                                  </button>
-                                )}
-                                {(() => {
-                                  const isExpiredOrder = (
-                                    activeTab === "expired" ||
-                                    order.status === ORDER_STATUS.EXPIRED ||
-                                    order.status === "EXPIRED" ||
-                                    order.status === "Hết Hạn"
-                                  ) && order.status !== ORDER_STATUS.PAID && order.status !== ORDER_STATUS.CANCELED;
-
-                                  if (isExpiredOrder) {
-                                    if (order.active_duplicate_order_code) {
-                                      return null;
-                                    }
-                                    return (
-                                      onRecreateOrder && (
-                                        <button
-                                          type="button"
-                                          disabled={recreatingOrderId === order.id}
-                                          onClick={() => onRecreateOrder(order)}
-                                          className="px-4 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 rounded-full shadow-md shadow-cyan-900/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
-                                        >
-                                          {recreatingOrderId === order.id ? "Đang tạo lại..." : "Tạo lại đơn"}
-                                        </button>
-                                      )
-                                    );
-                                  }
-
-                                  const isMavnRenewable = isMavn &&
-                                    order.status === ORDER_STATUS.RENEW_REQUIRED;
-
-                                  if (isMavnRenewable) {
-                                    return (
-                                      onRenewOrder && (
-                                        <button
-                                          onClick={() => onRenewOrder(order)}
-                                          className="px-4 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-amber-600 to-orange-700 hover:from-amber-500 hover:to-orange-600 rounded-full shadow-md shadow-amber-900/30 transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
-                                        >
-                                          Gia Hạn
-                                        </button>
-                                      )
-                                    );
-                                  }
-
-                                  if (order.has_partial_payment) {
-                                    return (
-                                      <span className="text-xs text-slate-300">
-                                        Đã thanh toán <b className="font-mono text-emerald-300">{formatMoney(Number(order.paid_amount))}</b>. Phân bổ biên lai tiếp theo tại mục Biên lai.
-                                      </span>
-                                    );
-                                  }
-
-                                  if (!isMavn && order.status === ORDER_STATUS.PROCESSING) {
-                                    return (
-                                      onCompleteOrder && (
-                                        <button
-                                          onClick={() => onCompleteOrder(order)}
-                                          className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 rounded-full shadow-md shadow-emerald-900/30 transition-all cursor-pointer active:scale-95"
-                                        >
-                                          Hoàn thành
-                                        </button>
-                                      )
-                                    );
-                                  }
-
-                                  if (isMavn || order.status === ORDER_STATUS.PAID) {
-                                    return null;
-                                  }
-
-                                  return (
-                                    <>
-                                      {onPayWithCredit && (
-                                        <button
-                                          onClick={() => onPayWithCredit(order)}
-                                          className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 rounded-full shadow-md shadow-cyan-900/30 transition-all cursor-pointer active:scale-95"
-                                        >
-                                          Thanh Toán bằng Credit
-                                        </button>
-                                      )}
-                                      {onMarkPaid && (
-                                        <button
-                                          onClick={() => onMarkPaid(order)}
-                                          className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-500 hover:to-indigo-600 rounded-full shadow-md shadow-blue-900/30 transition-all cursor-pointer active:scale-95"
-                                        >
-                                          Thanh Toán
-                                        </button>
-                                      )}
-                                      {onRenewOrder && order.status === ORDER_STATUS.RENEW_REQUIRED && (
-                                        <button
-                                          onClick={() => onRenewOrder(order)}
-                                          className="px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-amber-600 to-orange-700 hover:from-amber-500 hover:to-orange-600 rounded-full shadow-md shadow-amber-900/30 transition-all cursor-pointer active:scale-95"
-                                        >
-                                          Gia Hạn
-                                        </button>
-                                      )}
-                                    </>
-                                  );
-                                })()}
-                              </div>
-                            </div>
-
-                            <div className={`grid grid-cols-2 gap-3 ${isMavn ? "" : "sm:grid-cols-3 md:grid-cols-6"}`}>
-                              <div className={`bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm ${isMavn ? "col-span-2" : ""}`}>
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                                  {isMavn ? "NHÀ CUNG CẤP" : "NGUỒN"}
-                                </div>
-                                <div className="font-bold text-white text-xs truncate" title={supplierName}>
-                                  {supplierName}
-                                </div>
-                              </div>
-
-                              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ NHẬP</div>
-                                <div className="font-bold text-purple-300 text-xs font-mono">
-                                  {formatMoney(Number(order.cost || 0))}
-                                </div>
-                              </div>
-
-                              {!isMavn && (
-                                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ BÁN</div>
-                                  <div className="font-bold text-emerald-400 text-xs font-mono">
-                                    {formatMoney(Number(order.has_partial_payment ? order.payment_price : order.price) || 0)}
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GIÁ TRỊ CÒN LẠI</div>
-                                <div className="font-bold text-cyan-300 text-xs font-mono">
-                                  {formatMoney(remainingValue)}
-                                </div>
-                              </div>
-
-                              {!isMavn && (
-                                <>
-                                  <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{webhookDelta > 0 ? "DƯ" : "CÒN THIẾU"}</div>
-                                    <div
-                                      className={`font-bold text-xs font-mono ${webhookDelta < 0
-                                          ? "text-rose-400"
-                                          : webhookDelta > 0
-                                            ? "text-amber-400"
-                                            : "text-emerald-400"
-                                        }`}
-                                    >
-                                      {formatMoney(Math.abs(webhookDelta))}
-                                    </div>
-                                  </div>
-
-                                  <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">SỐ NGÀY</div>
-                                    <div className="font-bold text-amber-300 text-xs font-mono">
-                                      {order.days || 365}
-                                    </div>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-
-                            {/* Full width Note Card */}
-                            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-center space-y-1 shadow-sm">
-                              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">GHI CHÚ</div>
-                              <div className="text-xs text-indigo-100 font-medium whitespace-pre-wrap">
-                                {order.note && order.note.trim() !== "" ? order.note : "Không có ghi chú."}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
+                    {isImportTab && (
+                      <td className={`py-3 px-2 text-right font-semibold text-sky-300 font-mono text-xs whitespace-nowrap overflow-hidden ${rowCellClass}`}>
+                        {formatMoney(remainingValue)}
+                      </td>
                     )}
-                  </React.Fragment>
+
+                    {/* Status Badge */}
+                    <td className={`py-3 px-2 text-center whitespace-nowrap overflow-hidden ${rowCellClass}`}>
+                      {renderStatusBadge(order.status, order.has_partial_payment)}
+                    </td>
+                  </tr>
                 );
               })
             )}
@@ -672,7 +405,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
           <div className="text-[11px] font-semibold text-slate-400">
             {new Intl.NumberFormat("vi-VN").format(totalOrders)} đơn · Trang {page}/{Math.max(1, totalPages)}
           </div>
-          <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950/80 p-0.5 text-[11px] font-bold">
+          <div className="inline-flex rounded-xl border border-slate-800/90 bg-[#0A101E] p-0.5 text-[11px] font-bold shadow-inner">
             {(
               [
                 { key: "compact", label: "Gọn" },
@@ -686,7 +419,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                 onClick={() => setMobileViewMode(mode.key)}
                 className={`rounded-lg px-2.5 py-1 transition ${
                   mobileViewMode === mode.key
-                    ? "bg-cyan-500/20 text-cyan-300 shadow-sm"
+                    ? "bg-gradient-to-b from-sky-400 via-sky-500 to-blue-600 text-white shadow-[0_2px_0_#072042]"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -707,10 +440,10 @@ export const OrderTable: React.FC<OrderTableProps> = ({
             <span className="text-xs font-medium">Không tìm thấy đơn hàng nào</span>
           </div>
         ) : mobileViewMode === "table" ? (
-          <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-slate-950/60">
-            <table className="w-full min-w-[660px] border-collapse text-left text-xs">
+          <div className="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#090F1C]">
+            <table className="w-full min-w-[660px] border-collapse text-left text-xs tabular-nums">
               <thead>
-                <tr className="border-b border-slate-800 bg-slate-900/90 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-slate-800/90 bg-[#090F1C] text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   <th className="px-2.5 py-2">Mã Đơn</th>
                   <th className="px-2.5 py-2">Khách</th>
                   <th className="px-2.5 py-2">Sản phẩm</th>
@@ -782,7 +515,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               );
               const remainingDays = calculateRemainingDays(order);
               const rowKey = `${isMavn ? "purchase" : "sales"}:${order.id}`;
-              const isCardExpanded = expandedRowId === rowKey;
+              const isSelected = selectedOrderKey === rowKey;
               const priceValue = Number((isImportTab ? order.cost : order.price) || 0);
 
               if (mobileViewMode === "compact") {
@@ -790,7 +523,9 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                   <div
                     key={rowKey}
                     onClick={() => onOpenView(order)}
-                    className="rounded-xl border border-slate-800/90 bg-slate-900/85 p-3 shadow-md transition active:scale-[0.995]"
+                    className={`sub-block-3d rounded-xl p-3 transition active:scale-[0.995] cursor-pointer ${
+                      isSelected ? "border-sky-400/50 bg-sky-500/[0.08]" : ""
+                    }`}
                   >
                     {/* Line 1: #MãĐơn + Khách hàng | Status Tag */}
                     <div className="flex items-center justify-between gap-2">
@@ -800,7 +535,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                         >
                           #{order.id_order}
                         </span>
-                        <span className="truncate text-xs font-bold text-cyan-200">
+                        <span className="truncate text-xs font-bold text-sky-200">
                           {isMavn ? getSupplierDisplayName(order) : order.customer || "Khách Vãng Lai"}
                         </span>
                       </div>
@@ -813,9 +548,9 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                         {displayProduct || order.id_product || "—"}
                       </div>
                       <span
-                        className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                        className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
                           isImportTab
-                            ? "border-purple-500/35 bg-purple-500/12 text-purple-300"
+                            ? "border-amber-500/35 bg-amber-500/12 text-amber-300"
                             : "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
                         }`}
                       >
@@ -840,76 +575,11 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                       )}
                     </div>
 
-                    {/* Line 4: Slot (dedicated line below Info) + toggle quick actions */}
-                    <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-1.5">
-                      <div className="min-w-0 break-all font-mono text-[11px] text-cyan-300">
+                    {/* Line 4: Slot */}
+                    {order.slot && (
+                      <div className="mt-1.5 border-t border-slate-800/70 pt-1.5 font-mono text-[11px] text-sky-300 break-all">
                         <span className="font-sans font-semibold text-slate-400">Slot: </span>
-                        {order.slot || "—"}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleRow(rowKey);
-                        }}
-                        aria-label="Mở thao tác nhanh"
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 text-[10.5px] font-semibold text-slate-300"
-                      >
-                        {isCardExpanded ? (
-                          <>
-                            Thu gọn <ChevronUp className="h-3 w-3" />
-                          </>
-                        ) : (
-                          <>
-                            Thao tác <ChevronDown className="h-3 w-3" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {isCardExpanded && (
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-800/70 pt-2">
-                        <div className="text-[10.5px] font-mono text-slate-400">
-                          {formatDateDisplay(order.order_date || order.created_at)} →{" "}
-                          <span className="text-amber-300">{formatDateDisplay(order.expired_at)}</span>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {renderMobileWorkflowButtons(order, isMavn)}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenView(order);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-cyan-300"
-                          >
-                            <Eye className="h-3 w-3" /> Xem
-                          </button>
-                          {showActions && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onOpenEdit(order);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-400"
-                              >
-                                <Edit2 className="h-3 w-3" /> Sửa
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onOpenDelete(order);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-rose-400"
-                              >
-                                <Trash2 className="h-3 w-3" /> Xóa
-                              </button>
-                            </>
-                          )}
-                        </div>
+                        {order.slot}
                       </div>
                     )}
                   </div>
@@ -920,7 +590,10 @@ export const OrderTable: React.FC<OrderTableProps> = ({
               return (
                 <div
                   key={rowKey}
-                  className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800 space-y-2.5 shadow-md"
+                  onClick={() => onOpenView(order)}
+                  className={`sub-block-3d p-3.5 rounded-xl space-y-2.5 cursor-pointer ${
+                    isSelected ? "border-sky-400/50 bg-sky-500/[0.08]" : ""
+                  }`}
                 >
                   {/* Header: Order Code Badge & Status Badge */}
                   <div className="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-2">
@@ -983,7 +656,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                     <div className="text-right space-y-1">
                       <div>
                         <div className="text-[10.5px] text-slate-400">{isImportTab ? "Giá nhập" : "Giá bán"}</div>
-                        <div className={`font-bold font-mono text-sm ${isImportTab ? "text-purple-300" : "text-emerald-400"}`}>
+                        <div className={`font-bold font-mono tabular-nums text-sm ${isImportTab ? "text-amber-300" : "text-emerald-400"}`}>
                           {formatMoney(priceValue)}
                         </div>
                       </div>
@@ -999,28 +672,24 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                   </div>
 
                   {/* Mobile Actions */}
-                  <div className="pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-end gap-1.5">
+                  <div
+                    className="pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-end gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {renderMobileWorkflowButtons(order, isMavn)}
-                    <button
-                      type="button"
-                      onClick={() => onOpenView(order)}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> Xem
-                    </button>
                     {showActions && (
                       <>
                         <button
                           type="button"
                           onClick={() => onOpenEdit(order)}
-                          className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-400 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Edit2 className="w-3.5 h-3.5" /> Sửa
                         </button>
                         <button
                           type="button"
                           onClick={() => onOpenDelete(order)}
-                          className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-rose-400 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1.5 bg-white/[0.06] hover:bg-rose-500/20 text-rose-400 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Xóa
                         </button>
@@ -1034,8 +703,8 @@ export const OrderTable: React.FC<OrderTableProps> = ({
         )}
       </div>
 
-      {/* Pagination Footer Chuẩn Master */}
-      <div className="p-4 bg-slate-900/90 border-t border-slate-800">
+      {/* Pagination Footer Chuẩn T2 */}
+      <div className="p-4 bg-[#090F1C] border-t border-slate-800/90">
         <TablePagination
           currentPage={page}
           totalPages={totalPages}

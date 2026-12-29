@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { X, CreditCard, Check, Search } from "lucide-react";
+import { CreditCard, Check, Search } from "lucide-react";
 import { Order } from "../types";
 import { useNotification } from "@/shared/context/NotificationContext";
-import { ToggleSwitch } from "@/shared/components";
+import { BaseModal, ToggleSwitch } from "@/shared/components";
 import { formatCurrency } from "@/shared/utils";
 import { ordersApiClient } from "../api/ordersApiClient";
 
@@ -133,129 +133,38 @@ export const PayWithCreditModal: React.FC<PayWithCreditModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-[#0a1225] border border-slate-700/50 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-gradient-to-r from-slate-900 to-[#0a1225]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 flex items-center justify-center bg-cyan-500/10 text-cyan-400 rounded-xl border border-cyan-500/20">
-              <CreditCard className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">Thanh Toán Bằng Credit</h3>
-              <p className="text-[11px] text-slate-400">
-                Đơn hàng: <span className="text-cyan-300 font-mono font-bold">#{order.id_order}</span>{" "}
-                (Cần: <span className="text-emerald-300 font-mono font-semibold">{formatCurrency(targetPrice)}</span>)
-              </p>
-            </div>
-          </div>
+    <BaseModal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      title="Thanh toán bằng Credit"
+      subtitle={
+        <>
+          Đơn hàng: <span className="text-sky-300 font-mono font-bold">#{order.id_order}</span>{" "}
+          (Cần: <span className="text-emerald-300 font-mono font-semibold tabular-nums">{formatCurrency(targetPrice)}</span>)
+        </>
+      }
+      icon={
+        <div
+          className="icon-3d-pedestal w-9 h-9 rounded-[11px]"
+          style={
+            {
+              background: "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)",
+              color: "#ffffff",
+              "--ic-lip": "#1E3A8A",
+              "--ic-shadow": "rgba(14, 165, 233, 0.42)",
+            } as React.CSSProperties
+          }
+        >
+          <CreditCard className="w-4 h-4 stroke-[2]" />
+        </div>
+      }
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="p-5 space-y-4 overflow-y-auto custom-scrollbar flex-1">
-          {suffix > 0 && (
-            <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-3">
-              <ToggleSwitch
-                checked={waiveSuffix}
-                onChange={setWaiveSuffix}
-                label={`Bỏ qua suffix (+${formatCurrency(suffix)})`}
-                description={`Tính theo giá gốc ${formatCurrency(basePrice)} thay vì ${formatCurrency(fullPrice)}`}
-                variant="cyan"
-                size="sm"
-              />
-            </div>
-          )}
-
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
-            <input
-              type="text"
-              placeholder="Tìm kiếm mã credit hoặc tên khách..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-            />
-          </div>
-
-          <div className="space-y-2 max-h-[280px] overflow-y-auto custom-scrollbar">
-            {loading ? (
-              <div className="py-8 text-center text-slate-400 text-xs">Đang tải danh sách credit...</div>
-            ) : filteredCredits.length === 0 ? (
-              <div className="py-8 text-center text-slate-500 text-xs">Không có credit khả dụng nào.</div>
-            ) : (
-              filteredCredits.map((c) => {
-                const isSelected = selectedCreditIds.includes(c.id);
-                const hasBalance = Number(c.available_amount || 0) > 0;
-
-                return (
-                  <div
-                    key={c.id}
-                    onClick={() => hasBalance && toggleCreditSelection(c.id)}
-                    className={`p-3 rounded-xl border transition-all flex items-center justify-between ${
-                      isSelected
-                        ? "bg-cyan-950/40 border-cyan-500 text-white shadow-md shadow-cyan-950 cursor-pointer"
-                        : hasBalance
-                        ? "bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300 cursor-pointer"
-                        : "bg-slate-900/30 border-slate-900 opacity-50 cursor-not-allowed"
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-xs text-cyan-300">{c.credit_code}</span>
-                        <span className="text-xs text-slate-400">({c.customer_name || "Khách lẻ"})</span>
-                      </div>
-                      <div className="text-[11px] text-emerald-400 font-mono font-semibold">
-                        Số dư: {formatCurrency(c.available_amount)}
-                      </div>
-                    </div>
-                    <div>
-                      {isSelected ? (
-                        <div className="w-6 h-6 rounded-full bg-cyan-500 text-slate-950 flex items-center justify-center font-bold">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </div>
-                      ) : (
-                        <div className="w-6 h-6 rounded-full border border-slate-700" />
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Selection summary */}
-          <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-1.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400">Đã chọn ({selectedCredits.length} mã credit):</span>
-              <span className="font-mono font-bold text-cyan-300">{formatCurrency(totalSelectedCredit)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400">Cần thanh toán:</span>
-              <span className="font-mono font-bold text-slate-100">{formatCurrency(targetPrice)}</span>
-            </div>
-            {selectedCredits.length > 0 && (
-              <div className={`pt-1 text-[11px] font-medium ${isEnoughTotal ? "text-emerald-400" : "text-rose-400"}`}>
-                {isEnoughTotal
-                  ? `Đủ số dư để thanh toán toàn bộ đơn hàng (trừ ${formatCurrency(targetPrice)}).`
-                  : `Còn thiếu ${formatCurrency(remainingShortfall)} — có thể chọn thêm mã credit khác.`}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-800 flex justify-end gap-2 bg-slate-900/40">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            className="sub-block-3d px-4 py-2 text-slate-300 hover:text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
           >
             Hủy
           </button>
@@ -263,12 +172,105 @@ export const PayWithCreditModal: React.FC<PayWithCreditModalProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={!isEnoughTotal || submitting}
-            className="px-5 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
+            className="btn-3d-primary px-5 py-2 disabled:opacity-50 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-2"
           >
-            {submitting ? "Đang xử lý..." : "Xác nhận Thanh Toán"}
+            {submitting ? "Đang xử lý..." : "Xác nhận thanh toán"}
           </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {suffix > 0 && (
+          <div className="sub-block-3d p-3 rounded-xl flex items-center justify-between gap-3">
+            <ToggleSwitch
+              checked={waiveSuffix}
+              onChange={setWaiveSuffix}
+              label={`Bỏ qua suffix (+${formatCurrency(suffix)})`}
+              description={`Tính theo giá gốc ${formatCurrency(basePrice)} thay vì ${formatCurrency(fullPrice)}`}
+              variant="cyan"
+              size="sm"
+            />
+          </div>
+        )}
+
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Tìm kiếm mã credit hoặc tên khách..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="input-m2 w-full rounded-xl pl-9 pr-4 py-2 text-xs placeholder-slate-500"
+          />
+        </div>
+
+        <div className="space-y-2 max-h-[260px] overflow-y-auto custom-scrollbar pr-0.5">
+          {loading ? (
+            <div className="py-8 text-center text-slate-400 text-xs">Đang tải danh sách credit...</div>
+          ) : filteredCredits.length === 0 ? (
+            <div className="sub-block-3d rounded-xl border-dashed py-8 text-center text-slate-500 text-xs">
+              Không có credit khả dụng nào.
+            </div>
+          ) : (
+            filteredCredits.map((c) => {
+              const isSelected = selectedCreditIds.includes(c.id);
+              const hasBalance = Number(c.available_amount || 0) > 0;
+
+              return (
+                <div
+                  key={c.id}
+                  onClick={() => hasBalance && toggleCreditSelection(c.id)}
+                  className={`p-3 rounded-xl border transition-all flex items-center justify-between ${
+                    isSelected
+                      ? "bg-sky-500/14 border-sky-400/50 text-white cursor-pointer"
+                      : hasBalance
+                      ? "sub-block-3d hover:border-sky-400/30 text-slate-300 cursor-pointer"
+                      : "bg-slate-900/30 border-slate-800/50 opacity-50 cursor-not-allowed"
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-xs text-sky-300">{c.credit_code}</span>
+                      <span className="text-xs text-slate-400 truncate">({c.customer_name || "Khách lẻ"})</span>
+                    </div>
+                    <div className="text-[11px] text-emerald-300 font-mono font-semibold tabular-nums">
+                      Số dư: {formatCurrency(c.available_amount)}
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    {isSelected ? (
+                      <div className="w-6 h-6 rounded-full bg-sky-400 text-slate-950 flex items-center justify-center font-bold">
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      </div>
+                    ) : (
+                      <div className="w-6 h-6 rounded-full border border-slate-700" />
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Selection summary */}
+        <div className="sub-block-3d p-3.5 rounded-xl space-y-1.5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Đã chọn ({selectedCredits.length} mã credit):</span>
+            <span className="font-mono font-bold tabular-nums text-sky-300">{formatCurrency(totalSelectedCredit)}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Cần thanh toán:</span>
+            <span className="font-mono font-bold tabular-nums text-slate-100">{formatCurrency(targetPrice)}</span>
+          </div>
+          {selectedCredits.length > 0 && (
+            <div className={`pt-1 text-[11px] font-medium ${isEnoughTotal ? "text-emerald-300" : "text-rose-300"}`}>
+              {isEnoughTotal
+                ? `Đủ số dư để thanh toán toàn bộ đơn hàng (trừ ${formatCurrency(targetPrice)}).`
+                : `Còn thiếu ${formatCurrency(remainingShortfall)} — có thể chọn thêm mã credit khác.`}
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </BaseModal>
   );
 };

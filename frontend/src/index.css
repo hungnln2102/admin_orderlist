@@ -275,12 +275,71 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   will-change: transform, opacity;
 }
 
+/* SlideOverDrawer GPU-composited slide animations (0ms flash, pure 60fps) */
+@keyframes drawerSlideInRight {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes drawerSlideOutRight {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes drawerBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.drawer-panel-in {
+  animation: drawerSlideInRight 0.28s var(--ease-spring) both;
+  will-change: transform;
+}
+
+.drawer-panel-out {
+  animation: drawerSlideOutRight 0.24s var(--ease-spring) both;
+  will-change: transform;
+}
+
+.drawer-backdrop-in {
+  animation: drawerBackdropIn 0.24s ease-out both;
+}
+
+.drawer-backdrop-out {
+  animation: drawerBackdropOut 0.22s ease-in both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card-3d,
   .glass-card,
   .btn-3d-primary,
   .glass-button-primary,
-  .shimmer-bg {
+  .shimmer-bg,
+  .drawer-panel-in,
+  .drawer-panel-out,
+  .drawer-backdrop-in,
+  .drawer-backdrop-out {
     animation: none !important;
     transition: none !important;
     transform: none !important;

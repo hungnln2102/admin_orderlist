@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Globe2, Loader2, MapPin, Radio, Search, ShieldAlert, X } from "lucide-react";
-import { GlassCard, ToggleSwitch } from "@/shared/components";
+import { ToggleSwitch } from "@/shared/components";
 import type { IpMapResponse, TrafficApiResponse } from "../types";
 import { isUnknownGeoName, resolveCountryViewport, resolveLocationCoordinates } from "../geoCoordinates";
 import type { MapFocusTarget, MapMarkerFeature } from "./TrafficMapCanvas";
@@ -249,13 +249,15 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
   }, [ipFeatures, normalizedFilter]);
 
   return (
-    <GlassCard className="p-4 hover:!transform-none md:p-6">
+    <section className="panel-3d rounded-2xl p-4 md:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-white">Khách truy cập đến từ đâu?</h2>
+            <h2 className="text-base font-bold tracking-tight text-white sm:text-lg">
+              Khách truy cập đến từ đâu?
+            </h2>
             {loading && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/25 bg-sky-500/12 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                 Đang cập nhật
               </span>
@@ -272,7 +274,7 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
               </button>
             )}
           </div>
-          <p className="mt-0.5 text-sm text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-400">
             {mode === "ga4"
               ? "Phân bổ theo số phiên Google Analytics trong kỳ đã chọn"
               : `Vị trí ước lượng của từng IP (MaxMind GeoIP) trong ${ipWindowDays} ngày gần nhất`}
@@ -283,17 +285,17 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
           <div
             role="tablist"
             aria-label="Nguồn dữ liệu bản đồ"
-            className="inline-flex rounded-xl border border-slate-800 bg-slate-950/80 p-1"
+            className="inline-flex rounded-xl border border-slate-800/90 bg-[#0A101E] p-1 shadow-inner"
           >
             <button
               type="button"
               role="tab"
               aria-selected={mode === "ga4"}
               onClick={() => handleSwitchMode("ga4")}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                 mode === "ga4"
-                  ? "bg-sky-500/20 text-sky-300 shadow-sm ring-1 ring-sky-500/40"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-gradient-to-b from-sky-400 via-sky-500 to-blue-600 font-bold text-white shadow-[0_2px_0_#072042,0_6px_14px_rgba(2,132,199,0.28)]"
+                  : "font-medium text-slate-400 hover:text-slate-200"
               }`}
             >
               <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -304,10 +306,10 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
               role="tab"
               aria-selected={mode === "ip"}
               onClick={() => handleSwitchMode("ip")}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
                 mode === "ip"
-                  ? "bg-emerald-500/20 text-emerald-300 shadow-sm ring-1 ring-emerald-500/40"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-600 font-bold text-emerald-950 shadow-[0_2px_0_#064E3B,0_6px_14px_rgba(16,185,129,0.28)]"
+                  : "font-medium text-slate-400 hover:text-slate-200"
               }`}
             >
               <Radio className="h-3.5 w-3.5" aria-hidden="true" />
@@ -326,17 +328,17 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
       </div>
 
       {mode === "ga4" && countries.length === 0 ? (
-        <div className="mt-5 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800/80 bg-slate-950/30 py-12 text-center text-sm text-slate-400">
+        <div className="sub-block-3d mt-5 flex flex-col items-center justify-center rounded-xl border-dashed py-12 text-center text-sm text-slate-400">
           <Globe2 className="mb-2 h-7 w-7 text-slate-600" aria-hidden="true" />
           <p>Chưa có dữ liệu khu vực trong kỳ.</p>
         </div>
       ) : (
-        <div className={`mt-5 grid gap-5 transition-opacity duration-200 lg:grid-cols-[minmax(0,2.1fr)_minmax(18rem,1fr)] ${loading ? "opacity-75" : "opacity-100"}`}>
+        <div className={`mt-5 grid gap-4 transition-opacity duration-200 lg:grid-cols-[minmax(0,2.1fr)_minmax(18rem,1fr)] ${loading ? "opacity-75" : "opacity-100"}`}>
           {/* Cột trái: Bản đồ MapLibre GL JS */}
           <div className="min-w-0">
             <Suspense
               fallback={
-                <div className="flex h-[380px] items-center justify-center rounded-xl border border-slate-800 bg-slate-950/70 text-sm text-slate-400 sm:h-[430px]">
+                <div className="sub-block-3d flex h-[380px] items-center justify-center rounded-xl text-sm text-slate-400 sm:h-[430px]">
                   Đang khởi tạo bản đồ tương tác…
                 </div>
               }
@@ -355,7 +357,7 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
           </div>
 
           {/* Cột phải: Bảng điều hướng quốc gia / thành phố hoặc cụm IP */}
-          <div className="flex min-w-0 flex-col rounded-xl border border-slate-800/80 bg-slate-950/50 p-3.5">
+          <div className="sub-block-3d flex min-w-0 flex-col rounded-xl p-3.5">
             {mode === "ga4" ? (
               selectedCountry ? (
                 <>
@@ -450,7 +452,7 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
                         onChange={(e) => setListFilter(e.target.value)}
                         placeholder="Lọc quốc gia..."
                         aria-label="Lọc danh sách quốc gia"
-                        className="w-full rounded-lg border border-slate-800 bg-slate-900/80 py-1.5 pl-8 pr-7 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                        className="input-m2 w-full rounded-lg py-1.5 pl-8 pr-7 text-xs placeholder-slate-500"
                       />
                       {listFilter && (
                         <button
@@ -562,7 +564,7 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
                           onChange={(e) => setListFilter(e.target.value)}
                           placeholder="Lọc IP hoặc quốc gia..."
                           aria-label="Lọc danh sách IP trên bản đồ"
-                          className="w-full rounded-lg border border-slate-800 bg-slate-900/80 py-1.5 pl-8 pr-7 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                          className="input-m2 w-full rounded-lg py-1.5 pl-8 pr-7 text-xs placeholder-slate-500"
                         />
                         {listFilter && (
                           <button
@@ -634,6 +636,6 @@ export function TrafficGeography({ data, days, selectedIp, onSelectIp, loading =
           </div>
         </div>
       )}
-    </GlassCard>
+    </section>
   );
 }

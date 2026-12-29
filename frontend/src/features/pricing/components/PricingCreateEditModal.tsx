@@ -35,6 +35,7 @@ interface PricingCreateEditModalProps {
   catalogProducts: CatalogProductOption[];
   existingVariants: PricingItem[];
   allSuppliers: Supplier[];
+  lowestSupplierCost?: number;
   onSubmit: (e: React.FormEvent) => void;
   submitting: boolean;
 }
@@ -54,19 +55,18 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
   setProductForm,
   catalogProducts,
   allSuppliers,
+  lowestSupplierCost = 0,
   onSubmit,
   submitting,
 }) => {
   const isEdit = Boolean(editingItem);
-  const [isBasePriceManual, setIsBasePriceManual] = useState<boolean>(isEdit);
   const [packages, setPackages] = useState<{id: number; product_id: number; name: string}[]>([]);
   const [packageError, setPackageError] = useState(false);
   const [supplierInput, setSupplierInput] = useState<string>("");
 
-  // Reset cờ tự động khi mở modal tạo mới hoặc chuyển sang bản ghi sửa khác
+  // Reset gợi ý NCC khi mở modal tạo mới hoặc chuyển sang bản ghi sửa khác
   useEffect(() => {
     if (!isOpen && !editingItem) return;
-    setIsBasePriceManual(Boolean(editingItem));
     if (productForm.supplier_id) {
       const matched = allSuppliers.find((s) => s.id === productForm.supplier_id);
       setSupplierInput(matched?.supplier_name || "");
@@ -129,37 +129,40 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
     setProductForm((prev) => ({
       ...prev,
       supplier_price: val,
-      base_price: !isBasePriceManual ? val : prev.base_price,
     }));
   };
 
   const handleBasePriceChange = (val: number) => {
-    setIsBasePriceManual(val > 0);
     setProductForm((prev) => ({
       ...prev,
       base_price: val,
     }));
   };
 
-  // Tính toán lợi nhuận thời gian thực
+  // Tính toán lợi nhuận thời gian thực dựa trên Giá nhập NCC (không dùng Giá gốc niêm yết)
   const supplierPrice = Number(productForm.supplier_price || 0);
-  const basePrice = Number(productForm.base_price || 0);
-  const effectiveCost = !isEdit && supplierPrice > 0 ? supplierPrice : basePrice;
+  const effectiveCost = isEdit
+    ? Number(lowestSupplierCost || editingItem?.cost_price || 0)
+    : supplierPrice;
+  const hasSupplierCost = effectiveCost > 0;
   const retailPrice = Number(productForm.retail_price || 0);
   const ctvPrice = Number(productForm.ctv_price || 0);
   const promoPrice = Number(productForm.promo_price || 0);
 
-  const retailProfit = retailPrice - effectiveCost;
-  const retailMarginPct = retailPrice > 0 ? Math.round((retailProfit / retailPrice) * 100) : 0;
+  const retailProfit = hasSupplierCost && retailPrice > 0 ? retailPrice - effectiveCost : 0;
+  const retailMarginPct =
+    hasSupplierCost && retailPrice > 0 ? Math.round((retailProfit / retailPrice) * 100) : 0;
 
-  const ctvProfit = ctvPrice - effectiveCost;
-  const ctvMarginPct = ctvPrice > 0 ? Math.round((ctvProfit / ctvPrice) * 100) : 0;
+  const ctvProfit = hasSupplierCost && ctvPrice > 0 ? ctvPrice - effectiveCost : 0;
+  const ctvMarginPct =
+    hasSupplierCost && ctvPrice > 0 ? Math.round((ctvProfit / ctvPrice) * 100) : 0;
 
-  const promoProfit = promoPrice - effectiveCost;
-  const promoMarginPct = promoPrice > 0 ? Math.round((promoProfit / promoPrice) * 100) : 0;
+  const promoProfit = hasSupplierCost && promoPrice > 0 ? promoPrice - effectiveCost : 0;
+  const promoMarginPct =
+    hasSupplierCost && promoPrice > 0 ? Math.round((promoProfit / promoPrice) * 100) : 0;
 
-  const isRetailBelowCost = effectiveCost > 0 && retailPrice > 0 && retailPrice < effectiveCost;
-  const isCtvBelowCost = effectiveCost > 0 && ctvPrice > 0 && ctvPrice < effectiveCost;
+  const isRetailBelowCost = hasSupplierCost && retailPrice > 0 && retailPrice < effectiveCost;
+  const isCtvBelowCost = hasSupplierCost && ctvPrice > 0 && ctvPrice < effectiveCost;
 
   const canSubmit = Boolean(
     !submitting && !packageError && productForm.package_name?.trim() && Number.isInteger(productForm.duration_value) && Number(productForm.duration_value) > 0
@@ -274,7 +277,7 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
                   Gói sản phẩm *
                 </label>
                 <CustomSelect value={String(productForm.package_id || "")} onChange={handlePackageChange}
-                  options={[{ value: "", label: "Tạo gói mới" }, ...selectedPackages.map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})` }))]}
+                  options={[{ value: "", label: "Tạo gói mới" }, ...selectedPackages.map((p) => ({ value: String(p.id), label: p.name }))]}
                   size="sm" accent="cyan" />
                 <input aria-label="Tên gói sản phẩm" required value={productForm.package_name || ""}
                   onChange={(event) => handleVariantChange(event.target.value)} placeholder="Tên gói sản phẩm"
@@ -310,9 +313,16 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
             </div>
 
             {isEdit ? (
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Giá nhập theo từng Nhà cung cấp của biến thể này được quản lý trực tiếp khi mở rộng dòng sản phẩm ở Bảng giá niêm yết.
-              </p>
+              <div className="space-y-1.5 text-[11px] text-slate-400 leading-relaxed">
+                <p>
+                  Giá nhập theo từng Nhà cung cấp của mốc này được quản lý trực tiếp trong ngăn chi tiết sản phẩm ở Bảng giá niêm yết.
+                </p>
+                {hasSupplierCost && (
+                  <p className="font-mono text-emerald-300 font-semibold">
+                    Giá nhập NCC thấp nhất hiện tại: {formatVND(effectiveCost)}
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -420,24 +430,22 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
               </span>
             </div>
 
-            {/* Giá Gốc (Chi phí vốn tham chiếu) */}
+            {/* Giá Gốc (Giá niêm yết gốc / Giá hãng tham chiếu) */}
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="text-slate-300 font-semibold text-xs flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-purple-400"></span>
-                  Giá Gốc / Chi Phí Vốn
+                  Giá Gốc (Giá niêm yết gốc)
                 </label>
-                {!isEdit && supplierPrice > 0 && basePrice === supplierPrice && (
-                  <span className="text-[10px] font-medium text-emerald-400">
-                    Đồng bộ từ Giá NCC
-                  </span>
-                )}
+                <span className="text-[10px] text-slate-500">
+                  Giá gốc tham chiếu, không dùng tính lãi
+                </span>
               </div>
               <CurrencyInputVN
                 value={productForm.base_price}
                 onChange={handleBasePriceChange}
                 accentColor="purple"
-                placeholder="VD: 380.000 (Tự điền nếu có Giá NCC)"
+                placeholder="VD: 1.276.000 (Giá gốc hãng / niêm yết)"
               />
             </div>
 
@@ -501,7 +509,7 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
             </div>
           </div>
 
-          {/* Bảng Tính Lợi Nhuận Dự Kiến */}
+          {/* Bảng Tính Lợi Nhuận Dự Kiến (dựa trên Giá nhập NCC) */}
           <div className="p-4 rounded-2xl bg-slate-950/70 border border-indigo-500/25 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-slate-200 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
@@ -509,74 +517,96 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
               </span>
               {(isRetailBelowCost || isCtvBelowCost) && (
                 <span className="flex items-center gap-1 text-[10.5px] font-bold text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20">
-                  <AlertTriangle className="w-3 h-3" /> Cảnh báo: Giá bán thấp hơn giá vốn!
+                  <AlertTriangle className="w-3 h-3" /> Cảnh báo: Giá bán thấp hơn giá nhập NCC!
                 </span>
               )}
             </div>
 
-            <div className={`grid gap-3 ${promoPrice > 0 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
-              <div className="bg-slate-900/80 border border-slate-800/80 p-3 rounded-xl">
-                <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Lãi Sỉ / CTV
-                </div>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span
-                    className={`text-sm font-black font-mono ${
-                      ctvProfit >= 0 ? "text-emerald-400" : "text-rose-400"
-                    }`}
-                  >
-                    {ctvProfit >= 0 ? `+${formatVND(ctvProfit)}` : `-${formatVND(Math.abs(ctvProfit))}`}
-                  </span>
-                  <span className="text-[10.5px] font-bold text-slate-400 font-mono">
-                    ({ctvMarginPct}%)
-                  </span>
-                </div>
+            {!hasSupplierCost ? (
+              <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-900/50 px-3.5 py-4 text-center text-[11.5px] text-slate-400">
+                Chưa có <strong className="text-slate-200">giá nhập Nhà cung cấp (NCC)</strong> để tính lợi nhuận dự kiến.
+                {isEdit
+                  ? " Thêm nguồn NCC ở ngăn chi tiết sản phẩm để hệ thống tự tính biên lãi."
+                  : " Nhập giá NCC ở cột bên trái để xem trước lợi nhuận."}
               </div>
-
-              <div className="bg-slate-900/80 border border-slate-800/80 p-3 rounded-xl">
-                <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Lãi Khách Lẻ
-                </div>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span
-                    className={`text-sm font-black font-mono ${
-                      retailProfit >= 0 ? "text-cyan-400" : "text-rose-400"
-                    }`}
-                  >
-                    {retailProfit >= 0 ? `+${formatVND(retailProfit)}` : `-${formatVND(Math.abs(retailProfit))}`}
-                  </span>
-                  <span className="text-[10.5px] font-bold text-slate-400 font-mono">
-                    ({retailMarginPct}%)
-                  </span>
-                </div>
-              </div>
-
-              {promoPrice > 0 && (
+            ) : (
+              <div className={`grid gap-3 ${promoPrice > 0 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
                 <div className="bg-slate-900/80 border border-slate-800/80 p-3 rounded-xl">
                   <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                    Lãi Khuyến Mãi
+                    Lãi Sỉ / CTV
                   </div>
                   <div className="flex items-baseline gap-2 mt-1">
-                    <span
-                      className={`text-sm font-black font-mono ${
-                        promoProfit >= 0 ? "text-rose-300" : "text-rose-400"
-                      }`}
-                    >
-                      {promoProfit >= 0 ? `+${formatVND(promoProfit)}` : `-${formatVND(Math.abs(promoProfit))}`}
-                    </span>
-                    <span className="text-[10.5px] font-bold text-slate-400 font-mono">
-                      ({promoMarginPct}%)
-                    </span>
+                    {ctvPrice > 0 ? (
+                      <>
+                        <span
+                          className={`text-sm font-black font-mono ${
+                            ctvProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                          }`}
+                        >
+                          {ctvProfit >= 0 ? `+${formatVND(ctvProfit)}` : `-${formatVND(Math.abs(ctvProfit))}`}
+                        </span>
+                        <span className="text-[10.5px] font-bold text-slate-400 font-mono">
+                          ({ctvMarginPct}%)
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-mono text-slate-500">—</span>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
+
+                <div className="bg-slate-900/80 border border-slate-800/80 p-3 rounded-xl">
+                  <div className="text-[10px] text-slate-400 font-semibold uppercase">
+                    Lãi Khách Lẻ
+                  </div>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    {retailPrice > 0 ? (
+                      <>
+                        <span
+                          className={`text-sm font-black font-mono ${
+                            retailProfit >= 0 ? "text-cyan-400" : "text-rose-400"
+                          }`}
+                        >
+                          {retailProfit >= 0 ? `+${formatVND(retailProfit)}` : `-${formatVND(Math.abs(retailProfit))}`}
+                        </span>
+                        <span className="text-[10.5px] font-bold text-slate-400 font-mono">
+                          ({retailMarginPct}%)
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-mono text-slate-500">—</span>
+                    )}
+                  </div>
+                </div>
+
+                {promoPrice > 0 && (
+                  <div className="bg-slate-900/80 border border-slate-800/80 p-3 rounded-xl">
+                    <div className="text-[10px] text-slate-400 font-semibold uppercase">
+                      Lãi Khuyến Mãi
+                    </div>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span
+                        className={`text-sm font-black font-mono ${
+                          promoProfit >= 0 ? "text-rose-300" : "text-rose-400"
+                        }`}
+                      >
+                        {promoProfit >= 0 ? `+${formatVND(promoProfit)}` : `-${formatVND(Math.abs(promoProfit))}`}
+                      </span>
+                      <span className="text-[10.5px] font-bold text-slate-400 font-mono">
+                        ({promoMarginPct}%)
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="text-[10.5px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-800/70">
-              <span>Giá vốn tính lãi:</span>
+              <span>Giá nhập NCC tính lãi:</span>
               <span className="font-mono text-slate-300 font-semibold">
-                {formatVND(effectiveCost)}
-                {!isEdit && supplierPrice > 0 ? " (Theo giá NCC)" : ""}
+                {hasSupplierCost
+                  ? `${formatVND(effectiveCost)} ${isEdit ? "(Giá NCC thấp nhất)" : "(Theo giá NCC)"}`
+                  : "Chưa có giá NCC"}
               </span>
             </div>
           </div>

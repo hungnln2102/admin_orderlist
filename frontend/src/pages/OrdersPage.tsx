@@ -16,14 +16,11 @@ import {
   isPurchaseOrder,
 } from "../features/orders";
 
+import { OrderDetailModal } from "../features/orders/components/OrderDetailModal";
+
 const OrderCreateEditModal = lazy(() =>
   import("../features/orders/components/OrderCreateEditModal").then((m) => ({
     default: m.OrderCreateEditModal,
-  }))
-);
-const OrderDetailModal = lazy(() =>
-  import("../features/orders/components/OrderDetailModal").then((m) => ({
-    default: m.OrderDetailModal,
   }))
 );
 const OrderDeleteModal = lazy(() =>
@@ -366,14 +363,19 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
 
   const handleOpenView = async (order: Order) => {
     const request = ++orderModalRequest.current;
-    try {
-      const detail = isPurchaseOrder(order) ? await ordersApiClient.getOrderById(order) : order;
-      if (request !== orderModalRequest.current) return;
-      setSelectedOrder(detail);
-      setIsViewModalOpen(true);
-    } catch (error) {
-      if (request === orderModalRequest.current) {
-        notify.error(error instanceof Error ? error.message : "Không thể tải chi tiết đơn nhập hàng.");
+    // Mở Drawer ngay lập tức bằng dữ liệu sẵn có trên dòng (không chờ mạng)
+    setSelectedOrder(order);
+    setIsViewModalOpen(true);
+
+    if (isPurchaseOrder(order)) {
+      try {
+        const detail = await ordersApiClient.getOrderById(order);
+        if (request !== orderModalRequest.current) return;
+        setSelectedOrder(detail);
+      } catch (error) {
+        if (request === orderModalRequest.current) {
+          notify.error(error instanceof Error ? error.message : "Không thể tải chi tiết đơn nhập hàng.");
+        }
       }
     }
   };
@@ -725,6 +727,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
         orders={orders}
         loading={loading}
         activeTab={activeTab}
+        selectedOrderKey={
+          isViewModalOpen && selectedOrder
+            ? `${isPurchaseOrder(selectedOrder) ? "purchase" : "sales"}:${selectedOrder.id}`
+            : null
+        }
         productsCatalog={productsCatalog}
         allSuppliersCatalog={allSuppliersCatalog}
         page={page}
@@ -813,13 +820,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
           />
         )}
 
-        {/* View Order Detail Slide-Over Drawer */}
-        {isViewModalOpen && (
+        {/* View Order Detail Slide-Over Drawer (giữ mount theo selectedOrder để trượt mượt khi đóng) */}
+        {selectedOrder && (
           <OrderDetailModal
             isOpen={isViewModalOpen}
             onClose={() => setIsViewModalOpen(false)}
             order={orders.find((order) => order.id === selectedOrder?.id && order.order_kind === selectedOrder?.order_kind) ?? selectedOrder}
             productsCatalog={productsCatalog}
+            allSuppliersCatalog={allSuppliersCatalog}
             onOrderUpdated={refreshOrders}
             onOpenEdit={(ord) => {
               setIsViewModalOpen(false);

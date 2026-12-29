@@ -16,22 +16,22 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
       <div
         aria-busy="true"
         aria-label="Đang tải chỉ số KPI lưu lượng"
-        className="grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-6"
       >
         {Array.from({ length: KPI_SKELETON_COUNT }).map((_, idx) => (
           <div
             key={idx}
-            className="relative overflow-hidden rounded-2xl border border-slate-800/70 bg-slate-900/80 p-5"
+            className="card-3d relative flex items-center gap-3.5 overflow-hidden rounded-[15px] px-4 py-3.5"
           >
             <div className="shimmer-bg absolute inset-0" />
-            <div className="mb-3 flex items-center justify-between">
-              <div className="h-3 w-20 rounded bg-slate-800" />
-              <div className="h-8 w-8 rounded-xl bg-slate-800" />
-            </div>
-            <div className="my-2 h-7 w-24 rounded-lg bg-slate-800" />
-            <div className="mt-3 flex items-center justify-between border-t border-slate-800/60 pt-3">
-              <div className="h-3 w-20 rounded bg-slate-800/80" />
-              <div className="h-4 w-12 rounded-full bg-slate-800" />
+            <div className="h-9 w-9 shrink-0 rounded-[11px] bg-slate-800/90" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-2.5 w-16 rounded bg-slate-800" />
+                <div className="h-3.5 w-10 rounded-full bg-slate-800" />
+              </div>
+              <div className="h-5 w-20 rounded-md bg-slate-800" />
+              <div className="h-2.5 w-24 rounded bg-slate-800/70" />
             </div>
           </div>
         ))}
@@ -41,12 +41,12 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
 
   return (
     <div
-      className={`grid grid-cols-2 gap-3.5 transition-opacity duration-200 md:grid-cols-3 lg:grid-cols-6 ${
+      className={`grid grid-cols-2 gap-3.5 transition-opacity duration-200 md:grid-cols-3 xl:grid-cols-6 ${
         loading ? "opacity-70" : "opacity-100"
       }`}
     >
       <StatCard
-        title="Tổng Lượt Xem"
+        title="Tổng lượt xem"
         value={data?.kpi?.pageviews || "0"}
         subtitle="Pageviews ghi nhận"
         icon={Eye}
@@ -61,7 +61,7 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
         }
       />
       <StatCard
-        title="Khách Truy Cập"
+        title="Khách truy cập"
         value={data?.kpi?.visitors || "0"}
         subtitle="Unique Active Users"
         icon={Users}
@@ -76,7 +76,7 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
         }
       />
       <StatCard
-        title="Tổng Số Phiên"
+        title="Tổng số phiên"
         value={data?.kpi?.sessions || "0"}
         subtitle="Total Web Sessions"
         icon={Activity}
@@ -91,7 +91,7 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
         }
       />
       <StatCard
-        title="Thời Lượng TB"
+        title="Thời lượng TB"
         value={data?.kpi?.avgDuration || "00m 00s"}
         subtitle="Avg Session Duration"
         icon={Clock}
@@ -106,7 +106,7 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
         }
       />
       <StatCard
-        title="Tỷ Lệ Thoát"
+        title="Tỷ lệ thoát"
         value={data?.kpi?.bounceRate || "0%"}
         subtitle="Bounce Rate phiên"
         icon={Percent}
@@ -121,11 +121,11 @@ export const TrafficKpiGrid: React.FC<TrafficKpiGridProps> = ({ data, loading = 
         }
       />
       <StatCard
-        title="Khách Quay Lại"
+        title="Khách quay lại"
         value={data?.kpi?.returningRate || "0%"}
         subtitle="Returning Rate"
         icon={UserCheck}
-        accent="fuchsia"
+        accent="cyan"
         trend={
           data?.kpi
             ? {

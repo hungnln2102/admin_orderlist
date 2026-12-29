@@ -16,6 +16,7 @@ import {
   ProductFormData,
   PricingFilterBar,
   PricingTable,
+  PricingDetailDrawer,
   PricingCreateEditModal,
   QuickAddVariantModal,
   SupplierCostModal,
@@ -47,11 +48,10 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<PricingSortKey>("default");
 
-  // Expandable Row state for 3-level Hierarchy & Supplier Prices
-  const [expandedProductKeys, setExpandedProductKeys] = useState<Record<string, boolean>>({});
-  const [expandedGroupKey, setExpandedGroupKey] = useState<string | null>(null);
-  const [highlightedVariantId, setHighlightedVariantId] = useState<number | null>(null);
-  const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
+  // SlideOverDrawer state for Product Details (all packages, durations & supplier costs)
+  const [selectedProductSnapshot, setSelectedProductSnapshot] =
+    useState<PricingProductGroup | null>(null);
+  const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState<boolean>(false);
   const [supplierCosts, setSupplierCosts] = useState<Record<number, SupplierCostItem[]>>({});
   const [loadingSuppliers, setLoadingSuppliers] = useState<Record<number, boolean>>({});
 
@@ -157,7 +157,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
     }
   }, []);
 
-  const fetchSupplierCosts = async (productId: number) => {
+  const fetchSupplierCosts = useCallback(async (productId: number) => {
     setLoadingSuppliers((prev) => ({ ...prev, [productId]: true }));
     try {
       const res = await apiClient(`/api/products/${productId}/suppliers`);
@@ -173,7 +173,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
     } finally {
       setLoadingSuppliers((prev) => ({ ...prev, [productId]: false }));
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchPricingData();
@@ -184,39 +184,9 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
     fetchCatalogProducts();
   }, [fetchAllSuppliers, fetchCatalogProducts]);
 
-  const toggleExpandProduct = (productKey: string) => {
-    setExpandedProductKeys((prev) => {
-      const current = search.trim() ? (prev[productKey] ?? true) : Boolean(prev[productKey]);
-      return { ...prev, [productKey]: !current };
-    });
-  };
-
-  const resolvedExpandedProductKeys = useMemo(() => {
-    if (!search.trim()) return expandedProductKeys;
-    const next: Record<string, boolean> = {};
-    for (const item of items) {
-      const key = item.product_id ? `p:${item.product_id}` : `u:${item.group_key || item.id}`;
-      next[key] = expandedProductKeys[key] ?? true;
-    }
-    return next;
-  }, [search, items, expandedProductKeys]);
-
-  const toggleExpandGroup = (groupKey: string) => {
-    setExpandedGroupKey((prev) => {
-      if (prev === groupKey) {
-        setHighlightedVariantId(null);
-        return null;
-      }
-      return groupKey;
-    });
-  };
-
-  const handleSelectDurationTag = (groupKey: string, variantId: number) => {
-    setExpandedGroupKey(groupKey);
-    setHighlightedVariantId(variantId);
-    if (expandedGroupKey === groupKey && highlightedVariantId === variantId) {
-      toggleExpandRow(variantId);
-    }
+  const handleSelectProduct = (product: PricingProductGroup) => {
+    setSelectedProductSnapshot(product);
+    setIsDetailDrawerOpen(true);
   };
 
   const handleQuickAddSubmit = async (payload: QuickAddVariantPayload) => {
@@ -246,7 +216,6 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
           `Đã thêm mốc ${payload.duration_value} ${payload.duration_unit === "month" ? "tháng" : "ngày"} vào ${payload.group.groupLabel}!`,
           "Thành Công"
         );
-        setExpandedGroupKey(payload.group.groupKey);
         setQuickAddGroup(null);
         fetchPricingData();
         fetchCatalogProducts();
@@ -257,17 +226,6 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
       notify.error("Lỗi khi kết nối máy chủ", "Lỗi Hệ Thống");
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const toggleExpandRow = (productId: number) => {
-    if (expandedRowId === productId) {
-      setExpandedRowId(null);
-    } else {
-      setExpandedRowId(productId);
-      if (!supplierCosts[productId]) {
-        fetchSupplierCosts(productId);
-      }
     }
   };
 
@@ -581,29 +539,17 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
     [filteredProductGroups]
   );
 
-  const isAllExpanded = useMemo(
-    () =>
-      filteredProductGroups.length > 0 &&
-      filteredProductGroups.every((p) => Boolean(expandedProductKeys[p.productKey])),
-    [filteredProductGroups, expandedProductKeys]
-  );
-
-  const handleToggleExpandAll = () => {
-    if (isAllExpanded) {
-      setExpandedProductKeys({});
-      setExpandedGroupKey(null);
-      return;
-    }
-    const next: Record<string, boolean> = {};
-    filteredProductGroups.forEach((p) => {
-      next[p.productKey] = true;
-    });
-    setExpandedProductKeys(next);
-  };
+  const activeDetailProduct = useMemo(() => {
+    if (!selectedProductSnapshot) return null;
+    return (
+      allProductGroups.find((p) => p.productKey === selectedProductSnapshot.productKey) ??
+      selectedProductSnapshot
+    );
+  }, [allProductGroups, selectedProductSnapshot]);
 
   return (
-    <div className={embedded ? "space-y-6" : "p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12"}>
-      {/* Header & Filter Toolbar */}
+    <div className={embedded ? "space-y-4 sm:space-y-5" : "space-y-4 sm:space-y-5 pb-8"}>
+      {/* Header, 3 Static KPI Cards & 3-Tab Filter Toolbar */}
       <PricingFilterBar
         search={search}
         onSearchChange={handleSearchChange}
@@ -624,60 +570,69 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
         onCategoryChange={setSelectedCategory}
         sortBy={sortBy}
         onSortChange={setSortBy}
-        isAllExpanded={isAllExpanded}
-        onToggleExpandAll={handleToggleExpandAll}
       />
 
-      {/* Main Container */}
-      <CatalogPackageModal isOpen={isPackageManagerOpen} onClose={() => setIsPackageManagerOpen(false)}
-        products={catalogProducts} onChanged={() => { void fetchPricingData(); void fetchCatalogProducts(); }} />
-      <div className="bg-[#0b0f19]/90 border border-slate-800/80 rounded-2xl p-5 shadow-2xl backdrop-blur-xl space-y-4">
-        {/* Pricing Data Table Component */}
+      {/* Main Table Container (panel-3d) */}
+      <CatalogPackageModal
+        isOpen={isPackageManagerOpen}
+        onClose={() => setIsPackageManagerOpen(false)}
+        products={catalogProducts}
+        onChanged={() => {
+          void fetchPricingData();
+          void fetchCatalogProducts();
+        }}
+      />
+      <div className="panel-3d overflow-hidden">
         <PricingTable
           items={items}
           productsOverride={filteredProductGroups}
           loading={loading}
-          expandedProductKeys={resolvedExpandedProductKeys}
-          onToggleProduct={toggleExpandProduct}
-          expandedRowId={expandedRowId}
-          toggleExpandRow={toggleExpandRow}
-          expandedGroupKey={expandedGroupKey}
-          highlightedVariantId={highlightedVariantId}
-          onToggleGroup={toggleExpandGroup}
-          onSelectDurationTag={handleSelectDurationTag}
-          onOpenQuickAddModal={(group) => setQuickAddGroup(group)}
-          onOpenCreateForProduct={handleOpenCreateForProduct}
-          onOpenSplitProductModal={(prodId) =>
-            setMergeSplitState({ mode: "split", sourceProductId: prodId })
-          }
-          supplierCosts={supplierCosts}
-          loadingSuppliers={loadingSuppliers}
-          allSuppliers={allSuppliers}
+          selectedProductKey={isDetailDrawerOpen ? (activeDetailProduct?.productKey ?? null) : null}
+          onSelectProduct={handleSelectProduct}
           formatCurrency={formatCurrency}
-          onOpenEditModal={handleOpenEditModal}
-          onConfirmDelete={(item) => setDeletingItem(item)}
-          onOpenAddSupplierModal={(prodId) => {
-            setAddSupplierProductId(prodId);
-            setSupplierForm({ supplier_id: allSuppliers[0]?.id || 0, price: 0 });
-          }}
-          onOpenEditSupplierCostModal={(costState) => setEditingSupplierCost(costState)}
-          onDeleteSupplierCost={handleDeleteSupplierCost}
-          onToggleActive={handleToggleActive}
-          togglingId={togglingId}
         />
 
-        {/* Pagination Footer Chuẩn Master */}
+        {/* Pagination Footer */}
         {totalPages > 0 && totalItems > 0 && (
-          <TablePagination
-            currentPage={page}
-            totalPages={totalPages}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={handlePageSizeChange}
-            disabled={loading}
-          />
+          <div className="px-4 py-3 bg-[#0B1324] border-t border-sky-400/[0.10]">
+            <TablePagination
+              currentPage={page}
+              totalPages={totalPages}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={handlePageSizeChange}
+              disabled={loading}
+              className="pt-0 border-t-0"
+            />
+          </div>
         )}
       </div>
+
+      {/* Slide-Over Drawer: Trọn bộ Gói, Mốc giá & Nhà cung cấp của Sản phẩm */}
+      <PricingDetailDrawer
+        product={activeDetailProduct}
+        isOpen={isDetailDrawerOpen}
+        onClose={() => setIsDetailDrawerOpen(false)}
+        supplierCosts={supplierCosts}
+        loadingSuppliers={loadingSuppliers}
+        onLoadSupplierCosts={fetchSupplierCosts}
+        formatCurrency={formatCurrency}
+        onOpenCreateForProduct={handleOpenCreateForProduct}
+        onOpenSplitProductModal={(prodId) =>
+          setMergeSplitState({ mode: "split", sourceProductId: prodId })
+        }
+        onOpenQuickAddModal={(group) => setQuickAddGroup(group)}
+        onOpenEditModal={handleOpenEditModal}
+        onConfirmDelete={(item) => setDeletingItem(item)}
+        onOpenAddSupplierModal={(prodId) => {
+          setAddSupplierProductId(prodId);
+          setSupplierForm({ supplier_id: allSuppliers[0]?.id || 0, price: 0 });
+        }}
+        onOpenEditSupplierCostModal={(costState) => setEditingSupplierCost(costState)}
+        onDeleteSupplierCost={handleDeleteSupplierCost}
+        onToggleActive={handleToggleActive}
+        togglingId={togglingId}
+      />
 
       {/* Modals */}
       <PricingCreateEditModal
@@ -692,6 +647,17 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
         catalogProducts={catalogProducts}
         existingVariants={items}
         allSuppliers={allSuppliers}
+        lowestSupplierCost={
+          editingItem
+            ? (() => {
+                const loaded = supplierCosts[editingItem.id];
+                if (loaded && loaded.length > 0) {
+                  return Math.min(...loaded.map((c) => Number(c.price)));
+                }
+                return Number(editingItem.cost_price || 0);
+              })()
+            : 0
+        }
         onSubmit={editingItem ? handleEditSubmit : handleCreateSubmit}
         submitting={submitting}
       />

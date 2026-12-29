@@ -51,12 +51,14 @@ export const SearchableProductDropdown: React.FC<SearchableProductDropdownProps>
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setIsOpen(!isOpen)}
-        className={`w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-left flex items-center justify-between transition-all min-h-[38px] ${disabled ? "cursor-not-allowed opacity-80 bg-slate-950/80" : "hover:border-cyan-500/50 focus:outline-none cursor-pointer"}`}
+        className={`input-m2 w-full px-3 py-2 rounded-xl text-left flex items-center justify-between transition-all min-h-[38px] ${
+          disabled ? "cursor-not-allowed opacity-65" : "hover:border-sky-400/50 cursor-pointer"
+        }`}
       >
         <span className="text-xs font-medium text-white break-words whitespace-normal leading-snug flex-1 pr-2">
           {selectedProduct ? (
             <span className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-bold text-cyan-300">
+              <span className="font-bold text-sky-300">
                 {selectedProduct.package_product || selectedProduct.san_pham}
               </span>
               {selectedProduct.san_pham && selectedProduct.san_pham !== selectedProduct.package_product && (
@@ -67,12 +69,12 @@ export const SearchableProductDropdown: React.FC<SearchableProductDropdownProps>
             <span className="text-slate-400">-- Chọn sản phẩm từ danh mục --</span>
           )}
         </span>
-        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 ml-1 transition-transform ${isOpen ? "rotate-180 text-cyan-400" : ""}`} />
+        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 ml-1 transition-transform ${isOpen ? "rotate-180 text-sky-400" : ""}`} />
       </button>
 
       {/* Downwards Dropdown Menu */}
       {isOpen && (
-        <div className="absolute top-full left-0 w-full sm:w-[540px] md:w-[600px] max-w-[calc(100vw-3rem)] sm:max-w-[620px] mt-1.5 z-50 bg-[#0c1222] border border-cyan-500/40 rounded-xl shadow-2xl p-2.5 space-y-2 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 max-h-96 flex flex-col">
+        <div className="outer-shell-3d dropdown-menu-down absolute top-full left-0 w-full sm:w-[540px] md:w-[600px] max-w-[calc(100vw-3rem)] sm:max-w-[620px] mt-1.5 z-50 rounded-xl p-2.5 space-y-2 max-h-96 flex flex-col">
           {/* Search Box */}
           <div className="relative shrink-0">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -82,7 +84,7 @@ export const SearchableProductDropdown: React.FC<SearchableProductDropdownProps>
               placeholder="Gõ tìm kiếm tên sản phẩm, gói..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700/80 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+              className="input-m2 w-full rounded-lg pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-500"
             />
           </div>
 
@@ -105,14 +107,14 @@ export const SearchableProductDropdown: React.FC<SearchableProductDropdownProps>
                       setIsOpen(false);
                       setSearch("");
                     }}
-                    className={`w-full text-left p-2.5 rounded-lg transition-colors flex items-center justify-between gap-3 group ${
+                    className={`w-full text-left p-2.5 rounded-lg transition-colors flex items-center justify-between gap-3 group cursor-pointer ${
                       isSelected
-                        ? "bg-cyan-500/20 text-cyan-200 font-bold border border-cyan-500/30"
-                        : "hover:bg-slate-800/80 text-slate-300"
+                        ? "bg-sky-500/18 text-sky-200 font-bold border border-sky-400/35"
+                        : "hover:bg-sky-500/[0.06] text-slate-300 border border-transparent"
                     }`}
                   >
                     <div className="flex-1 min-w-0 pr-2">
-                      <div className="text-xs font-bold text-slate-100 group-hover:text-cyan-300 whitespace-normal break-words leading-snug">
+                      <div className="text-xs font-bold text-slate-100 group-hover:text-sky-300 whitespace-normal break-words leading-snug">
                         {primaryName}
                       </div>
                       {p.san_pham && p.san_pham !== primaryName && (
@@ -122,7 +124,7 @@ export const SearchableProductDropdown: React.FC<SearchableProductDropdownProps>
                       )}
                     </div>
                     {p.retail_price > 0 && (
-                      <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-md shrink-0">
+                      <span className="text-xs font-bold font-mono tabular-nums text-emerald-300 bg-emerald-500/12 border border-emerald-500/25 px-2.5 py-1 rounded-md shrink-0">
                         {new Intl.NumberFormat("vi-VN").format(p.retail_price)} ₫
                       </span>
                     )}

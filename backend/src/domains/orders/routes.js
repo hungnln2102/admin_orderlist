@@ -4,6 +4,8 @@ const { generateOrderUsdtQuote } = require("./services/orderUsdtQuoteService");
 const { listImportWarehouseTags } = require("../warehouse/services/importWarehouseTagService");
 const { getClientErrorMessage } = require("@/utils/clientError");
 
+const ALLOWED_QR_HOSTS = new Set(["img.vietqr.io", "qr.sepay.vn"]);
+
 function createOrdersRouter(purchase = false) {
   const router = express.Router();
 
@@ -23,6 +25,47 @@ function createOrdersRouter(purchase = false) {
     } catch (err) {
       console.error("[Orders API] Lỗi lấy danh sách đơn hàng:", err);
       res.status(500).json({ error: "Lỗi hệ thống khi lấy danh sách đơn hàng." });
+    }
+  });
+
+  // GET /api/orders/qr-image - Proxy ảnh VietQR/SePay cùng origin để frontend sao chép PNG không bị lỗi CORS
+  router.get("/qr-image", async (req, res) => {
+    try {
+      const rawUrl = String(req.query.url || "").trim();
+      if (!rawUrl) {
+        return res.status(400).json({ error: "Thiếu tham số url." });
+      }
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        return res.status(400).json({ error: "URL QR không hợp lệ." });
+      }
+      if (parsed.protocol !== "https:" || !ALLOWED_QR_HOSTS.has(parsed.hostname)) {
+        return res.status(400).json({ error: "Nguồn ảnh QR không được phép." });
+      }
+
+      const upstream = await fetch(parsed.toString(), {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!upstream.ok) {
+        return res.status(502).json({ error: "Không tải được ảnh QR từ nhà cung cấp." });
+      }
+
+      const contentType = upstream.headers.get("content-type") || "image/png";
+      if (!contentType.toLowerCase().startsWith("image/")) {
+        return res.status(502).json({ error: "Phản hồi không phải dữ liệu hình ảnh." });
+      }
+
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "private, max-age=300");
+      return res.send(buffer);
+    } catch (err) {
+      console.error("[Orders API] Lỗi proxy ảnh QR:", err);
+      return res.status(502).json({ error: "Không thể tải hình ảnh QR." });
     }
   });
 
