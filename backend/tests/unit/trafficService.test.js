@@ -164,6 +164,7 @@ test("competing workers collect once and an expired owner cannot publish or rele
 test("scheduler primes once and registers one quarter-hour job without overlap", async t => {
   const schedule = t.mock.fn(() => ({}));
   const refreshTrafficTask = t.mock.fn(async () => []);
+  const syncUsdtRateTask = t.mock.fn(async () => ({}));
   const scheduler = { exports: {} };
   vm.runInNewContext(fs.readFileSync(require.resolve("../../src/scheduler"), "utf8"), {
     module: scheduler,
@@ -172,14 +173,16 @@ test("scheduler primes once and registers one quarter-hour job without overlap",
     require(name) {
       if (name === "node-cron") return { schedule };
       if (name === "./tasks/refreshTrafficTask") return { refreshTrafficTask };
+      if (name === "./tasks/syncUsdtRateTask") return { syncUsdtRateTask };
       if (name === "@/domains/system/services/cronJobService") return { listJobs: async () => [] };
       return {};
     },
   });
   await scheduler.exports.initScheduler();
   await scheduler.exports.initScheduler();
-  assert.equal(schedule.mock.callCount(), 1);
-  const [expression, run, options] = schedule.mock.calls[0].arguments;
+  const trafficCalls = schedule.mock.calls.filter(call => call.arguments[2]?.name === "refresh_traffic");
+  assert.equal(trafficCalls.length, 1);
+  const [expression, run, options] = trafficCalls[0].arguments;
   assert.equal(expression, "*/15 * * * *");
   assert.equal(options.noOverlap, true);
   await run();
