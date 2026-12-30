@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { chromium } from 'playwright';
 import { readGoogleOne } from './googleOneReader.mjs';
-import { SEPAY_SESSION_KEY, captureSepayTransactionsFromSession } from './sepayFlow.mjs';
+import { SEPAY_SESSION_KEY, SEPAY_TRANSACTIONS_URL, captureSepayTransactionsFromSession } from './sepayFlow.mjs';
 import { browserUrl, publicDestination } from './browserUrl.mjs';
 
 export { SEPAY_SESSION_KEY };
@@ -126,11 +126,21 @@ export class Sessions {
     if (s) await this.cleanup(s); return this.view(key);
   }
   async captureSepayTransactions(transactionIds = []) {
-    const s = this.active.get(SEPAY_SESSION_KEY);
-    if (!s || s.purpose !== 'interactive' || s.state !== 'running') {
-      throw Object.assign(new Error('session_not_running'), { status: 409 });
+    const existing = this.active.get(SEPAY_SESSION_KEY);
+    if (existing) {
+      if (existing.purpose !== 'interactive' || existing.state !== 'running') {
+        throw Object.assign(new Error('profile_busy'), { status: 409 });
+      }
+      return captureSepayTransactionsFromSession(existing, transactionIds);
     }
-    return captureSepayTransactionsFromSession(s, transactionIds);
+
+    let s;
+    try {
+      s = await this.open(SEPAY_SESSION_KEY, SEPAY_TRANSACTIONS_URL, 'check');
+      return await captureSepayTransactionsFromSession(s, transactionIds);
+    } finally {
+      if (s) await this.cleanup(s);
+    }
   }
   async check(id, expectedEmail) {
     id = accountId(id);
