@@ -3,7 +3,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const client = require('@/domains/warehouse/services/warehouseBrowserClient');
 
-const VIEWER_ROOT = '/api/sepay-browser-viewer/';
+const VIEWER_ROOT = '/api/warehouse/browser-viewer/sepay/';
 const SEPAY_LOGIN_URL = 'https://my.sepay.vn/login';
 const DEFAULT_LOCAL_PROFILE_DIR = path.resolve(__dirname, '.profile');
 
@@ -105,7 +105,7 @@ async function launch() {
     autoconnect: 'true',
     resize: 'scale',
     session: result.sessionId,
-    path: `api/sepay-browser-viewer/websockify?session=${result.sessionId}`,
+    path: `api/warehouse/browser-viewer/sepay/websockify?session=${result.sessionId}`,
   });
   return {
     ...result,

@@ -171,7 +171,6 @@ app.use("/api", requireAuthenticatedUser, requireAdmin);
 app.use("/api", requireTrustedMutationOrigin);
 const browserViewer = require('@/domains/warehouse/services/warehouseBrowserViewer');
 app.get('/api/warehouse/browser-viewer/:id/*', browserViewer.proxyViewer);
-app.get('/api/sepay-browser-viewer/*', browserViewer.proxyViewer);
 
 // Domain Routers
 app.use("/api/realtime", require("@/domains/realtime/routes"));

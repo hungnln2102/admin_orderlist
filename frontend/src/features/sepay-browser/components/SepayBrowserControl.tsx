@@ -46,7 +46,7 @@ export const SepayBrowserControl: React.FC<SepayBrowserControlProps> = ({ onToas
       }
 
       const url = new URL(data.viewerUrl, window.location.origin);
-      if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/sepay-browser-viewer/")) {
+      if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/warehouse/browser-viewer/sepay/")) {
         throw new Error("Đường dẫn trình duyệt SePay không hợp lệ.");
       }
 

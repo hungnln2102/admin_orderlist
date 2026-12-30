@@ -6,12 +6,11 @@ const { configuration } = require('./warehouseBrowserClient');
 const { account, positiveId } = require('./warehouseBrowserService');
 function viewerTarget(raw) {
   const url = new URL(raw, 'http://internal');
-  const warehouseMatch = url.pathname.match(/^\/api\/warehouse\/browser-viewer\/(\d+)\/(.+)$/);
-  const sepayMatch = url.pathname.match(/^\/api\/sepay-browser-viewer\/(.+)$/);
-  if (!warehouseMatch && !sepayMatch) throw Object.assign(new Error('Invalid viewer path'), { status: 404 });
-  const isSepay = Boolean(sepayMatch);
-  const id = isSepay ? null : positiveId(warehouseMatch[1]);
-  const file = decodeURIComponent(isSepay ? sepayMatch[1] : warehouseMatch[2]);
+  const match = url.pathname.match(/^\/api\/warehouse\/browser-viewer\/(\d+|sepay)\/(.+)$/);
+  if (!match) throw Object.assign(new Error('Invalid viewer path'), { status: 404 });
+  const isSepay = match[1] === 'sepay';
+  const id = isSepay ? null : positiveId(match[1]);
+  const file = decodeURIComponent(match[2]);
   if (!/^(vnc\.html|websockify|(?:app|core|vendor)\/[A-Za-z0-9_./-]+)$/.test(file) || file.split('/').includes('..')) throw Object.assign(new Error('Invalid viewer asset'),{status:404});
   const { url:base,token } = configuration();
   const upstreamPrefix = isSepay ? '/viewer/sepay/' : `/viewer/${id}/`;
@@ -39,7 +38,7 @@ function attachViewerUpgrade(server, sessionMiddleware, trustedOrigins) {
     const reject=code=>{if(!socket.destroyed) socket.end(`HTTP/1.1 ${code} Forbidden\r\nConnection: close\r\n\r\n`);};
     let authTimer;
     try {
-      if(!req.url.startsWith('/api/warehouse/browser-viewer/') && !req.url.startsWith('/api/sepay-browser-viewer/')) return reject(404);
+      if(!req.url.startsWith('/api/warehouse/browser-viewer/')) return reject(404);
       if(!req.headers.origin || !trustedOrigins.has(req.headers.origin)) return reject(403);
       const target=viewerTarget(req.url);
       if(target.file!=='websockify') return reject(404);
