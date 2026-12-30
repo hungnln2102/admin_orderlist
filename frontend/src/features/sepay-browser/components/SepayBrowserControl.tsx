@@ -141,8 +141,23 @@ export const SepayBrowserControl: React.FC<SepayBrowserControlProps> = ({ onToas
     <div className="flex items-center gap-2 shrink-0">
       <button
         type="button"
+        onClick={handleCapture}
+        disabled={capturing || opening}
+        title="Tự động mở profile SePay (nếu đang đóng) và lấy dữ liệu giao dịch mới nhất"
+        className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 disabled:opacity-60 text-xs font-bold text-cyan-200 transition-all border border-cyan-500/40 active:scale-95 shadow-md cursor-pointer"
+      >
+        {capturing ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
+        ) : (
+          <Download className="w-3.5 h-3.5 text-cyan-300" />
+        )}
+        {capturing ? "Đang lấy..." : "Lấy dữ liệu"}
+      </button>
+
+      <button
+        type="button"
         onClick={handleOpen}
-        disabled={opening}
+        disabled={opening || capturing}
         className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 disabled:opacity-60 text-xs font-bold text-emerald-200 transition-all border border-emerald-500/40 active:scale-95 shadow-md cursor-pointer"
       >
         {opening ? (
@@ -154,37 +169,20 @@ export const SepayBrowserControl: React.FC<SepayBrowserControlProps> = ({ onToas
       </button>
 
       {browserState === "running" && (
-        <>
-          <button
-            type="button"
-            onClick={handleCapture}
-            disabled={capturing}
-            title="Lấy dữ liệu ajax_transactions_v3 từ cửa sổ SePay đang mở"
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 disabled:opacity-60 text-xs font-bold text-cyan-200 transition-all border border-cyan-500/40 active:scale-95 shadow-md cursor-pointer"
-          >
-            {capturing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
-            ) : (
-              <Download className="w-3.5 h-3.5 text-cyan-300" />
-            )}
-            {capturing ? "Đang lấy..." : "Lấy dữ liệu"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={closing}
-            title="Đóng trình duyệt SePay sau khi đã đăng nhập"
-            className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-rose-950/70 disabled:opacity-60 text-xs font-bold text-slate-300 hover:text-rose-200 transition-all border border-slate-700 hover:border-rose-500/40 active:scale-95 shadow-md cursor-pointer"
-          >
-            {closing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <X className="w-3.5 h-3.5" />
-            )}
-            Đóng
-          </button>
-        </>
+        <button
+          type="button"
+          onClick={handleClose}
+          disabled={closing}
+          title="Đóng trình duyệt SePay sau khi đã đăng nhập"
+          className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-rose-950/70 disabled:opacity-60 text-xs font-bold text-slate-300 hover:text-rose-200 transition-all border border-slate-700 hover:border-rose-500/40 active:scale-95 shadow-md cursor-pointer"
+        >
+          {closing ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <X className="w-3.5 h-3.5" />
+          )}
+          Đóng
+        </button>
       )}
     </div>
   );

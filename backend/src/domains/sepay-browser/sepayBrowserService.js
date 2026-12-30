@@ -131,8 +131,8 @@ async function captureTransactions(transactionIds = []) {
   try {
     return await client.request('/sepay/transactions/capture', 'POST', { transactionIds });
   } catch (err) {
-    if (err.code === 'session_not_running') {
-      throw Object.assign(new Error('Phiên trình duyệt SePay chưa mở. Vui lòng bấm "Đăng nhập SePay" trước.'), { status: 409 });
+    if (err.code === 'session_not_running' || err.code === 'login_required') {
+      throw Object.assign(new Error('Chưa có phiên đăng nhập SePay. Vui lòng bấm "Đăng nhập SePay" để đăng nhập trước.'), { status: 422 });
     }
     throw err;
   }

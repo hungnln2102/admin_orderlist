@@ -92,3 +92,23 @@ test('Sessions.closeAllInteractive closes interactive sessions and keeps check s
   assert.equal(sessions.active.has(1), false);
   assert.equal(sessions.active.has(2), true);
 });
+
+test('Sessions.captureSepayTransactions rejects profile_busy when sepay check is already running', async () => {
+  const sessions = new Sessions({ root: '/tmp/nonexistent', sepayRoot: '/tmp/nonexistent-sepay', limit: 2, idleSweepIntervalMs: 0 });
+  sessions.active.set('sepay', { id: 'sepay', sessionId: 'sp1', state: 'starting', purpose: 'check', slot: 0, children: [] });
+  await assert.rejects(() => sessions.captureSepayTransactions([]), (err) => err.message === 'profile_busy' && err.status === 409);
+});
+
+test('Sessions.captureSepayTransactions auto-opens check session and returns login_required when sepay profile is missing', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'wb-sepay-empty-'));
+  try {
+    const sessions = new Sessions({ root, sepayRoot: path.join(root, 'sepay-missing'), limit: 2, idleSweepIntervalMs: 0 });
+    await assert.rejects(
+      () => sessions.captureSepayTransactions([]),
+      (err) => err.message === 'login_required' && err.status === 422,
+    );
+    assert.equal(sessions.active.size, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
