@@ -13,6 +13,7 @@ services:
       MAX_BROWSER_SESSIONS: ${MAX_BROWSER_SESSIONS:-1}
     volumes:
       - warehouse_browser_profiles:/profiles
+      - sepay_browser_profile:/sepay-profile
     security_opt:
       - no-new-privileges:true
     networks:
@@ -161,5 +162,6 @@ networks:
 
 volumes:
   warehouse_browser_profiles:
+  sepay_browser_profile:
   postgres_data:
   redis_data:

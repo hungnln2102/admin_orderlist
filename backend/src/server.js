@@ -171,6 +171,7 @@ app.use("/api", requireAuthenticatedUser, requireAdmin);
 app.use("/api", requireTrustedMutationOrigin);
 const browserViewer = require('@/domains/warehouse/services/warehouseBrowserViewer');
 app.get('/api/warehouse/browser-viewer/:id/*', browserViewer.proxyViewer);
+app.get('/api/sepay-browser-viewer/*', browserViewer.proxyViewer);
 
 // Domain Routers
 app.use("/api/realtime", require("@/domains/realtime/routes"));
@@ -182,6 +183,7 @@ app.use("/api/invoices", require("@/domains/invoices/routes"));
 app.use("/api/credits", require("@/domains/credits/routes"));
 app.use("/api/wallets", require("@/domains/wallets/routes"));
 app.use("/api/system", require("@/domains/system/routes"));
+app.use("/api/sepay-browser", require("@/domains/sepay-browser/routes"));
 app.use("/api/dashboard", require("@/domains/dashboard/routes"));
 app.use("/api/warehouse", require("@/domains/warehouse/routes"));
 app.use("/api/finance", require("@/domains/finance/routes/financeHubRoutes"));

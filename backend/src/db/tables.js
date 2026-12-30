@@ -360,6 +360,7 @@ const COLS = {
     UNALLOCATED_AMOUNT: "unallocated_amount",
     STATUS: "status",
     SENDER: "sender",
+    SENDER_NUMBER: "sender_number",
     RECEIVER: "receiver",
     GATEWAY: "gateway",
     REFERENCE_CODE: "reference_code",

@@ -4,7 +4,10 @@ import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { chromium } from 'playwright';
 import { readGoogleOne } from './googleOneReader.mjs';
+import { SEPAY_SESSION_KEY, captureSepayTransactionsFromSession } from './sepayFlow.mjs';
 import { browserUrl, publicDestination } from './browserUrl.mjs';
+
+export { SEPAY_SESSION_KEY };
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function accountId(value) {
@@ -12,17 +15,35 @@ export function accountId(value) {
   if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error('invalid_account'), { status: 400 });
   return id;
 }
+export function sessionKey(value) {
+  if (value === SEPAY_SESSION_KEY) return SEPAY_SESSION_KEY;
+  return accountId(value);
+}
 export class Sessions {
-  constructor({ root = process.env.PROFILE_ROOT || '/profiles', limit = Number(process.env.MAX_BROWSER_SESSIONS || 2), proxyUrl } = {}) {
+  constructor({
+    root = process.env.PROFILE_ROOT || '/profiles',
+    sepayRoot = process.env.SEPAY_PROFILE_ROOT || '/sepay-profile',
+    limit = Number(process.env.MAX_BROWSER_SESSIONS || 2),
+    proxyUrl,
+  } = {}) {
     this.proxyUrl = proxyUrl;
-    this.root = root; this.limit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), 8)) : 2; this.active = new Map();
+    this.root = root;
+    this.sepayRoot = sepayRoot;
+    this.limit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), 8)) : 2;
+    this.active = new Map();
+  }
+  profileDir(id) {
+    const key = sessionKey(id);
+    if (key === SEPAY_SESSION_KEY) return this.sepayRoot;
+    return `${this.root}/account_${key}`;
   }
   view(id) {
-    id = accountId(id); const s = this.active.get(id);
-    return { accountId: id, state: s?.purpose === 'check' ? 'checking' : s ? s.state : 'closed', sessionId: s?.purpose === 'interactive' ? s.sessionId : null, authState: 'unknown' };
+    const key = sessionKey(id); const s = this.active.get(key);
+    const base = { state: s?.purpose === 'check' ? 'checking' : s ? s.state : 'closed', sessionId: s?.purpose === 'interactive' ? s.sessionId : null, authState: 'unknown' };
+    return key === SEPAY_SESSION_KEY ? { profileKey: SEPAY_SESSION_KEY, ...base } : { accountId: key, ...base };
   }
   async open(id, url, purpose = 'interactive') {
-    id = accountId(id);
+    id = sessionKey(id);
     const parsed = browserUrl(url);
     await publicDestination(parsed.hostname.replace(/^\[|\]$/g, ''));
     const old = this.active.get(id);
@@ -42,7 +63,7 @@ export class Sessions {
       s.children.push(p); return p;
     };
     try {
-      const profile = `${this.root}/account_${id}`;
+      const profile = this.profileDir(id);
       if (purpose === 'check') {
         try { await stat(`${profile}/Default/Preferences`); } catch (e) {
           if (e.code === 'ENOENT') throw Object.assign(new Error('login_required'), { status: 422 });
@@ -99,9 +120,17 @@ export class Sessions {
     return s.cleaning;
   }
   async close(id) {
-    const s = this.active.get(accountId(id));
+    const key = sessionKey(id);
+    const s = this.active.get(key);
     if (s?.purpose === 'check') throw Object.assign(new Error('profile_busy'),{status:409});
-    if (s) await this.cleanup(s); return this.view(id);
+    if (s) await this.cleanup(s); return this.view(key);
+  }
+  async captureSepayTransactions(transactionIds = []) {
+    const s = this.active.get(SEPAY_SESSION_KEY);
+    if (!s || s.purpose !== 'interactive' || s.state !== 'running') {
+      throw Object.assign(new Error('session_not_running'), { status: 409 });
+    }
+    return captureSepayTransactionsFromSession(s, transactionIds);
   }
   async check(id, expectedEmail) {
     id = accountId(id);

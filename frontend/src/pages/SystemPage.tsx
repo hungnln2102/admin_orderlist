@@ -3,7 +3,6 @@ import {
   Settings,
   Bell,
   Save,
-  RefreshCw,
   CheckCircle2,
   AlertCircle,
   KeyRound,
@@ -21,6 +20,7 @@ import { CronSchedulerTab } from "@/features/system/components/CronSchedulerTab"
 import { VpbankMailboxTab } from "@/features/system/components/VpbankMailboxTab";
 import { BinanceProviderTab } from "@/features/system/components/BinanceProviderTab";
 import { TotpGeneratorTab } from "@/features/system/components/TotpGeneratorTab";
+import { SepayBrowserControl } from "@/features/sepay-browser";
 import { CurrencyInputVN } from "@/shared/components";
 
 interface SystemConfig {
@@ -39,7 +39,6 @@ export const SystemPage: React.FC = () => {
   // 5 Tabs Tinh Gọn Chuẩn Mực: Lịch Trình Tác Vụ, Thông Báo Telegram, Tài Chính & Thanh Toán, Backup, Sinh Mã TOTP
   const [activeTab, setActiveTab] = useState<"cron" | "telegram" | "finance" | "backup" | "totp">("cron");
   const [configs, setConfigs] = useState<SystemConfig[]>([]);
-  const [loadingConfigs, setLoadingConfigs] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [runningJobId, setRunningJobId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -55,7 +54,6 @@ export const SystemPage: React.FC = () => {
   // 1. Load System Configs
   const fetchConfigs = async () => {
     try {
-      setLoadingConfigs(true);
       const res = await fetch("/api/system/configs");
       if (!res.ok) throw new Error("Không thể tải danh sách cấu hình hệ thống.");
       const data: SystemConfig[] = await res.json();
@@ -68,8 +66,6 @@ export const SystemPage: React.FC = () => {
       setFormData(initialData);
     } catch (err: any) {
       showToast("error", err.message || "Lỗi khi tải cấu hình");
-    } finally {
-      setLoadingConfigs(false);
     }
   };
 
@@ -178,13 +174,7 @@ export const SystemPage: React.FC = () => {
           </div>
         </div>
 
-        <button
-          onClick={fetchConfigs}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition-all border border-slate-700 active:scale-95 shrink-0 shadow-md cursor-pointer"
-        >
-          <RefreshCw className={`w-4 h-4 ${loadingConfigs ? "animate-spin text-cyan-400" : ""}`} />
-          Tải lại cấu hình
-        </button>
+        <SepayBrowserControl onToast={showToast} />
       </div>
 
       {/* Navigation Tabs (5 Tabs Tinh Gọn) */}

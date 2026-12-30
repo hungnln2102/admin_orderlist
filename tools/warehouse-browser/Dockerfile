@@ -5,8 +5,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY *.mjs ./
-RUN mkdir /profiles && chown -R pwuser:pwuser /profiles /app
+RUN mkdir /profiles /sepay-profile && chown -R pwuser:pwuser /profiles /sepay-profile /app
 USER pwuser
 ENV PROFILE_ROOT=/profiles
+ENV SEPAY_PROFILE_ROOT=/sepay-profile
 EXPOSE 6081
 CMD ["node","server.mjs"]

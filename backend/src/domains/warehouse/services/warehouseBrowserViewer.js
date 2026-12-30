@@ -6,17 +6,22 @@ const { configuration } = require('./warehouseBrowserClient');
 const { account, positiveId } = require('./warehouseBrowserService');
 function viewerTarget(raw) {
   const url = new URL(raw, 'http://internal');
-  const match = url.pathname.match(/^\/api\/warehouse\/browser-viewer\/(\d+)\/(.+)$/);
-  if (!match) throw Object.assign(new Error('Invalid viewer path'), { status: 404 });
-  const id = positiveId(match[1]); const file = decodeURIComponent(match[2]);
+  const warehouseMatch = url.pathname.match(/^\/api\/warehouse\/browser-viewer\/(\d+)\/(.+)$/);
+  const sepayMatch = url.pathname.match(/^\/api\/sepay-browser-viewer\/(.+)$/);
+  if (!warehouseMatch && !sepayMatch) throw Object.assign(new Error('Invalid viewer path'), { status: 404 });
+  const isSepay = Boolean(sepayMatch);
+  const id = isSepay ? null : positiveId(warehouseMatch[1]);
+  const file = decodeURIComponent(isSepay ? sepayMatch[1] : warehouseMatch[2]);
   if (!/^(vnc\.html|websockify|(?:app|core|vendor)\/[A-Za-z0-9_./-]+)$/.test(file) || file.split('/').includes('..')) throw Object.assign(new Error('Invalid viewer asset'),{status:404});
   const { url:base,token } = configuration();
-  return { id, file, token, url:new URL(`/viewer/${id}/${file}${url.search}`,base) };
+  const upstreamPrefix = isSepay ? '/viewer/sepay/' : `/viewer/${id}/`;
+  return { id, isSepay, file, token, url:new URL(`${upstreamPrefix}${file}${url.search}`,base) };
 }
 async function proxyViewer(req,res,next) {
   try {
     if(req.method !== 'GET') return res.sendStatus(405);
-    const target=viewerTarget(req.originalUrl); await account(target.id);
+    const target=viewerTarget(req.originalUrl);
+    if (!target.isSepay) await account(target.id);
     const transport=target.url.protocol==='https:' ? https : http;
     const upstream=transport.get(target.url,{headers:{Authorization:`Bearer ${target.token}`}},incoming=>{
       res.status(incoming.statusCode);
@@ -34,14 +39,14 @@ function attachViewerUpgrade(server, sessionMiddleware, trustedOrigins) {
     const reject=code=>{if(!socket.destroyed) socket.end(`HTTP/1.1 ${code} Forbidden\r\nConnection: close\r\n\r\n`);};
     let authTimer;
     try {
-      if(!req.url.startsWith('/api/warehouse/browser-viewer/')) return reject(404);
+      if(!req.url.startsWith('/api/warehouse/browser-viewer/') && !req.url.startsWith('/api/sepay-browser-viewer/')) return reject(404);
       if(!req.headers.origin || !trustedOrigins.has(req.headers.origin)) return reject(403);
       const target=viewerTarget(req.url);
       if(target.file!=='websockify') return reject(404);
       const response=new ServerResponse(req);
       await new Promise((resolve,rejectSession)=>sessionMiddleware(req,response,error=>error ? rejectSession(error) : resolve()));
       if(!req.session?.user || !ADMIN_ROLES.has(String(req.session.user.role || '').trim().toLowerCase())) return reject(403);
-      await account(target.id);
+      if(!target.isSepay) await account(target.id);
       const transport=target.url.protocol==='https:' ? https : http;
       const headers={Authorization:`Bearer ${target.token}`,Connection:'Upgrade',Upgrade:'websocket',
         'Sec-WebSocket-Key':req.headers['sec-websocket-key'],'Sec-WebSocket-Version':'13'};

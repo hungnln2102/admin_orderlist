@@ -5,7 +5,8 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { Sessions, accountId } from './sessions.mjs';
+import { Sessions, accountId, SEPAY_SESSION_KEY } from './sessions.mjs';
+import { SEPAY_LOGIN_URL } from './sepayFlow.mjs';
 import { startPublicProxy } from './publicProxy.mjs';
 
 const token = process.env.WAREHOUSE_BROWSER_TOKEN;
@@ -33,12 +34,27 @@ const server = http.createServer(async (req,res) => {
     const match = route.match(/^\/sessions\/(\d+)$/);
     if (match && req.method === 'GET') return json(res,200,sessions.view(match[1]));
     if (match && req.method === 'DELETE') return json(res,200,await sessions.close(match[1]));
+    if (route === '/sepay/session' && req.method === 'POST') {
+      await sessions.open(SEPAY_SESSION_KEY, SEPAY_LOGIN_URL);
+      return json(res, 200, sessions.view(SEPAY_SESSION_KEY));
+    }
+    if (route === '/sepay/session' && req.method === 'GET') {
+      return json(res, 200, sessions.view(SEPAY_SESSION_KEY));
+    }
+    if (route === '/sepay/session' && req.method === 'DELETE') {
+      return json(res, 200, await sessions.close(SEPAY_SESSION_KEY));
+    }
+    if (route === '/sepay/transactions/capture' && req.method === 'POST') {
+      const data = await body(req).catch(() => ({}));
+      const ids = Array.isArray(data?.transactionIds) ? data.transactionIds : [];
+      return json(res, 200, await sessions.captureSepayTransactions(ids));
+    }
     if (route === '/checks/google-one' && req.method === 'POST') {
       const data = await body(req);
       if (typeof data.expectedEmail !== 'string' || !/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(data.expectedEmail)) return json(res,422,{error:'invalid_email'});
       return json(res,200,await sessions.check(data.accountId,data.expectedEmail));
     }
-    const viewer = route.match(/^\/viewer\/(\d+)\/(.+)$/);
+    const viewer = route.match(/^\/viewer\/(\d+|sepay)\/(.+)$/);
     if (viewer && req.method === 'GET') {
       const state = sessions.view(viewer[1]);
       if (state.state !== 'running' || (viewer[2] === 'vnc.html' && state.sessionId !== url.searchParams.get('session'))) return json(res,410,{error:'session_closed'});
@@ -55,8 +71,9 @@ const server = http.createServer(async (req,res) => {
 });
 const wss = new WebSocketServer({noServer:true, maxPayload: 1024*1024});
 server.on('upgrade',(req,socket,head) => {
-  const url=new URL(req.url,'http://internal'); const match=url.pathname.match(/^\/viewer\/(\d+)\/websockify$/);
-  const s=match && sessions.active.get(Number(match[1]));
+  const url=new URL(req.url,'http://internal'); const match=url.pathname.match(/^\/viewer\/(\d+|sepay)\/websockify$/);
+  const key = match ? (match[1] === SEPAY_SESSION_KEY ? SEPAY_SESSION_KEY : Number(match[1])) : null;
+  const s = key != null ? sessions.active.get(key) : null;
   if (!allowed(req) || !s || s.purpose !== 'interactive' || s.state !== 'running' || s.sessionId !== url.searchParams.get('session')) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
   wss.handleUpgrade(req,socket,head,ws => {
     const tcp=net.connect(s.vnc,'127.0.0.1');

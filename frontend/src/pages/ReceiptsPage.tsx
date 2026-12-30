@@ -71,6 +71,7 @@ interface InvoiceReceipt {
   unallocated_amount?: string | number;
   status?: string;
   sender: string;
+  sender_number?: string | null;
   receiver: string;
   gateway: string;
   reference_code: string;
@@ -920,8 +921,15 @@ export const ReceiptsPage: React.FC = () => {
                   const renderColumn3 = () => {
                     if (activeTab === "orders") {
                       return (
-                        <div className="font-semibold text-slate-200 truncate max-w-[220px]">
-                          {receipt.order_customer || receipt.sender || "Khách Hàng Ngân Hàng"}
+                        <div className="truncate max-w-[220px]">
+                          <div className="font-semibold text-slate-200 truncate">
+                            {receipt.order_customer || receipt.sender || "Khách Hàng Ngân Hàng"}
+                          </div>
+                          {receipt.sender_number && (
+                            <div className="text-[11px] text-slate-400 font-mono truncate">
+                              STK: {receipt.sender_number}
+                            </div>
+                          )}
                         </div>
                       );
                     }
@@ -940,6 +948,11 @@ export const ReceiptsPage: React.FC = () => {
                         <div className="font-semibold text-slate-200 truncate">
                           {receipt.sender || "Giao dịch chuyển khoản"}
                         </div>
+                        {receipt.sender_number && (
+                          <div className="text-[11px] text-sky-300/80 font-mono truncate">
+                            STK: {receipt.sender_number}
+                          </div>
+                        )}
                         {receipt.note && (
                           <div className="text-[11px] text-slate-400 font-mono truncate">{receipt.note}</div>
                         )}
@@ -1219,9 +1232,16 @@ export const ReceiptsPage: React.FC = () => {
               </div>
               <div className="flex justify-between py-1.5 border-b border-slate-800/60">
                 <span className="text-slate-400">Người Gửi:</span>
-                <span className="font-semibold text-slate-200">
-                  {selectedReceipt.order_customer || selectedReceipt.sender || "—"}
-                </span>
+                <div className="text-right">
+                  <div className="font-semibold text-slate-200">
+                    {selectedReceipt.order_customer || selectedReceipt.sender || "—"}
+                  </div>
+                  {selectedReceipt.sender_number && (
+                    <div className="text-[11px] font-mono text-slate-400">
+                      STK: {selectedReceipt.sender_number}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex justify-between py-1.5 border-b border-slate-800/60">
                 <span className="text-slate-400">Ngân Hàng:</span>
