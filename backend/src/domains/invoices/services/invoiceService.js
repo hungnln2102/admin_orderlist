@@ -21,6 +21,7 @@ const allocations = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
 const costLog = COLS.SUPPLIER_ORDER_COST_LOG;
 const sales = COLS.ORDER_LIST;
 const purchases = COLS.PURCHASE_ORDERS;
+const expenses = COLS.STORE_PROFIT_EXPENSES;
 const allocationTable = TABLES.PAYMENT_RECEIPT_ALLOCATIONS;
 
 function joinSupplierOrder(query, allocationTable) {
@@ -80,18 +81,20 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
   const offset = (pageNum - 1) * limitNum;
 
   // 1. Thống kê số lượng 3 tab song song (Promise.all)
-  const [[ordersRes], [otherRes], [unlistedRes], [totalRes]] = await Promise.all([
+  const [[ordersRes], [otherRes], [manualRes], [unlistedRes], [totalRes]] = await Promise.all([
     getReceiptTable().where(applyOrdersTabFilter).count("id as count"),
     getReceiptTable().where(applyOtherTabFilter).count("id as count"),
+    db(TABLES.STORE_PROFIT_EXPENSES).whereNull(expenses.PAYMENT_RECEIPT_ID).count("id as count"),
     getReceiptTable().where(applyUnlistedTabFilter).count("id as count"),
     getReceiptTable().count("id as count"),
   ]);
 
+  const manualCount = Number(manualRes?.count || 0);
   const tabCounts = {
     orders: Number(ordersRes?.count || 0),
-    other: Number(otherRes?.count || 0),
+    other: Number(otherRes?.count || 0) + manualCount,
     unlisted: Number(unlistedRes?.count || 0),
-    all: Number(totalRes?.count || 0),
+    all: Number(totalRes?.count || 0) + manualCount,
   };
 
   const stats = {
@@ -100,55 +103,309 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
     expenseReceipts: tabCounts.other,
   };
 
-  // 2. Truy vấn danh sách biên lai
-  let query = joinSupplierOrder(getReceiptTable()
-    .leftJoin(TABLES.PAYMENT_RECEIPT_ALLOCATIONS, `${TABLES.PAYMENT_RECEIPT}.id`, `${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.receipt_id`),
-    TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
-    .leftJoin({ purchase: TABLES.PURCHASE_ORDERS }, function () {
-      this.on(function () {
-        this.on(`purchase.${purchases.ORDER_CODE}`, `${allocationTable}.${allocations.TARGET_CODE}`)
-          .andOnVal(`${allocationTable}.${allocations.ALLOCATION_TYPE}`, ALLOCATION_TYPE.ORDER);
-      }).orOn(`purchase.${purchases.ID}`, `supplier_order.${costLog.PURCHASE_ORDER_ID}`);
-    })
-    .leftJoin({ sale: TABLES.ORDER_LIST }, function () {
-      this.onNull(`purchase.${purchases.ID}`).andOn(function () {
-        this.on(function () {
-          this.on(`sale.${sales.ID_ORDER}`, `${allocationTable}.${allocations.TARGET_CODE}`)
-            .andOnVal(`${allocationTable}.${allocations.ALLOCATION_TYPE}`, ALLOCATION_TYPE.ORDER);
-        }).orOn(function () {
-          this.on(`sale.${sales.ID}`, `supplier_order.${costLog.ORDER_LIST_ID}`)
-            .andOnNull(`supplier_order.${costLog.PURCHASE_ORDER_ID}`);
-        });
-      });
-    })
-    .select(
-      `${TABLES.PAYMENT_RECEIPT}.id`,
-      `${TABLES.PAYMENT_RECEIPT}.payment_date`,
-      `${TABLES.PAYMENT_RECEIPT}.amount`,
-      `${TABLES.PAYMENT_RECEIPT}.unallocated_amount`,
-      `${TABLES.PAYMENT_RECEIPT}.status`,
-      `${TABLES.PAYMENT_RECEIPT}.sender`,
-      `${TABLES.PAYMENT_RECEIPT}.receiver`,
-      `${TABLES.PAYMENT_RECEIPT}.gateway`,
-      `${TABLES.PAYMENT_RECEIPT}.reference_code`,
-      `${TABLES.PAYMENT_RECEIPT}.sepay_transaction_id`,
-      `${TABLES.PAYMENT_RECEIPT}.transfer_type`,
-      `${TABLES.PAYMENT_RECEIPT}.note`,
-      db.raw("MAX(COALESCE(??, ??)) as id_order", [
-        `supplier_order.${costLog.ID_ORDER}`, `${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.${allocations.TARGET_CODE}`,
-      ]),
-      db.raw(`MAX(${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.allocation_type) as allocation_type`),
-      db.raw(`MAX(${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.note) as alloc_note`),
-      db.raw("MAX(COALESCE(??, ??)) as order_customer", [`purchase.${purchases.CUSTOMER}`, `sale.${sales.CUSTOMER}`]),
-      db.raw("MAX(COALESCE(??, ??)) as order_status", [`purchase.${purchases.STATUS}`, `sale.${sales.STATUS}`])
+  const buildBaseReceiptQuery = () =>
+    joinSupplierOrder(
+      getReceiptTable().leftJoin(
+        TABLES.PAYMENT_RECEIPT_ALLOCATIONS,
+        `${TABLES.PAYMENT_RECEIPT}.id`,
+        `${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.receipt_id`
+      ),
+      TABLES.PAYMENT_RECEIPT_ALLOCATIONS
     )
-    .groupBy(`${TABLES.PAYMENT_RECEIPT}.id`);
+      .leftJoin({ purchase: TABLES.PURCHASE_ORDERS }, function () {
+        this.on(function () {
+          this.on(`purchase.${purchases.ORDER_CODE}`, `${allocationTable}.${allocations.TARGET_CODE}`)
+            .andOnVal(`${allocationTable}.${allocations.ALLOCATION_TYPE}`, ALLOCATION_TYPE.ORDER);
+        }).orOn(`purchase.${purchases.ID}`, `supplier_order.${costLog.PURCHASE_ORDER_ID}`);
+      })
+      .leftJoin({ sale: TABLES.ORDER_LIST }, function () {
+        this.onNull(`purchase.${purchases.ID}`).andOn(function () {
+          this.on(function () {
+            this.on(`sale.${sales.ID_ORDER}`, `${allocationTable}.${allocations.TARGET_CODE}`)
+              .andOnVal(`${allocationTable}.${allocations.ALLOCATION_TYPE}`, ALLOCATION_TYPE.ORDER);
+          }).orOn(function () {
+            this.on(`sale.${sales.ID}`, `supplier_order.${costLog.ORDER_LIST_ID}`)
+              .andOnNull(`supplier_order.${costLog.PURCHASE_ORDER_ID}`);
+          });
+        });
+      })
+      .select(
+        `${TABLES.PAYMENT_RECEIPT}.id`,
+        `${TABLES.PAYMENT_RECEIPT}.payment_date`,
+        `${TABLES.PAYMENT_RECEIPT}.amount`,
+        `${TABLES.PAYMENT_RECEIPT}.unallocated_amount`,
+        `${TABLES.PAYMENT_RECEIPT}.status`,
+        `${TABLES.PAYMENT_RECEIPT}.sender`,
+        `${TABLES.PAYMENT_RECEIPT}.sender_number`,
+        `${TABLES.PAYMENT_RECEIPT}.receiver`,
+        `${TABLES.PAYMENT_RECEIPT}.gateway`,
+        `${TABLES.PAYMENT_RECEIPT}.reference_code`,
+        `${TABLES.PAYMENT_RECEIPT}.sepay_transaction_id`,
+        `${TABLES.PAYMENT_RECEIPT}.transfer_type`,
+        `${TABLES.PAYMENT_RECEIPT}.note`,
+        db.raw("MAX(COALESCE(??, ??)) as id_order", [
+          `supplier_order.${costLog.ID_ORDER}`, `${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.${allocations.TARGET_CODE}`,
+        ]),
+        db.raw(`MAX(${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.allocation_type) as allocation_type`),
+        db.raw(`MAX(${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.note) as alloc_note`),
+        db.raw("MAX(COALESCE(??, ??)) as order_customer", [`purchase.${purchases.CUSTOMER}`, `sale.${sales.CUSTOMER}`]),
+        db.raw("MAX(COALESCE(??, ??)) as order_status", [`purchase.${purchases.STATUS}`, `sale.${sales.STATUS}`])
+      )
+      .groupBy(`${TABLES.PAYMENT_RECEIPT}.id`);
+
+  const attachAllocations = async (rows) => {
+    const receiptIds = rows.map((r) => r.id);
+    if (receiptIds.length > 0) {
+      const rawAllocations = await joinSupplierOrder(db(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS} as a`), "a")
+        .select("a.*", `supplier_order.${costLog.ID_ORDER} as supplier_order_code`)
+        .whereIn(`a.${allocations.RECEIPT_ID}`, receiptIds)
+        .orderBy(`a.${allocations.ID}`, "asc");
+
+      const allocMap = {};
+      for (const alloc of rawAllocations) {
+        if (!allocMap[alloc.receipt_id]) {
+          allocMap[alloc.receipt_id] = [];
+        }
+        allocMap[alloc.receipt_id].push({
+          id: Number(alloc.id),
+          receipt_id: Number(alloc.receipt_id),
+          allocation_type: alloc.allocation_type,
+          target_code: alloc.target_code,
+          supplier_order_code: alloc.supplier_order_code,
+          amount: Number(alloc.amount || 0),
+          remaining_balance: Number(alloc.remaining_balance || 0),
+          note: alloc.note,
+          created_by: alloc.created_by,
+          created_at: alloc.created_at,
+        });
+      }
+
+      for (const item of rows) {
+        item.entry_source = "RECEIPT";
+        item.allocations = allocMap[item.id] || [];
+        item.allocation_count = item.allocations.length;
+        item.total_allocated = item.allocations.reduce((sum, a) => sum + a.amount, 0);
+      }
+    } else {
+      for (const item of rows) {
+        item.entry_source = "RECEIPT";
+        item.allocations = [];
+        item.allocation_count = 0;
+        item.total_allocated = 0;
+      }
+    }
+  };
+
+  // 2A. Tab "other": hợp nhất Biên lai ngân hàng (applyOtherTabFilter) + Chi thủ công (store_profit_expenses chưa gắn biên lai)
+  if (tab === "other") {
+    const trimmedSearch = search ? String(search).trim() : "";
+
+    const receiptKeysQuery = getReceiptTable()
+      .where(applyOtherTabFilter)
+      .select(
+        db.raw("'RECEIPT'::text as entry_source"),
+        db.raw(`COALESCE(${TABLES.PAYMENT_RECEIPT}.payment_date, ${TABLES.PAYMENT_RECEIPT}.created_at)::timestamptz as sort_date`),
+        `${TABLES.PAYMENT_RECEIPT}.id as row_id`
+      );
+
+    if (type === "in") {
+      receiptKeysQuery.where(`${TABLES.PAYMENT_RECEIPT}.transfer_type`, "in");
+    } else if (type === "out") {
+      receiptKeysQuery.where(`${TABLES.PAYMENT_RECEIPT}.transfer_type`, "out");
+    }
+    if (matched === "yes") {
+      receiptKeysQuery.where(`${TABLES.PAYMENT_RECEIPT}.status`, "!=", RECEIPT_STATUS.UNALLOCATED);
+    } else if (matched === "no") {
+      receiptKeysQuery.where(`${TABLES.PAYMENT_RECEIPT}.status`, RECEIPT_STATUS.UNALLOCATED);
+    }
+    if (trimmedSearch) {
+      const s = `%${trimmedSearch}%`;
+      receiptKeysQuery.where((b) => {
+        b.whereILike(`${TABLES.PAYMENT_RECEIPT}.sender`, s)
+          .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.sender_number`, s)
+          .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.receiver`, s)
+          .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.reference_code`, s)
+          .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.sepay_transaction_id`, s)
+          .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.note`, s)
+          .orWhereExists(function () {
+            this.select(db.raw("1"))
+              .from(TABLES.PAYMENT_RECEIPT_ALLOCATIONS)
+              .whereRaw(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.receipt_id = ${TABLES.PAYMENT_RECEIPT}.id`)
+              .andWhere((sub) => {
+                sub
+                  .whereILike(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.target_code`, s)
+                  .orWhereILike(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.note`, s);
+              });
+          });
+      });
+    }
+
+    const includeManual = type !== "in" && matched !== "no";
+    let mergedQuery = receiptKeysQuery;
+
+    if (includeManual) {
+      const manualKeysQuery = db(TABLES.STORE_PROFIT_EXPENSES)
+        .leftJoin(
+          TABLES.FINANCIAL_ACCOUNTS,
+          `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.SHOP_BANK_ACCOUNT_ID}`,
+          `${TABLES.FINANCIAL_ACCOUNTS}.id`
+        )
+        .whereNull(`${TABLES.STORE_PROFIT_EXPENSES}.${expenses.PAYMENT_RECEIPT_ID}`)
+        .select(
+          db.raw("'MANUAL_EXPENSE'::text as entry_source"),
+          db.raw(
+            `CASE
+              WHEN TO_CHAR(${TABLES.STORE_PROFIT_EXPENSES}.${expenses.CREATED_AT} AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
+                 = TO_CHAR(${TABLES.STORE_PROFIT_EXPENSES}.${expenses.EXPENSE_DATE}, 'YYYY-MM-DD')
+              THEN ${TABLES.STORE_PROFIT_EXPENSES}.${expenses.CREATED_AT}::timestamptz
+              ELSE (${TABLES.STORE_PROFIT_EXPENSES}.${expenses.EXPENSE_DATE}::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+            END as sort_date`
+          ),
+          `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.ID} as row_id`
+        );
+
+      if (trimmedSearch) {
+        const s = `%${trimmedSearch}%`;
+        manualKeysQuery.where((b) => {
+          b.whereILike(`${TABLES.STORE_PROFIT_EXPENSES}.${expenses.REASON}`, s)
+            .orWhereILike(`${TABLES.STORE_PROFIT_EXPENSES}.${expenses.LINKED_ORDER_CODE}`, s)
+            .orWhereILike(`${TABLES.FINANCIAL_ACCOUNTS}.label`, s)
+            .orWhereILike(`${TABLES.FINANCIAL_ACCOUNTS}.account_number`, s)
+            .orWhereILike(`${TABLES.FINANCIAL_ACCOUNTS}.bank_short_code`, s);
+        });
+      }
+
+      mergedQuery = receiptKeysQuery.unionAll([manualKeysQuery]);
+    }
+
+    const [totalRow, pageKeys] = await Promise.all([
+      db.from(mergedQuery.clone().as("merged_count")).count("* as count").first(),
+      db
+        .from(mergedQuery.clone().as("merged_rows"))
+        .orderBy("sort_date", "desc")
+        .orderBy("row_id", "desc")
+        .limit(limitNum)
+        .offset(offset),
+    ]);
+
+    const filteredTotal = Number(totalRow?.count || 0);
+    const receiptIds = pageKeys.filter((k) => k.entry_source === "RECEIPT").map((k) => Number(k.row_id));
+    const manualIds = pageKeys.filter((k) => k.entry_source === "MANUAL_EXPENSE").map((k) => Number(k.row_id));
+
+    const [receiptRows, manualRows] = await Promise.all([
+      receiptIds.length > 0
+        ? buildBaseReceiptQuery().whereIn(`${TABLES.PAYMENT_RECEIPT}.id`, receiptIds)
+        : Promise.resolve([]),
+      manualIds.length > 0
+        ? db(TABLES.STORE_PROFIT_EXPENSES)
+            .leftJoin(
+              TABLES.FINANCIAL_ACCOUNTS,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.SHOP_BANK_ACCOUNT_ID}`,
+              `${TABLES.FINANCIAL_ACCOUNTS}.id`
+            )
+            .whereIn(`${TABLES.STORE_PROFIT_EXPENSES}.${expenses.ID}`, manualIds)
+            .select(
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.ID} as id`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.AMOUNT} as amount`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.REASON} as reason`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.EXPENSE_TYPE} as expense_type`,
+              db.raw(`TO_CHAR(${TABLES.STORE_PROFIT_EXPENSES}.${expenses.EXPENSE_DATE}, 'YYYY-MM-DD') as expense_date`),
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.LINKED_ORDER_CODE} as linked_order_code`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.EXPENSE_META} as expense_meta`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.SHOP_BANK_ACCOUNT_ID} as shop_bank_account_id`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.STATUS} as status`,
+              `${TABLES.STORE_PROFIT_EXPENSES}.${expenses.CREATED_AT} as created_at`,
+              `${TABLES.FINANCIAL_ACCOUNTS}.label as bank_account_label`,
+              `${TABLES.FINANCIAL_ACCOUNTS}.account_number as bank_account_number`,
+              `${TABLES.FINANCIAL_ACCOUNTS}.bank_short_code as bank_short_code`,
+              `${TABLES.FINANCIAL_ACCOUNTS}.bank_display_name as bank_display_name`,
+              `${TABLES.FINANCIAL_ACCOUNTS}.account_scope as bank_account_scope`
+            )
+        : Promise.resolve([]),
+    ]);
+
+    await attachAllocations(receiptRows);
+
+    const receiptMap = new Map(receiptRows.map((r) => [Number(r.id), r]));
+    const manualMap = new Map(
+      manualRows.map((r) => {
+        const isExternal = ["external_import", "mavn_import"].includes(r.expense_type);
+        const amountNum = Number(r.amount || 0);
+        return [
+          Number(r.id),
+          {
+            id: Number(r.id),
+            entry_source: "MANUAL_EXPENSE",
+            id_order: r.linked_order_code || null,
+            payment_date: r.expense_date,
+            amount: amountNum,
+            unallocated_amount: 0,
+            status: "ALLOCATED",
+            sender: "",
+            receiver: r.bank_short_code || r.bank_account_label || "Tiền mặt / Ví CN",
+            gateway: r.bank_short_code || r.bank_account_label || "Thủ công",
+            reference_code: r.linked_order_code || "",
+            sepay_transaction_id: "",
+            transfer_type: "out",
+            note: r.reason || "",
+            allocation_type: isExternal ? "EXTERNAL_IMPORT" : "MONTHLY_EXPENSE",
+            alloc_note: null,
+            order_customer: null,
+            order_status: null,
+            allocations: [],
+            allocation_count: 0,
+            total_allocated: amountNum,
+            manual_expense: {
+              id: Number(r.id),
+              amount: amountNum,
+              reason: r.reason || "",
+              expenseType: r.expense_type,
+              expenseDate: r.expense_date,
+              linkedOrderCode: r.linked_order_code || null,
+              expenseMeta: typeof r.expense_meta === "string" ? JSON.parse(r.expense_meta) : r.expense_meta,
+              paymentReceiptId: null,
+              shopBankAccountId: r.shop_bank_account_id ? Number(r.shop_bank_account_id) : null,
+              bankAccountLabel: r.bank_account_label || null,
+              bankAccountNumber: r.bank_account_number || null,
+              bankShortCode: r.bank_short_code || null,
+              bankDisplayName: r.bank_display_name || null,
+              bankAccountScope: r.bank_account_scope || null,
+              receiptReferenceCode: null,
+              status: r.status,
+              createdAt: r.created_at,
+            },
+          },
+        ];
+      })
+    );
+
+    const data = pageKeys
+      .map((k) =>
+        k.entry_source === "MANUAL_EXPENSE"
+          ? manualMap.get(Number(k.row_id))
+          : receiptMap.get(Number(k.row_id))
+      )
+      .filter(Boolean);
+
+    return {
+      data,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        totalOrders: filteredTotal,
+        totalPages: Math.ceil(filteredTotal / limitNum) || 1,
+      },
+      tabCounts,
+      stats,
+    };
+  }
+
+  // 2B. Truy vấn danh sách biên lai cho các tab còn lại (orders, unlisted, all)
+  let query = buildBaseReceiptQuery();
 
   // Lọc theo Tab
   if (tab === "orders") {
     query = query.where(applyOrdersTabFilter);
-  } else if (tab === "other") {
-    query = query.where(applyOtherTabFilter);
   } else if (tab === "unlisted") {
     query = query.where(applyUnlistedTabFilter);
   }
@@ -174,6 +431,7 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
       b.whereILike(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS}.target_code`, s)
        .orWhereILike(`supplier_order.${costLog.ID_ORDER}`, s)
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.sender`, s)
+       .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.sender_number`, s)
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.reference_code`, s)
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.sepay_transaction_id`, s)
        .orWhereILike(`${TABLES.PAYMENT_RECEIPT}.note`, s)
@@ -185,7 +443,6 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
   // Count filtered total
   const countQuery = getReceiptTable();
   if (tab === "orders") countQuery.where(applyOrdersTabFilter);
-  else if (tab === "other") countQuery.where(applyOtherTabFilter);
   else if (tab === "unlisted") countQuery.where(applyUnlistedTabFilter);
 
   const [totalCountRes] = await countQuery.count("id as count");
@@ -196,45 +453,7 @@ async function getInvoices({ page = 1, limit = 20, search = "", tab = "all", typ
     .limit(limitNum)
     .offset(offset);
 
-  // 3. Đính kèm danh sách phân bổ con (allocations) cho từng biên lai để phục vụ dropdown list
-  const receiptIds = data.map((r) => r.id);
-  if (receiptIds.length > 0) {
-    const rawAllocations = await joinSupplierOrder(db(`${TABLES.PAYMENT_RECEIPT_ALLOCATIONS} as a`), "a")
-      .select("a.*", `supplier_order.${costLog.ID_ORDER} as supplier_order_code`)
-      .whereIn(`a.${allocations.RECEIPT_ID}`, receiptIds)
-      .orderBy(`a.${allocations.ID}`, "asc");
-
-    const allocMap = {};
-    for (const alloc of rawAllocations) {
-      if (!allocMap[alloc.receipt_id]) {
-        allocMap[alloc.receipt_id] = [];
-      }
-      allocMap[alloc.receipt_id].push({
-        id: Number(alloc.id),
-        receipt_id: Number(alloc.receipt_id),
-        allocation_type: alloc.allocation_type,
-        target_code: alloc.target_code,
-        supplier_order_code: alloc.supplier_order_code,
-        amount: Number(alloc.amount || 0),
-        remaining_balance: Number(alloc.remaining_balance || 0),
-        note: alloc.note,
-        created_by: alloc.created_by,
-        created_at: alloc.created_at,
-      });
-    }
-
-    for (const item of data) {
-      item.allocations = allocMap[item.id] || [];
-      item.allocation_count = item.allocations.length;
-      item.total_allocated = item.allocations.reduce((sum, a) => sum + a.amount, 0);
-    }
-  } else {
-    for (const item of data) {
-      item.allocations = [];
-      item.allocation_count = 0;
-      item.total_allocated = 0;
-    }
-  }
+  await attachAllocations(data);
 
   return {
     data,

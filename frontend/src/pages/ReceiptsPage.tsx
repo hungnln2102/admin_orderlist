@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import ReactDOM from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   Receipt,
   CheckCircle2,
@@ -39,8 +40,14 @@ import {
   type TabSwitcherItem,
 } from "@/shared/components";
 import { useRealtimeEvent } from "@/shared/context/RealtimeContext";
+import { useNotification } from "@/shared/context/NotificationContext";
 import { formatCurrency, formatNumber } from "@/shared/utils";
 import type { AllocationType } from "../features/invoices/components/AllocateReceiptModal";
+import type {
+  ExpenseFormData,
+  PaymentAccount,
+  StoreExpenseItem,
+} from "../features/external-imports/types";
 
 const AllocateReceiptModal = lazy(() =>
   import("../features/invoices/components/AllocateReceiptModal").then((m) => ({
@@ -55,6 +62,21 @@ const CreateReceiptModal = lazy(() =>
 const PendingBatchesModal = lazy(() =>
   import("../features/invoices/components/PendingBatchesModal").then((m) => ({
     default: m.PendingBatchesModal,
+  }))
+);
+const ExternalImportCreateModal = lazy(() =>
+  import("../features/external-imports/components/ExternalImportCreateModal").then((m) => ({
+    default: m.ExternalImportCreateModal,
+  }))
+);
+const ExternalImportEditModal = lazy(() =>
+  import("../features/external-imports/components/ExternalImportEditModal").then((m) => ({
+    default: m.ExternalImportEditModal,
+  }))
+);
+const ExternalImportDetailModal = lazy(() =>
+  import("../features/external-imports/components/ExternalImportDetailModal").then((m) => ({
+    default: m.ExternalImportDetailModal,
   }))
 );
 
@@ -73,12 +95,15 @@ interface InvoiceAllocation {
 
 interface InvoiceReceipt {
   id: number;
+  entry_source?: "RECEIPT" | "MANUAL_EXPENSE";
+  manual_expense?: StoreExpenseItem | null;
   id_order: string | null;
   payment_date: string;
   amount: number;
   unallocated_amount?: string | number;
   status?: string;
   sender: string;
+  sender_number?: string | null;
   receiver: string;
   gateway: string;
   reference_code: string;
@@ -112,6 +137,30 @@ const allocationTypeLabels: Readonly<Record<string, string>> = {
 };
 
 function renderAllocationLabel(receipt: InvoiceReceipt) {
+  if (receipt.entry_source === "MANUAL_EXPENSE" && receipt.manual_expense) {
+    const isExternal = ["external_import", "mavn_import"].includes(
+      receipt.manual_expense.expenseType
+    );
+    return (
+      <div className="flex items-center gap-1.5 min-w-0">
+        <span
+          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold shrink-0 ${
+            isExternal
+              ? "border-sky-400/25 bg-sky-500/12 text-sky-200"
+              : "border-amber-400/25 bg-amber-500/12 text-amber-200"
+          }`}
+        >
+          {isExternal ? "Nhập ngoài luồng" : "Chi phí tháng"}
+        </span>
+        {receipt.manual_expense.linkedOrderCode && (
+          <span className="rounded-md border border-sky-400/20 bg-[#070C17] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-sky-300 truncate">
+            {receipt.manual_expense.linkedOrderCode}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   const note = receipt.alloc_note?.trim();
   const webhookSupplier = note?.match(
     /^Tất toán công nợ NCC từ WEBHOOK: (NCC\d+) \| settledDebt=\S+ \| bankPaidAmount=\S+ \| suffixAmount=\S+$/
@@ -231,7 +280,15 @@ const IN_DROPDOWN_OPTIONS: DropdownAllocationOption[] = [
 type TabType = "orders" | "unlisted" | "other";
 
 export const ReceiptsPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TabType>("orders");
+  const notify = useNotification();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const activeTab: TabType =
+    rawTab === "unlisted"
+      ? "unlisted"
+      : rawTab === "other" || rawTab === "expenses"
+        ? "other"
+        : "orders";
   const [receipts, setReceipts] = useState<InvoiceReceipt[]>([]);
   const [tabCounts, setTabCounts] = useState<TabCounts>({
     orders: 0,
@@ -270,6 +327,41 @@ export const ReceiptsPage: React.FC = () => {
   const allocMenuRef = useRef<HTMLDivElement | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [isPendingBatchesOpen, setIsPendingBatchesOpen] = useState<boolean>(false);
+
+  // Manual expense CRUD state (integrated directly into "Chi phí & ngoài luồng" table)
+  const [expenseAccounts, setExpenseAccounts] = useState<PaymentAccount[]>([]);
+  const [expenseCreateOpen, setExpenseCreateOpen] = useState<boolean>(false);
+  const [expenseEditOpen, setExpenseEditOpen] = useState<boolean>(false);
+  const [expenseDetailOpen, setExpenseDetailOpen] = useState<boolean>(false);
+  const [activeManualExpense, setActiveManualExpense] = useState<StoreExpenseItem | null>(null);
+  const [expenseSubmitting, setExpenseSubmitting] = useState<boolean>(false);
+  const [expenseFormData, setExpenseFormData] = useState<ExpenseFormData>({
+    amount: "",
+    expense_type: "external_import",
+    expense_date: new Date().toISOString().split("T")[0],
+    reason: "",
+    linked_order_code: "",
+    shop_bank_account_id: "",
+  });
+
+  const fetchExpenseAccounts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/store-profit-expenses/accounts");
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json.success && json.items) {
+        setExpenseAccounts(json.items);
+      }
+    } catch (err) {
+      console.error("Lỗi khi tải danh sách tài khoản chi:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "other" && expenseAccounts.length === 0) {
+      void fetchExpenseAccounts();
+    }
+  }, [activeTab, expenseAccounts.length, fetchExpenseAccounts]);
 
   useEffect(() => {
     if (!openAllocMenu) return;
@@ -341,6 +433,11 @@ export const ReceiptsPage: React.FC = () => {
 
   const handleOpenDetail = (receipt: InvoiceReceipt) => {
     setOpenAllocMenu(null);
+    if (receipt.entry_source === "MANUAL_EXPENSE" && receipt.manual_expense) {
+      setActiveManualExpense(receipt.manual_expense);
+      setExpenseDetailOpen(true);
+      return;
+    }
     setSelectedReceipt(receipt);
     setIsDetailDrawerOpen(true);
   };
@@ -390,8 +487,17 @@ export const ReceiptsPage: React.FC = () => {
       // Đồng bộ biên lai đang mở trong SlideOverDrawer nếu dữ liệu mới cập nhật
       setSelectedReceipt((prev) => {
         if (!prev) return prev;
-        const fresh = rows.find((r) => r.id === prev.id);
+        const fresh = rows.find(
+          (r) => (r.entry_source || "RECEIPT") === "RECEIPT" && r.id === prev.id
+        );
         return fresh || prev;
+      });
+      setActiveManualExpense((prev) => {
+        if (!prev) return prev;
+        const fresh = rows.find(
+          (r) => r.entry_source === "MANUAL_EXPENSE" && r.id === prev.id
+        );
+        return fresh?.manual_expense || prev;
       });
     } catch (err) {
       console.error("Lỗi khi tải biên lai:", err);
@@ -412,9 +518,167 @@ export const ReceiptsPage: React.FC = () => {
   );
 
   const handleTabChange = (tab: TabType) => {
-    setActiveTab(tab);
     setOpenAllocMenu(null);
-    resetPage();
+    const next = new URLSearchParams(searchParams);
+    next.delete("page");
+    next.delete("view");
+    if (tab === "orders") {
+      next.delete("tab");
+    } else {
+      next.set("tab", tab);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const openManualExpenseCreate = () => {
+    if (expenseAccounts.length === 0) {
+      void fetchExpenseAccounts();
+    }
+    const defaultAcc = expenseAccounts.find((a) => a.isDefault);
+    setExpenseFormData({
+      amount: "",
+      expense_type: "external_import",
+      expense_date: new Date().toISOString().split("T")[0],
+      reason: "",
+      linked_order_code: "",
+      shop_bank_account_id: defaultAcc ? String(defaultAcc.id) : "",
+    });
+    setExpenseCreateOpen(true);
+  };
+
+  const openManualExpenseEdit = (item: StoreExpenseItem) => {
+    if (expenseAccounts.length === 0) {
+      void fetchExpenseAccounts();
+    }
+    setActiveManualExpense(item);
+    setExpenseFormData({
+      amount: item.amount.toLocaleString("vi-VN"),
+      expense_type: ["external_import", "mavn_import"].includes(item.expenseType)
+        ? "external_import"
+        : "monthly_expense",
+      expense_date: item.expenseDate,
+      reason: item.reason || "",
+      linked_order_code: item.linkedOrderCode || "",
+      shop_bank_account_id: item.shopBankAccountId ? String(item.shopBankAccountId) : "",
+    });
+    setExpenseEditOpen(true);
+  };
+
+  const handleManualExpenseCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountNum = Number(expenseFormData.amount.replace(/\D/g, "")) || 0;
+    if (amountNum <= 0) {
+      notify.error("Vui lòng nhập số tiền hợp lệ (> 0 ₫)", "Lỗi Form");
+      return;
+    }
+    if (!expenseFormData.reason.trim()) {
+      notify.error("Vui lòng nhập lý do / diễn giải chi phí", "Lỗi Form");
+      return;
+    }
+
+    setExpenseSubmitting(true);
+    try {
+      const res = await fetch("/api/store-profit-expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: amountNum,
+          expense_type: expenseFormData.expense_type,
+          expense_date: expenseFormData.expense_date,
+          reason: expenseFormData.reason.trim(),
+          linked_order_code: expenseFormData.linked_order_code.trim() || null,
+          shop_bank_account_id: expenseFormData.shop_bank_account_id
+            ? Number(expenseFormData.shop_bank_account_id)
+            : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Tạo bản ghi thất bại");
+      }
+
+      notify.success("Đã ghi nhận khoản chi thủ công thành công!", "Thành Công");
+      setExpenseCreateOpen(false);
+      void fetchExpenseAccounts();
+      void fetchInvoices();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Lỗi khi tạo chi phí";
+      notify.error(msg, "Thất Bại");
+    } finally {
+      setExpenseSubmitting(false);
+    }
+  };
+
+  const handleManualExpenseEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeManualExpense) return;
+    const amountNum = Number(expenseFormData.amount.replace(/\D/g, "")) || 0;
+    if (amountNum <= 0) {
+      notify.error("Số tiền phải lớn hơn 0 ₫", "Lỗi Form");
+      return;
+    }
+
+    setExpenseSubmitting(true);
+    try {
+      const res = await fetch(`/api/store-profit-expenses/${activeManualExpense.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: amountNum,
+          expense_type: expenseFormData.expense_type,
+          expense_date: expenseFormData.expense_date,
+          reason: expenseFormData.reason.trim(),
+          linked_order_code: expenseFormData.linked_order_code.trim() || null,
+          shop_bank_account_id: expenseFormData.shop_bank_account_id
+            ? Number(expenseFormData.shop_bank_account_id)
+            : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Cập nhật thất bại");
+      }
+
+      notify.success("Đã cập nhật bản ghi chi thủ công!", "Thành Công");
+      setExpenseEditOpen(false);
+      void fetchExpenseAccounts();
+      void fetchInvoices();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Lỗi khi cập nhật chi phí";
+      notify.error(msg, "Thất Bại");
+    } finally {
+      setExpenseSubmitting(false);
+    }
+  };
+
+  const handleManualExpenseDelete = (item: StoreExpenseItem) => {
+    notify.confirm({
+      title: "Xác Nhận Xóa Chi Phí",
+      message: `Xác nhận xóa bản ghi chi phí "${item.reason}" (${item.amount.toLocaleString("vi-VN")} ₫)?`,
+      confirmText: "Xóa Bản Ghi",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/store-profit-expenses/${item.id}`, {
+            method: "DELETE",
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || "Xóa thất bại");
+          }
+
+          notify.success("Đã xóa bản ghi chi phí thành công!", "Đã Xóa");
+          if (activeManualExpense?.id === item.id) {
+            setExpenseDetailOpen(false);
+          }
+          void fetchExpenseAccounts();
+          void fetchInvoices();
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : "Lỗi khi xóa chi phí";
+          notify.error(msg, "Thất Bại");
+        }
+      },
+    });
   };
 
   const handleSearchChange = (value: string) => {
@@ -424,6 +688,10 @@ export const ReceiptsPage: React.FC = () => {
 
   const formatDate = (dateStr?: string) => {
     if (!dateStr) return "—";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const [y, m, d] = dateStr.split("-");
+      return `${d}/${m}/${y}`;
+    }
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     const day = String(d.getDate()).padStart(2, "0");
@@ -557,18 +825,31 @@ export const ReceiptsPage: React.FC = () => {
               className="w-full sm:max-w-md"
             />
 
-            <SegmentedControl
-              value={typeFilter}
-              onChange={(val) => {
-                setTypeFilter(val);
-                resetPage();
-              }}
-              options={[
-                { value: "all", label: "Tất cả", accent: "sky" },
-                { value: "in", label: "Tiền vào", accent: "emerald" },
-                { value: "out", label: "Tiền ra", accent: "rose" },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              {activeTab === "other" && (
+                <button
+                  type="button"
+                  onClick={openManualExpenseCreate}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:border-amber-400/55 hover:bg-amber-500/25 active:scale-95 cursor-pointer"
+                >
+                  <PackagePlus className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Ghi nhận chi thủ công</span>
+                </button>
+              )}
+
+              <SegmentedControl
+                value={typeFilter}
+                onChange={(val) => {
+                  setTypeFilter(val);
+                  resetPage();
+                }}
+                options={[
+                  { value: "all", label: "Tất cả", accent: "sky" },
+                  { value: "in", label: "Tiền vào", accent: "emerald" },
+                  { value: "out", label: "Tiền ra", accent: "rose" },
+                ]}
+              />
+            </div>
           </div>
         </div>
 
@@ -626,11 +907,14 @@ export const ReceiptsPage: React.FC = () => {
                     ? receipt.note || "—"
                     : receipt.sender || "Giao dịch chuyển khoản";
 
-              const isSelected = isDetailDrawerOpen && selectedReceipt?.id === receipt.id;
+              const isManual = receipt.entry_source === "MANUAL_EXPENSE";
+              const isSelected = isManual
+                ? expenseDetailOpen && activeManualExpense?.id === receipt.id
+                : isDetailDrawerOpen && selectedReceipt?.id === receipt.id;
 
               return (
                 <div
-                  key={`mobile-rec-${receipt.id}`}
+                  key={`mobile-${receipt.entry_source || "RECEIPT"}-${receipt.id}`}
                   onClick={() => handleOpenDetail(receipt)}
                   className={`rounded-2xl border p-3.5 transition-all active:scale-[0.99] cursor-pointer space-y-2.5 ${
                     isSelected
@@ -656,10 +940,17 @@ export const ReceiptsPage: React.FC = () => {
                   </div>
 
                   {/* Line 2: Customer / Partner & Timestamp */}
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-semibold text-slate-100" title={primaryParty}>
-                      {primaryParty}
-                    </span>
+                  <div className="flex items-start justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-slate-100" title={primaryParty}>
+                        {primaryParty}
+                      </div>
+                      {activeTab !== "other" && receipt.sender_number && (
+                        <div className="truncate font-mono text-[10.5px] text-slate-400">
+                          STK: {receipt.sender_number}
+                        </div>
+                      )}
+                    </div>
                     <span className="shrink-0 font-mono text-[10.5px] text-slate-400 tabular-nums">
                       {formatDate(receipt.payment_date)}
                     </span>
@@ -693,10 +984,24 @@ export const ReceiptsPage: React.FC = () => {
 
                   {/* Line 4: Allocation count badge & Quick Allocate button */}
                   <div className="flex items-center justify-between gap-2 border-t border-sky-400/[0.10] pt-2">
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-sky-400/15 bg-[#0B1324] px-2 py-0.5 text-[10.5px] font-semibold text-slate-300">
-                      <GitBranch className="h-3 w-3 text-sky-400" />
-                      <span>{receipt.allocation_count || (activeTab === "unlisted" ? 0 : 1)} mục phân bổ</span>
-                    </span>
+                    {isManual ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/25 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200">
+                        <PackagePlus className="h-3 w-3 text-amber-300" />
+                        <span>
+                          Thủ công ·{" "}
+                          {receipt.manual_expense?.shopBankAccountId
+                            ? receipt.manual_expense.bankAccountScope === "SHOP"
+                              ? "TK Shop"
+                              : "Ví CN"
+                            : "Tiền mặt"}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-sky-400/15 bg-[#0B1324] px-2 py-0.5 text-[10.5px] font-semibold text-slate-300">
+                        <GitBranch className="h-3 w-3 text-sky-400" />
+                        <span>{receipt.allocation_count || (activeTab === "unlisted" ? 0 : 1)} mục phân bổ</span>
+                      </span>
+                    )}
 
                     {(activeTab === "unlisted" || unallocatedAmount > 0) && (
                       <button
@@ -735,8 +1040,8 @@ export const ReceiptsPage: React.FC = () => {
                     <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[140px]">
                       SỐ TIỀN
                     </th>
-                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[130px] text-center">
-                      PHÂN BỔ
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[150px] text-center">
+                      PHÂN BỔ / NGUỒN
                     </th>
                     <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[180px]">
                       NGƯỜI GỬI
@@ -773,8 +1078,8 @@ export const ReceiptsPage: React.FC = () => {
                     <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[140px]">
                       SỐ TIỀN
                     </th>
-                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[130px] text-center">
-                      PHÂN BỔ
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[150px] text-center">
+                      PHÂN BỔ / NGUỒN
                     </th>
                     <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[210px]">
                       NỘI DUNG
@@ -812,12 +1117,15 @@ export const ReceiptsPage: React.FC = () => {
                 </tr>
               ) : (
                 receipts.map((receipt) => {
+                  const isManual = receipt.entry_source === "MANUAL_EXPENSE";
                   const isOut = receipt.transfer_type === "out";
                   const unallocatedAmount = Number(receipt.unallocated_amount || 0);
                   const isPartial =
                     receipt.status === "PARTIALLY_ALLOCATED" ||
                     Boolean(receipt.allocation_count && receipt.allocation_count > 0);
-                  const isSelected = isDetailDrawerOpen && selectedReceipt?.id === receipt.id;
+                  const isSelected = isManual
+                    ? expenseDetailOpen && activeManualExpense?.id === receipt.id
+                    : isDetailDrawerOpen && selectedReceipt?.id === receipt.id;
 
                   const cellBase = isSelected
                     ? "bg-[#162440] border-sky-400/45 shadow-[inset_0_1px_0_rgba(148,184,242,0.18)]"
@@ -848,8 +1156,15 @@ export const ReceiptsPage: React.FC = () => {
                   const renderColumn4 = () => {
                     if (activeTab === "orders") {
                       return (
-                        <div className="font-semibold text-slate-100 truncate max-w-[240px]">
-                          {receipt.order_customer || receipt.sender || "Khách hàng ngân hàng"}
+                        <div className="truncate max-w-[240px]">
+                          <div className="font-semibold text-slate-100 truncate">
+                            {receipt.order_customer || receipt.sender || "Khách hàng ngân hàng"}
+                          </div>
+                          {receipt.sender_number && (
+                            <div className="text-[11px] text-slate-400 font-mono truncate">
+                              STK: {receipt.sender_number}
+                            </div>
+                          )}
                         </div>
                       );
                     }
@@ -870,6 +1185,11 @@ export const ReceiptsPage: React.FC = () => {
                         <div className="font-semibold text-slate-100 truncate">
                           {receipt.sender || "Giao dịch chuyển khoản"}
                         </div>
+                        {receipt.sender_number && (
+                          <div className="text-[11px] text-sky-300/80 font-mono truncate">
+                            STK: {receipt.sender_number}
+                          </div>
+                        )}
                         {receipt.note && (
                           <div className="text-[11px] text-slate-400 font-mono truncate">
                             {receipt.note}
@@ -881,7 +1201,7 @@ export const ReceiptsPage: React.FC = () => {
 
                   return (
                     <tr
-                      key={receipt.id}
+                      key={`${receipt.entry_source || "RECEIPT"}-${receipt.id}`}
                       onClick={() => handleOpenDetail(receipt)}
                       className="group cursor-pointer transition-colors"
                     >
@@ -953,31 +1273,53 @@ export const ReceiptsPage: React.FC = () => {
                         <td
                           className={`py-3.5 px-4 border-y text-center whitespace-nowrap transition-colors ${cellBase}`}
                         >
-                          <div className="inline-flex items-center justify-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                                (receipt.allocation_count || 0) > 1
-                                  ? "bg-purple-500/15 text-purple-200 border-purple-400/30"
-                                  : "bg-[#0B1324] text-slate-300 border-sky-400/15"
-                              }`}
-                            >
-                              <span>{receipt.allocation_count || 1} mục</span>
-                            </span>
-                            {unallocatedAmount > 0 && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleAllocMenu(receipt, e.currentTarget);
-                                }}
-                                title="Phân bổ số dư còn lại"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/12 hover:bg-sky-500/22 text-sky-200 border border-sky-400/30 text-[11px] font-semibold transition cursor-pointer active:scale-95"
+                          {isManual && receipt.manual_expense ? (
+                            <div className="inline-flex items-center justify-center gap-1">
+                              <span
+                                className={`rounded-md border px-2 py-0.5 text-[10.5px] font-bold ${
+                                  receipt.manual_expense.shopBankAccountId &&
+                                  receipt.manual_expense.bankAccountScope === "SHOP"
+                                    ? "border-indigo-400/30 bg-indigo-500/15 text-indigo-200"
+                                    : "border-amber-400/25 bg-amber-500/10 text-amber-200"
+                                }`}
                               >
-                                <span>+ Dư</span>
-                                <ChevronDown className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
+                                {receipt.manual_expense.shopBankAccountId
+                                  ? receipt.manual_expense.bankAccountScope === "SHOP"
+                                    ? "TK Shop"
+                                    : "Ví CN"
+                                  : "Tiền mặt"}
+                              </span>
+                              <span className="rounded-md border border-slate-700/70 bg-[#0B1324] px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                                Thủ công
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                  (receipt.allocation_count || 0) > 1
+                                    ? "bg-purple-500/15 text-purple-200 border-purple-400/30"
+                                    : "bg-[#0B1324] text-slate-300 border-sky-400/15"
+                                }`}
+                              >
+                                <span>{receipt.allocation_count || 1} mục</span>
+                              </span>
+                              {unallocatedAmount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleToggleAllocMenu(receipt, e.currentTarget);
+                                  }}
+                                  title="Phân bổ số dư còn lại"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/12 hover:bg-sky-500/22 text-sky-200 border border-sky-400/30 text-[11px] font-semibold transition cursor-pointer active:scale-95"
+                                >
+                                  <span>+ Dư</span>
+                                  <ChevronDown className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
                       )}
 
@@ -1119,6 +1461,11 @@ export const ReceiptsPage: React.FC = () => {
                       selectedReceipt.receiver ||
                       "—"}
                   </div>
+                  {selectedReceipt.sender_number && (
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-400 truncate">
+                      STK: {selectedReceipt.sender_number}
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-sky-400/[0.10] bg-[#0B1324] px-3 py-2">
@@ -1398,6 +1745,44 @@ export const ReceiptsPage: React.FC = () => {
             isOpen={isPendingBatchesOpen}
             onClose={() => setIsPendingBatchesOpen(false)}
             onRefresh={fetchInvoices}
+          />
+        )}
+
+        {expenseCreateOpen && (
+          <ExternalImportCreateModal
+            isOpen={expenseCreateOpen}
+            onClose={() => setExpenseCreateOpen(false)}
+            onSubmit={handleManualExpenseCreateSubmit}
+            formData={expenseFormData}
+            setFormData={setExpenseFormData}
+            accounts={expenseAccounts}
+            submitting={expenseSubmitting}
+            formatVND={formatCurrency}
+          />
+        )}
+
+        {expenseEditOpen && (
+          <ExternalImportEditModal
+            isOpen={expenseEditOpen}
+            onClose={() => setExpenseEditOpen(false)}
+            onSubmit={handleManualExpenseEditSubmit}
+            activeItem={activeManualExpense}
+            formData={expenseFormData}
+            setFormData={setExpenseFormData}
+            accounts={expenseAccounts}
+            submitting={expenseSubmitting}
+            formatVND={formatCurrency}
+          />
+        )}
+
+        {expenseDetailOpen && (
+          <ExternalImportDetailModal
+            isOpen={expenseDetailOpen}
+            onClose={() => setExpenseDetailOpen(false)}
+            activeItem={activeManualExpense}
+            formatVND={formatCurrency}
+            onEdit={openManualExpenseEdit}
+            onDelete={handleManualExpenseDelete}
           />
         )}
       </Suspense>

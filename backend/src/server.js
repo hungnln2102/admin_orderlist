@@ -182,6 +182,7 @@ app.use("/api/invoices", require("@/domains/invoices/routes"));
 app.use("/api/credits", require("@/domains/credits/routes"));
 app.use("/api/wallets", require("@/domains/wallets/routes"));
 app.use("/api/system", require("@/domains/system/routes"));
+app.use("/api/sepay-browser", require("@/domains/sepay-browser/routes"));
 app.use("/api/dashboard", require("@/domains/dashboard/routes"));
 app.use("/api/warehouse", require("@/domains/warehouse/routes"));
 app.use("/api/finance", require("@/domains/finance/routes/financeHubRoutes"));

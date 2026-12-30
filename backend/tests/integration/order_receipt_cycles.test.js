@@ -253,7 +253,7 @@ test("partial QR uses the outstanding amount, order code and shop bank on list, 
   for (const row of [listed.data[0], detail, edited]) {
     const qr = new URL(row.vietqr_url);
     assert.equal(qr.searchParams.get("amount"), "450002");
-    assert.equal(qr.searchParams.get("addInfo"), f.code);
+    assert.equal(qr.searchParams.get("addInfo"), null);
     assert.equal(row.bank_info.type, "shop");
     assert.equal(row.bank_info.account_number, bank.account_number);
     assert.ok(qr.pathname.includes("/" + (bank.bank_bin || bank.bank_short_code) + "-" + bank.account_number + "-"));

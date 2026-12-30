@@ -16,7 +16,6 @@ const ReceiptsPage = React.lazy(routeLoaders["/invoices"]);
 const SystemPage = React.lazy(routeLoaders["/system-config"]);
 const FinanceHubPage = React.lazy(routeLoaders["/finance"]);
 const TrafficPage = React.lazy(routeLoaders["/traffic"]);
-const ExternalImportsPage = React.lazy(routeLoaders["/external-imports"]);
 const SystemLogsPage = React.lazy(routeLoaders["/system-logs"]);
 const ExternalApiConfigPage = React.lazy(routeLoaders["/external-api-config"]);
 const OtpThemeConfigPage = React.lazy(routeLoaders["/otp-theme-config"]);
@@ -99,7 +98,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="/activation-keys" element={<Navigate to="/warehouse?tab=keys" replace />} />
 
           <Route path="/sources" element={<SuppliersPage />} />
-          <Route path="/external-imports" element={<ExternalImportsPage />} />
+          <Route path="/external-imports" element={<Navigate to="/invoices?tab=other" replace />} />
           <Route path="/warehouse" element={<WarehousePackagesHubPage />} />
 
           {/* 5. Quản lý Website */}

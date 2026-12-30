@@ -13,7 +13,9 @@ services:
       WAREHOUSE_BROWSER_TOKEN: ${WAREHOUSE_BROWSER_TOKEN:?Set token}
     volumes:
       - profiles:/profiles
+      - sepay_profile:/sepay-profile
     security_opt:
       - no-new-privileges:true
 volumes:
   profiles:
+  sepay_profile:

@@ -15,7 +15,9 @@ import {
   Landmark,
   ChevronLeft,
   ChevronRight,
+  Eye,
   EyeOff,
+  ExternalLink,
 } from "lucide-react";
 import {
   CustomSelect,
@@ -40,7 +42,15 @@ import { ExternalImportDetailModal } from "./components/ExternalImportDetailModa
 
 type ExpenseTab = "all" | "external_import" | "monthly_expense";
 
-export const ExternalImportsFeature: React.FC = () => {
+export interface ExternalImportsFeatureProps {
+  embedded?: boolean;
+  onViewReceipt?: (item: StoreExpenseItem) => void;
+}
+
+export const ExternalImportsFeature: React.FC<ExternalImportsFeatureProps> = ({
+  embedded = false,
+  onViewReceipt,
+}) => {
   const notify = useNotification();
 
   // Filter States
@@ -50,7 +60,7 @@ export const ExternalImportsFeature: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ExpenseTab>("all");
   const [search, setSearch] = useState<string>("");
   const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
-  const [hideZeroAmount, setHideZeroAmount] = useState<boolean>(false);
+  const [hideZeroAmount, setHideZeroAmount] = useState<boolean>(true);
 
   // Data States
   const [items, setItems] = useState<StoreExpenseItem[]>([]);
@@ -77,9 +87,27 @@ export const ExternalImportsFeature: React.FC = () => {
     });
   }, [items, hideZeroAmount, selectedAccountId]);
 
-  const { page, setPage, resetPage } = useUrlPagination(
-    Math.ceil(filteredItems.length / pageSize) || 1
+  const totalPages = Math.ceil(filteredItems.length / pageSize) || 1;
+  const urlPagination = useUrlPagination(totalPages);
+  const [localPage, setLocalPage] = useState<number>(1);
+  const page = embedded ? Math.min(localPage, totalPages) : urlPagination.page;
+  const setPage = useCallback(
+    (next: number) => {
+      if (embedded) {
+        setLocalPage(Math.max(1, Math.min(totalPages, next)));
+      } else {
+        urlPagination.setPage(next);
+      }
+    },
+    [embedded, totalPages, urlPagination]
   );
+  const resetPage = useCallback(() => {
+    if (embedded) {
+      setLocalPage(1);
+    } else {
+      urlPagination.resetPage();
+    }
+  }, [embedded, urlPagination]);
   const pagedItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
 
   const handlePrevMonth = () => {
@@ -403,69 +431,90 @@ export const ExternalImportsFeature: React.FC = () => {
     stats.externalImportTotal - (stats.externalImportShopTotal || 0)
   );
 
+  const headerActions = (
+    <>
+      <div className="inline-flex items-center gap-1 rounded-xl border border-sky-400/15 bg-[#0D1628] p-1 text-xs">
+        <button
+          type="button"
+          onClick={handlePrevMonth}
+          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#152440] hover:text-white cursor-pointer"
+          title="Tháng trước"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </button>
+        <div className="flex items-center gap-1.5 px-1.5">
+          <Calendar className="h-3.5 w-3.5 text-sky-400" />
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="bg-transparent font-mono text-xs font-semibold text-white focus:outline-none cursor-pointer"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={handleNextMonth}
+          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#152440] hover:text-white cursor-pointer"
+          title="Tháng sau"
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={handleRefresh}
+        disabled={loading}
+        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/15 bg-[#0D1628] px-3 py-2 text-xs font-medium text-slate-200 shadow-[inset_0_1px_0_rgba(148,184,242,0.10)] transition hover:border-sky-400/30 hover:bg-[#13203A] active:scale-95 disabled:opacity-50 cursor-pointer"
+        title="Làm mới"
+      >
+        <RefreshCw
+          className={`h-3.5 w-3.5 text-sky-400 ${loading ? "animate-spin" : ""}`}
+        />
+        <span className="hidden sm:inline">Làm mới</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={openCreateModal}
+        className="btn-3d-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+      >
+        <Plus className="h-4 w-4" />
+        <span>{embedded ? "Ghi nhận chi thủ công" : "Thêm bản ghi mới"}</span>
+      </button>
+    </>
+  );
+
   return (
-    <div className="space-y-4 sm:space-y-5 pb-8">
-      {/* 1. Flush PageHeader (dùng chung) */}
-      <PageHeader
-        title="Chi Phí & Nhập Ngoài Luồng"
-        subtitle="Ghi nhận chi phí ôm lô hàng, chi tiêu tháng và đối chiếu trừ số dư tài khoản ngân hàng Shop"
-        badge={`Tháng ${monthDisplay} · ${stats.totalCount} khoản`}
-        icon={PackagePlus}
-        iconAccent="amber"
-        actions={
-          <>
-            <div className="inline-flex items-center gap-1 rounded-xl border border-sky-400/15 bg-[#0D1628] p-1 text-xs">
-              <button
-                type="button"
-                onClick={handlePrevMonth}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#152440] hover:text-white cursor-pointer"
-                title="Tháng trước"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-              <div className="flex items-center gap-1.5 px-1.5">
-                <Calendar className="h-3.5 w-3.5 text-sky-400" />
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="bg-transparent font-mono text-xs font-semibold text-white focus:outline-none cursor-pointer"
-                />
+    <div className={embedded ? "space-y-4" : "space-y-4 sm:space-y-5 pb-8"}>
+      {/* 1. Header (PageHeader khi độc lập, hoặc thanh công cụ gọn khi nhúng trong Biên lai) */}
+      {embedded ? (
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-sky-400/[0.12] bg-[#0B1324] px-4 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-500/12 text-amber-300">
+              <PackagePlus className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">
+                Sổ chi phí &amp; Nhập ngoài luồng — Tháng {monthDisplay}
               </div>
-              <button
-                type="button"
-                onClick={handleNextMonth}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#152440] hover:text-white cursor-pointer"
-                title="Tháng sau"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="text-[11px] text-slate-400 truncate">
+                Tổng hợp chi phí trừ lợi nhuận Shop và ghi nhận chi thủ công ngoài ngân hàng
+              </div>
             </div>
-
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/15 bg-[#0D1628] px-3 py-2 text-xs font-medium text-slate-200 shadow-[inset_0_1px_0_rgba(148,184,242,0.10)] transition hover:border-sky-400/30 hover:bg-[#13203A] active:scale-95 disabled:opacity-50 cursor-pointer"
-              title="Làm mới"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 text-sky-400 ${loading ? "animate-spin" : ""}`}
-              />
-              <span className="hidden sm:inline">Làm mới</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="btn-3d-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Thêm bản ghi mới</span>
-            </button>
-          </>
-        }
-      />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">{headerActions}</div>
+        </div>
+      ) : (
+        <PageHeader
+          title="Chi Phí & Nhập Ngoài Luồng"
+          subtitle="Ghi nhận chi phí ôm lô hàng, chi tiêu tháng và đối chiếu trừ số dư tài khoản ngân hàng Shop"
+          badge={`Tháng ${monthDisplay} · ${stats.totalCount} khoản`}
+          icon={PackagePlus}
+          iconAccent="amber"
+          actions={headerActions}
+        />
+      )}
 
       {/* 2. 3 Static StatCards (dùng chung) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
@@ -540,10 +589,22 @@ export const ExternalImportsFeature: React.FC = () => {
                       ? "border-amber-400/40 bg-amber-500/18 text-amber-200"
                       : "border-sky-400/15 bg-[#0D1628] text-slate-300 hover:bg-[#13203A]"
                   }`}
-                  title="Ẩn các giao dịch có số tiền bằng 0 đ"
+                  title={
+                    hideZeroAmount
+                      ? "Đang ẩn các dòng giữ chỗ đã phân bổ hết (0 đ) — bấm để hiện lại"
+                      : "Ẩn các giao dịch giữ chỗ có số tiền bằng 0 đ"
+                  }
                 >
-                  <EyeOff className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Ẩn dòng 0 đ ({zeroAmountCount})</span>
+                  {hideZeroAmount ? (
+                    <Eye className="h-3.5 w-3.5 text-amber-300" />
+                  ) : (
+                    <EyeOff className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  <span>
+                    {hideZeroAmount
+                      ? `Hiện dòng 0 đ (${zeroAmountCount})`
+                      : `Ẩn dòng 0 đ (${zeroAmountCount})`}
+                  </span>
                 </button>
               )}
 
@@ -630,20 +691,40 @@ export const ExternalImportsFeature: React.FC = () => {
                       className="inline-flex items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 hover:text-amber-300 cursor-pointer"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item)}
-                        className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {item.paymentReceiptId ? (
+                        onViewReceipt ? (
+                          <button
+                            type="button"
+                            onClick={() => onViewReceipt(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2 py-1 text-[10.5px] font-semibold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                            title={`Xem biên lai #${item.paymentReceiptId}`}
+                          >
+                            <Receipt className="h-3 w-3" />
+                            <span>#{item.paymentReceiptId}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-2 py-1 font-mono text-[10.5px] text-emerald-300">
+                            <Receipt className="h-3 w-3" />#{item.paymentReceiptId}
+                          </span>
+                        )
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(item)}
+                            className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(item)}
+                            className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -827,28 +908,54 @@ export const ExternalImportsFeature: React.FC = () => {
                         className={`py-3.5 px-3 rounded-r-xl border-y border-r text-center whitespace-nowrap transition-colors ${cellBase}`}
                       >
                         <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditModal(item);
-                            }}
-                            title="Chỉnh sửa"
-                            className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 transition hover:border-amber-400/40 hover:text-amber-300 cursor-pointer"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDelete(item);
-                            }}
-                            title="Xóa bản ghi"
-                            className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 transition hover:border-rose-400/40 hover:text-rose-400 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {item.paymentReceiptId ? (
+                            onViewReceipt ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onViewReceipt(item);
+                                }}
+                                title={`Xem biên lai gốc #${item.paymentReceiptId}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2 py-1 text-[10.5px] font-semibold text-emerald-300 transition hover:border-emerald-400/50 hover:bg-emerald-500/20 cursor-pointer"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                <span>#{item.paymentReceiptId}</span>
+                              </button>
+                            ) : (
+                              <span
+                                title={`Đồng bộ từ Biên lai #${item.paymentReceiptId}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-2 py-1 font-mono text-[10.5px] text-emerald-300"
+                              >
+                                <Receipt className="h-3 w-3" />#{item.paymentReceiptId}
+                              </span>
+                            )
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditModal(item);
+                                }}
+                                title="Chỉnh sửa"
+                                className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 transition hover:border-amber-400/40 hover:text-amber-300 cursor-pointer"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDelete(item);
+                                }}
+                                title="Xóa bản ghi"
+                                className="rounded-lg border border-sky-400/15 bg-[#070C17] p-1.5 text-slate-400 transition hover:border-rose-400/40 hover:text-rose-400 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -910,6 +1017,7 @@ export const ExternalImportsFeature: React.FC = () => {
         formatVND={formatVND}
         onEdit={openEditModal}
         onDelete={handleDelete}
+        onViewReceipt={onViewReceipt}
       />
     </div>
   );

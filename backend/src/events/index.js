@@ -41,6 +41,7 @@ function registerAllSubscribers() {
   registerTelegramSubscriber();
   registerWarehouseEventSubscribers();
   require("./subscribers/vpbankDebtRepaymentSubscriber").registerVpbankDebtRepaymentSubscriber();
+  require("@/domains/sepay-browser/subscriber").registerSepayBrowserSubscriber();
   registerDailySummaryListeners();
   registerRealtimeSubscriber();
 
