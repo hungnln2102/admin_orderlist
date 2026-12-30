@@ -303,7 +303,6 @@ async function attachBatchSupplierAndQrInfo(orders, trx) {
       const accountName = bank.account_holder || bank.accountHolder || "";
       enriched.vietqr_url = buildVietQrImageUrl({
         bankCode, accountNumber: accNum, amount, accountName,
-        addInfo: partial ? order[O_COLS.ID_ORDER] : undefined,
       });
       enriched.bank_info = {
         bank_name: bank.bank_display_name || bank.bankShortCode || bankCode,

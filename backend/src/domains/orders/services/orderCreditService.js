@@ -186,7 +186,6 @@ async function payOrderWithCredit(id, creditNoteIdOrIds, { waiveSuffix = false }
           accountNumber: bankAccount,
           amount: remainingToPay,
           accountName: defaultBank.account_holder || defaultBank.accountHolder || "",
-          addInfo: updatedOrder.id_order,
         })
         : "";
       return {

@@ -133,10 +133,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     order.bank_info?.type === "shop" && bankBin && bankAcc && order.id_order &&
     Number.isSafeInteger(amountToPay) && amountToPay > 0
   ));
-  const transferNote = isPartial ? encodeURIComponent(order.id_order) : "";
-  const generatedQr = `https://img.vietqr.io/image/${bankBin}-${bankAcc}-compact2.png?amount=${amountToPay}${fallbackAccName}${transferNote ? `&addInfo=${transferNote}` : ""}`;
+  const generatedQr = `https://img.vietqr.io/image/${bankBin}-${bankAcc}-compact2.png?amount=${amountToPay}${fallbackAccName}`;
   const vietQrUrl = !canShowQr ? null : (isPartial ? generatedQr : order.vietqr_url || (order.id_order ? generatedQr : null));
-  const sepayFallbackUrl = `https://qr.sepay.vn/img?acc=${bankAcc}&bank=${bankBin}&amount=${amountToPay}&template=compact${transferNote ? `&des=${transferNote}` : ""}`;
+  const sepayFallbackUrl = `https://qr.sepay.vn/img?acc=${bankAcc}&bank=${bankBin}&amount=${amountToPay}&template=compact`;
   const qrUrl = failedQr?.primary === vietQrUrl ? (failedQr.fallbackFailed ? null : sepayFallbackUrl) : vietQrUrl;
   const fmt = (v: number) => new Intl.NumberFormat("vi-VN").format(v);
 
