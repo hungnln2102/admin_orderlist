@@ -12,6 +12,8 @@ test('viewer target has fixed upstream and rejects traversal/arbitrary paths',()
   process.env.WAREHOUSE_BROWSER_TOKEN='test-token-'.repeat(4);
   const result=viewerTarget('/api/warehouse/browser-viewer/12/core/rfb.js');
   assert.equal(result.id,12); assert.equal(result.url.href,'http://127.0.0.1:6081/viewer/12/core/rfb.js');
+  const pkg=viewerTarget('/api/warehouse/browser-viewer/sepay/package.json');
+  assert.equal(pkg.isSepay,true); assert.equal(pkg.url.href,'http://127.0.0.1:6081/viewer/sepay/package.json');
   for(const path of ['/api/warehouse/browser-viewer/0/vnc.html','/api/warehouse/browser-viewer/1/%2e%2e%2fetc/passwd','/api/warehouse/browser-viewer/1/sessions']) assert.throws(()=>viewerTarget(path));
   assert.throws(()=>positiveId('1.2')); assert.equal(isGoogleOne('Google One'),true);
 });

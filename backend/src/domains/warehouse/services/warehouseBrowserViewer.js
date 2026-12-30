@@ -11,7 +11,7 @@ function viewerTarget(raw) {
   const isSepay = match[1] === 'sepay';
   const id = isSepay ? null : positiveId(match[1]);
   const file = decodeURIComponent(match[2]);
-  if (!/^(vnc\.html|websockify|(?:app|core|vendor)\/[A-Za-z0-9_./-]+)$/.test(file) || file.split('/').includes('..')) throw Object.assign(new Error('Invalid viewer asset'),{status:404});
+  if (!/^(vnc\.html|websockify|package\.json|(?:app|core|vendor)\/[A-Za-z0-9_./-]+)$/.test(file) || file.split('/').includes('..')) throw Object.assign(new Error('Invalid viewer asset'),{status:404});
   const { url:base,token } = configuration();
   const upstreamPrefix = isSepay ? '/viewer/sepay/' : `/viewer/${id}/`;
   return { id, isSepay, file, token, url:new URL(`${upstreamPrefix}${file}${url.search}`,base) };

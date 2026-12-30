@@ -59,7 +59,8 @@ const server = http.createServer(async (req,res) => {
       const state = sessions.view(viewer[1]);
       if (state.state !== 'running' || (viewer[2] === 'vnc.html' && state.sessionId !== url.searchParams.get('session'))) return json(res,410,{error:'session_closed'});
       const base='/usr/share/novnc'; const target=path.resolve(base,decodeURIComponent(viewer[2]));
-      if (!target.startsWith(base+'/') || !(await stat(target)).isFile()) return json(res,404,{error:'not_found'});
+      const info = await stat(target).catch(() => null);
+      if (!target.startsWith(base+'/') || !info?.isFile()) return json(res,404,{error:'not_found'});
       const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
       res.writeHead(200,{'Content-Type':types[path.extname(target)] || 'application/octet-stream','Cache-Control':'no-store'}); return createReadStream(target).pipe(res);
     }
