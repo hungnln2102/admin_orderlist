@@ -41,7 +41,7 @@ test('separate warehouse fulfillment and automatic keys, preserving existing key
         id_product: term.id, supply_id: supplier.id, status: 'PAID', price: 100000, days: 30, order_date: '2026-12-20', expired_at: '2099-01-01', ...extra });
       const manual = await orders.createOrder(payload('MANUAL', { slot: account.account_username }));
       assert.equal(await trx(T.ACTIVATION_KEYS).where('id_order', manual.id_order).first(), undefined);
-      assert.equal(Number((await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', manual.id_order).first()).amount), 10);
+      assert.equal(await trx(T.WAREHOUSE_ALLOCATIONS).where('order_code', manual.id_order).first(), undefined);
       await assert.rejects(resources.savePackageRule(group.id, { ...config, enabled: false, autoCreateKey: true }), /Cần bật/);
       await assert.rejects(resources.savePackageRule(group.id, { ...config, autoCreateKey: 'true' }), /bật hoặc tắt/);
       await resources.savePackageRule(group.id, { ...config, autoCreateKey: true });
@@ -63,8 +63,8 @@ test('separate warehouse fulfillment and automatic keys, preserving existing key
       const second = await activation.activateKeyWithTransaction({ keyCode: key.key_code });
       assert.equal(second.already_activated, true);
       const allocations = await trx(T.WAREHOUSE_ALLOCATIONS).where('source_id', source.id);
-      assert.equal(allocations.length, 3, 'Manual delivery and key activation use one ledger');
-      assert.equal(allocations.reduce((sum, a) => sum + Number(a.amount), 0), 30);
+      assert.equal(allocations.length, 2, 'Key activations share one allocation ledger');
+      assert.equal(allocations.reduce((sum, a) => sum + Number(a.amount), 0), 20);
       assert(allocations.every((a) => String(a.package_product_id) === String(pack.id)));
       const withoutKey = await orders.createOrder(payload('OFF'));
       assert.equal(await trx(T.ACTIVATION_KEYS).where('id_order', withoutKey.id_order).first(), undefined);
