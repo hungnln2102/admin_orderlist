@@ -101,101 +101,123 @@ export const getServiceBrandStyle = (
   serviceName?: string,
   isAvailable: boolean = true
 ): ServiceBrandStyle => {
-  if (!isAvailable) {
-    return {
-      badgeClass:
-        "bg-slate-800/80 text-slate-400 border-white/5 opacity-75 line-through",
-      dotClass: "bg-slate-500",
-      accentColor: "#64748b",
-    };
-  }
-
   const name = (serviceName || "").toLowerCase();
 
+  let dotClass = "bg-sky-400";
+  let accentColor = "#38bdf8";
+
   if (name.includes("youtube")) {
-    return {
-      badgeClass:
-        "bg-red-500/10 text-red-300 border-red-500/25 shadow-[0_0_12px_rgba(239,68,68,0.12)]",
-      dotClass: "bg-red-400",
-      accentColor: "#ef4444",
-    };
+    dotClass = "bg-red-400";
+    accentColor = "#ef4444";
+  } else if (name.includes("mail") || name.includes("gmail") || name.includes("outlook")) {
+    dotClass = "bg-sky-400";
+    accentColor = "#0ea5e9";
+  } else if (name.includes("adobe")) {
+    dotClass = "bg-amber-400";
+    accentColor = "#f59e0b";
+  } else if (name.includes("canva")) {
+    dotClass = "bg-purple-400";
+    accentColor = "#a855f7";
+  } else if (name.includes("netflix")) {
+    dotClass = "bg-rose-500";
+    accentColor = "#e11d48";
+  } else if (name.includes("spotify")) {
+    dotClass = "bg-emerald-400";
+    accentColor = "#10b981";
+  } else if (name.includes("google") || name.includes("gemini") || name.includes("one")) {
+    dotClass = "bg-teal-400";
+    accentColor = "#14b8a6";
+  } else if (name.includes("office") || name.includes("microsoft")) {
+    dotClass = "bg-blue-400";
+    accentColor = "#3b82f6";
+  } else if (name.includes("chatgpt") || name.includes("openai")) {
+    dotClass = "bg-emerald-400";
+    accentColor = "#10b981";
   }
-  if (name.includes("mail") || name.includes("gmail") || name.includes("outlook")) {
+
+  if (!isAvailable) {
     return {
-      badgeClass:
-        "bg-sky-500/10 text-sky-300 border-sky-500/25 shadow-[0_0_12px_rgba(14,165,233,0.12)]",
-      dotClass: "bg-sky-400",
-      accentColor: "#0ea5e9",
-    };
-  }
-  if (name.includes("adobe")) {
-    return {
-      badgeClass:
-        "bg-amber-500/10 text-amber-300 border-amber-500/25 shadow-[0_0_12px_rgba(245,158,11,0.12)]",
-      dotClass: "bg-amber-400",
-      accentColor: "#f59e0b",
-    };
-  }
-  if (name.includes("canva")) {
-    return {
-      badgeClass:
-        "bg-purple-500/10 text-purple-300 border-purple-500/25 shadow-[0_0_12px_rgba(168,85,247,0.12)]",
-      dotClass: "bg-purple-400",
-      accentColor: "#a855f7",
-    };
-  }
-  if (name.includes("netflix")) {
-    return {
-      badgeClass:
-        "bg-rose-600/10 text-rose-300 border-rose-600/25 shadow-[0_0_12px_rgba(225,29,72,0.12)]",
-      dotClass: "bg-rose-500",
-      accentColor: "#e11d48",
-    };
-  }
-  if (name.includes("spotify")) {
-    return {
-      badgeClass:
-        "bg-emerald-500/10 text-emerald-300 border-emerald-500/25 shadow-[0_0_12px_rgba(16,185,129,0.12)]",
-      dotClass: "bg-emerald-400",
-      accentColor: "#10b981",
-    };
-  }
-  if (
-    name.includes("google") ||
-    name.includes("gemini") ||
-    name.includes("one")
-  ) {
-    return {
-      badgeClass:
-        "bg-teal-500/10 text-teal-300 border-teal-500/25 shadow-[0_0_12px_rgba(20,184,166,0.12)]",
-      dotClass: "bg-teal-400",
-      accentColor: "#14b8a6",
-    };
-  }
-  if (name.includes("office") || name.includes("microsoft")) {
-    return {
-      badgeClass:
-        "bg-blue-500/10 text-blue-300 border-blue-500/25 shadow-[0_0_12px_rgba(59,130,246,0.12)]",
-      dotClass: "bg-blue-400",
-      accentColor: "#3b82f6",
-    };
-  }
-  if (name.includes("chatgpt") || name.includes("openai")) {
-    return {
-      badgeClass:
-        "bg-emerald-500/10 text-emerald-300 border-emerald-500/25 shadow-[0_0_12px_rgba(16,185,129,0.12)]",
-      dotClass: "bg-emerald-400",
-      accentColor: "#10b981",
+      badgeClass: "bg-sky-500/10 text-slate-200 border-sky-400/25",
+      dotClass,
+      accentColor,
     };
   }
 
-  // Default elegant Indigo styling
   return {
-    badgeClass:
-      "bg-indigo-500/10 text-indigo-300 border-indigo-500/25 shadow-[0_0_12px_rgba(99,102,241,0.10)]",
-    dotClass: "bg-indigo-400",
-    accentColor: "#6366f1",
+    badgeClass: "bg-emerald-500/10 text-emerald-100 border-emerald-400/28",
+    dotClass,
+    accentColor,
   };
+};
+
+export interface SlotStatusMeta {
+  chipClass: string;
+  badgeClass: string;
+  shortStat: string;
+  shortStatClass: string;
+  fullLabel: string;
+  isExpiredOrWarning: boolean;
+}
+
+export const getSlotStatusMeta = (srv: WarehouseServiceSlot): SlotStatusMeta => {
+  const expiry = getExpiryStatus(srv.expires_at);
+  const isExpired = srv.status === "EXPIRED" || expiry.status === "expired";
+  const isWarning = expiry.status === "warning";
+
+  if (isExpired) {
+    return {
+      chipClass: "bg-amber-500/12 border-amber-400/35 text-amber-100",
+      badgeClass: "bg-amber-500/15 text-amber-300 border-amber-400/35",
+      shortStat: "Hết",
+      shortStatClass: "text-amber-300",
+      fullLabel: expiry.status === "expired" ? expiry.badgeText : "Hết hạn",
+      isExpiredOrWarning: true,
+    };
+  }
+
+  if (srv.status === "AVAILABLE") {
+    return {
+      chipClass: isWarning
+        ? "bg-amber-500/10 border-amber-400/30 text-amber-100"
+        : "bg-emerald-500/10 border-emerald-400/28 text-emerald-50",
+      badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-400/30",
+      shortStat: "Tồn",
+      shortStatClass: "text-emerald-300",
+      fullLabel: "Tồn kho",
+      isExpiredOrWarning: isWarning,
+    };
+  }
+
+  const usage = srv.package_usage;
+  const hasUsage = usage && usage.total > 0;
+  const ratio = hasUsage ? `${usage.used}/${usage.total}` : "Dùng";
+
+  return {
+    chipClass: isWarning
+      ? "bg-amber-500/10 border-amber-400/30 text-slate-100"
+      : "bg-sky-500/10 border-sky-400/25 text-slate-100",
+    badgeClass: "bg-sky-500/15 text-sky-200 border-sky-400/30",
+    shortStat: ratio,
+    shortStatClass: hasUsage ? "font-mono text-sky-300 tabular-nums" : "text-slate-400",
+    fullLabel: hasUsage ? `Đang dùng · ${ratio}` : "Đang sử dụng",
+    isExpiredOrWarning: isWarning,
+  };
+};
+
+export const formatWarehouseSlotForCopy = (
+  accountName: string,
+  srv: WarehouseServiceSlot
+): string => {
+  const lines: string[] = [
+    `TÀI KHOẢN: ${accountName}`,
+    `DỊCH VỤ: ${(srv.display_name || srv.category || "Dịch vụ").toUpperCase()}`,
+  ];
+  if (srv.password) lines.push(`Mật khẩu: ${srv.password}`);
+  if (srv.backup_email) lines.push(`Mail backup: ${srv.backup_email}`);
+  if (srv.two_fa) lines.push(`2FA: ${format2FAChunks(srv.two_fa)}`);
+  if (srv.expires_at) lines.push(`Hạn dùng: ${srv.expires_at}`);
+  if (srv.note) lines.push(`Ghi chú: ${srv.note}`);
+  return lines.join("\n");
 };
 
 /**

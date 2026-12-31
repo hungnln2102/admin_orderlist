@@ -29,6 +29,7 @@ const ALLOCATION_TYPE = Object.freeze({
   CREDIT: "CREDIT",                   // Gán vào ví credit hoàn tiền
   REFUND_CREDIT: "REFUND_CREDIT",     // Chi tất toán credit đã phát hành
   OPERATIONAL_EXPENSE: "OPERATIONAL_EXPENSE", // Chi phí đột xuất / tiêu ngoài (không trừ Lợi nhuận ròng Shop)
+  OTHER_INCOME: "OTHER_INCOME",       // Thu nhập khác / Khách tip
   OTHER: "OTHER",                     // Khác
 });
 
@@ -45,6 +46,7 @@ const TRANSFER_TYPE = Object.freeze({
  */
 const ALLOCATION_CREATOR = Object.freeze({
   SYSTEM_WEBHOOK: "SYSTEM_WEBHOOK", // Tự động khớp từ Webhook
+  AUTO_STK: "AUTO_STK",             // Tự động phân bổ theo lịch sử STK đối tác
   ADMIN: "ADMIN",                   // Admin phân bổ thủ công
 });
 

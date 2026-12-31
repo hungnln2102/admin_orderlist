@@ -1,5 +1,6 @@
 import React from "react";
 import { KeyRound, CheckCircle2, Clock, Ban } from "lucide-react";
+import { IconPedestal, type IconPedestalAccent } from "@/shared/components";
 import { ActivationKeyCounts } from "../types";
 
 interface Props {
@@ -13,75 +14,80 @@ export const ActivationKeyStatsCards: React.FC<Props> = ({
   activeStatus,
   onSelectStatus,
 }) => {
-  const cards = [
+  const cards: Array<{
+    id: string;
+    label: string;
+    count: number;
+    icon: React.ElementType;
+    accent: IconPedestalAccent;
+    valueClass: string;
+    activeClass: string;
+  }> = [
     {
       id: "all",
       label: "Tổng Số Mã Key",
       count: counts.total,
       icon: KeyRound,
-      color: "from-blue-500/20 to-cyan-500/10 border-blue-500/30 text-blue-400",
-      activeRing: "ring-2 ring-blue-500",
-      textColor: "text-blue-400",
+      accent: "sky",
+      valueClass: "text-white",
+      activeClass: "border-sky-400/55 ring-1 ring-sky-400/35",
     },
     {
       id: "inactive",
       label: "Chưa kích hoạt",
       count: counts.inactive,
       icon: Clock,
-      color: "from-emerald-500/20 to-teal-500/10 border-emerald-500/30 text-emerald-400",
-      activeRing: "ring-2 ring-emerald-500",
-      textColor: "text-emerald-400",
+      accent: "emerald",
+      valueClass: "text-emerald-300",
+      activeClass: "border-emerald-400/55 ring-1 ring-emerald-400/35",
     },
     {
       id: "activated",
       label: "Đã kích hoạt",
       count: counts.activated,
       icon: CheckCircle2,
-      color: "from-purple-500/20 to-indigo-500/10 border-purple-500/30 text-purple-400",
-      activeRing: "ring-2 ring-purple-500",
-      textColor: "text-purple-400",
+      accent: "purple",
+      valueClass: "text-purple-200",
+      activeClass: "border-purple-400/55 ring-1 ring-purple-400/35",
     },
     {
       id: "revoked",
       label: "Đã Thu Hồi / Hủy",
       count: counts.revoked,
       icon: Ban,
-      color: "from-rose-500/20 to-red-500/10 border-rose-500/30 text-rose-400",
-      activeRing: "ring-2 ring-rose-500",
-      textColor: "text-rose-400",
+      accent: "rose",
+      valueClass: "text-rose-300",
+      activeClass: "border-rose-400/55 ring-1 ring-rose-400/35",
     },
   ];
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
       {cards.map((card) => {
-        const Icon = card.icon;
         const isActive = activeStatus === card.id;
-
         return (
           <button
             key={card.id}
             type="button"
             onClick={() => onSelectStatus(card.id)}
-            className={`text-left p-4 rounded-2xl bg-gradient-to-br ${card.color} border backdrop-blur-xl transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
-              isActive ? card.activeRing : "hover:border-slate-700"
+            className={`card-3d text-left p-4 rounded-2xl flex items-center justify-between gap-3 cursor-pointer ${
+              isActive ? card.activeClass : ""
             }`}
           >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
                 {card.label}
-              </span>
-              <div className={`p-2 rounded-xl bg-slate-900/60 border border-slate-800 ${card.textColor}`}>
-                <Icon className="w-4 h-4" />
+              </div>
+              <div
+                className={`mt-1.5 text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums ${card.valueClass}`}
+              >
+                {card.count.toLocaleString("vi-VN")}
               </div>
             </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {card.count.toLocaleString("vi-VN")}
-            </div>
+            <IconPedestal icon={card.icon} accent={card.accent} size="sm" />
           </button>
         );
       })}
     </div>
   );
 };
-

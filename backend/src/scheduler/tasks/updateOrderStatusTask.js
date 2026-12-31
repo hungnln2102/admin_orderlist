@@ -11,7 +11,7 @@ const {
   applySuffixToPrice,
   extractSlotSuffix,
 } = require("@/domains/payments/services/slotSuffixService");
-const { withAdvisoryLock } = require("../withAdvisoryLock");
+const { withTransactionalAdvisoryLock } = require("../withAdvisoryLock");
 
 const { orderTable } = require("@/domains/orders/services/orderStorage");
 const { todaySql } = require("../orderExpiry");
@@ -24,7 +24,7 @@ const { todaySql } = require("../orderExpiry");
  * - TUYỆT ĐỐI GIỮ NGUYÊN GIÁ CHO ĐƠN ĐÃ THANH TOÁN (PAID) VÀ ĐÃ HẾT HẠN (EXPIRED)
  */
 async function updateOrderStatusTask(trigger = "cron") {
-  return withAdvisoryLock("update_order_status", async (trx) => {
+  return withTransactionalAdvisoryLock("update_order_status", async (trx) => {
     const warnDays = systemConfigService.getInteger("RENEWAL_WARN_DAYS", 4, 0, 365);
     console.log(`[CRON 0H] Bắt đầu cập nhật trạng thái đơn hàng (Trigger: ${trigger}, warnDays: ${warnDays})...`);
 

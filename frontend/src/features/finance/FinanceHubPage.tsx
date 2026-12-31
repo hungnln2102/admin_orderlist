@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Coins,
   CreditCard,
-  Home,
   Wallet,
   Target,
   AlertCircle,
@@ -27,8 +26,10 @@ import {
   Boxes,
   Landmark,
   PiggyBank,
-  Gem,
   ArrowRight,
+  Clock,
+  Receipt,
+  ShieldAlert,
 } from "lucide-react";
 
 const DebtsAndInstallmentsSection = lazy(() => import("./components/DebtsAndInstallmentsSection").then((module) => ({ default: module.DebtsAndInstallmentsSection })));
@@ -188,39 +189,39 @@ export const FinanceHubPage: React.FC = () => {
 
   return (
     <div className="space-y-5 pb-12 animate-in fade-in duration-300">
-      {/* 1. TOP HEADER & COMMAND BAR */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/80 p-4 sm:p-5 rounded-2xl border border-slate-800 backdrop-blur-2xl shadow-xl">
-        <div className="flex items-center gap-3.5">
-          <div className="p-3 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-blue-500/20 text-cyan-400 border border-cyan-500/30 shadow-lg shadow-cyan-500/10">
-            <Coins className="w-6 h-6" />
+      {/* 1. FLUSH PAGE HEADER & PERIOD CONTROLS (G1 / C3) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="icon-3d-pedestal icon-3d-sky w-11 h-11 rounded-2xl shrink-0">
+            <Coins className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-400 px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20">
-                FINANCIAL COMMAND CENTER
-              </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                Trung Tâm Quản Trị Tài Chính
+              </h1>
               {data && (
                 <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border tracking-wide ${
                     data.breakEven.isBreakEvenPassed
-                      ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
-                      : "bg-amber-500/10 text-amber-300 border-amber-500/20"
+                      ? "bg-emerald-500/12 text-emerald-300 border-emerald-500/30"
+                      : "bg-amber-500/12 text-amber-300 border-amber-500/30"
                   }`}
                 >
                   {data.breakEven.isBreakEvenPassed ? "HÒA VỐN ĐÃ ĐẠT" : "ĐANG BÙ THÂM HỤT"}
                 </span>
               )}
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight mt-1">
-              Trung Tâm Quản Trị Tài Chính
-            </h1>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Theo dõi tài sản ròng, điểm hòa vốn, nghĩa vụ công nợ và hiệu suất vốn kho
+            </p>
           </div>
         </div>
 
         {/* Period Tabs & Stepper / Selectors */}
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
           {/* Period Selector Tabs: Tuần | Tháng | Năm | Tùy Chỉnh */}
-          <div className="flex items-center bg-slate-950/90 p-1 rounded-xl border border-slate-800 shadow-inner">
+          <div className="flex items-center bg-[#0A101E] p-1 rounded-xl border border-slate-800/90 shadow-inner">
             {(
               [
                 { key: "week", label: "Tuần" },
@@ -232,9 +233,9 @@ export const FinanceHubPage: React.FC = () => {
               <button
                 key={item.key}
                 onClick={() => setPeriod(item.key)}
-                className={`px-3 py-1.5 text-xs rounded-lg transition-all duration-200 select-none cursor-pointer ${
+                className={`px-3 py-1.5 text-xs rounded-lg transition-all duration-150 select-none cursor-pointer ${
                   period === item.key
-                    ? "bg-cyan-500 text-white font-bold shadow-md shadow-cyan-500/25"
+                    ? "bg-gradient-to-b from-sky-400 via-sky-500 to-blue-600 text-white font-bold shadow-[0_2px_0_#072042,0_6px_14px_rgba(2,132,199,0.28)]"
                     : "text-slate-400 hover:text-slate-200 font-medium"
                 }`}
               >
@@ -244,8 +245,9 @@ export const FinanceHubPage: React.FC = () => {
           </div>
 
           {period === "week" && (
-            <div className="flex items-center bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-cyan-300 font-mono font-bold">
-              📅 7 Ngày Gần Nhất (Tuần Này)
+            <div className="flex items-center gap-1.5 bg-[#0A101E] border border-slate-800/90 rounded-xl px-3 py-1.5 text-xs text-sky-300 font-semibold tabular-nums">
+              <Calendar className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>7 Ngày Gần Nhất (Tuần Này)</span>
             </div>
           )}
 
@@ -261,10 +263,10 @@ export const FinanceHubPage: React.FC = () => {
           )}
 
           {period === "month" && (
-            <div className="flex items-center bg-slate-950/90 border border-slate-800 rounded-xl p-1 shadow-inner">
+            <div className="flex items-center bg-[#0A101E] border border-slate-800/90 rounded-xl p-1 shadow-inner">
               <button
                 onClick={handlePrevMonth}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
                 title="Tháng trước"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -279,7 +281,7 @@ export const FinanceHubPage: React.FC = () => {
                   searchable={false}
                   menuMinWidth={112}
                   ariaLabel="Chọn tháng"
-                  className="border-0 bg-transparent px-2 py-1 hover:border-transparent font-mono font-bold [&_span.truncate]:text-white"
+                  className="border-0 bg-transparent px-2 py-1 hover:border-transparent font-mono font-bold tabular-nums [&_span.truncate]:text-white"
                   options={Array.from({ length: 12 }, (_, idx) => {
                     const mm = String(idx + 1).padStart(2, "0");
                     return { value: mm, label: `Tháng ${mm}` };
@@ -294,7 +296,7 @@ export const FinanceHubPage: React.FC = () => {
                   searchable={false}
                   menuMinWidth={96}
                   ariaLabel="Chọn năm"
-                  className="border-0 bg-transparent px-2 py-1 hover:border-transparent font-mono font-bold [&_span.truncate]:text-cyan-300"
+                  className="border-0 bg-transparent px-2 py-1 hover:border-transparent font-mono font-bold tabular-nums [&_span.truncate]:text-sky-300"
                   options={["2024", "2025", "2026", "2027", "2028"].map((y) => ({
                     value: y,
                     label: y,
@@ -304,7 +306,7 @@ export const FinanceHubPage: React.FC = () => {
 
               <button
                 onClick={handleNextMonth}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
                 title="Tháng sau"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -313,10 +315,10 @@ export const FinanceHubPage: React.FC = () => {
           )}
 
           {period === "year" && (
-            <div className="flex items-center bg-slate-950/90 border border-slate-800 rounded-xl p-1 shadow-inner">
+            <div className="flex items-center bg-[#0A101E] border border-slate-800/90 rounded-xl p-1 shadow-inner">
               <button
                 onClick={() => setYear(String(Number(year) - 1))}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
                 title="Năm trước"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -331,7 +333,7 @@ export const FinanceHubPage: React.FC = () => {
                   searchable={false}
                   menuMinWidth={130}
                   ariaLabel="Chọn năm"
-                  className="border-0 bg-transparent px-2.5 py-1 hover:border-transparent font-mono font-bold [&_span.truncate]:text-cyan-300"
+                  className="border-0 bg-transparent px-2.5 py-1 hover:border-transparent font-mono font-bold tabular-nums [&_span.truncate]:text-sky-300"
                   options={["2024", "2025", "2026", "2027", "2028"].map((y) => ({
                     value: y,
                     label: `Năm ${y}`,
@@ -341,7 +343,7 @@ export const FinanceHubPage: React.FC = () => {
 
               <button
                 onClick={() => setYear(String(Number(year) + 1))}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
                 title="Năm sau"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -353,39 +355,39 @@ export const FinanceHubPage: React.FC = () => {
           <button
             onClick={() => fetchData(month, period, year, startDate, endDate)}
             disabled={loading}
-            className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer border border-slate-700/60 disabled:opacity-50 shadow-sm"
+            className="p-2.5 rounded-xl bg-[#0D1627] hover:bg-[#142038] text-slate-300 hover:text-white transition-all cursor-pointer border border-slate-700/70 disabled:opacity-50 shadow-sm"
             title="Làm mới dữ liệu"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-cyan-400" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-sky-400" : ""}`} />
           </button>
         </div>
       </div>
 
-      {/* 2. TOP TABS NAVIGATION BAR (Y HỆT BẢN THIẾT KẾ MASTER CHỐT) */}
-      <div className="flex items-center gap-2 p-1.5 bg-slate-900/90 border border-slate-800 rounded-2xl overflow-x-auto shadow-lg backdrop-blur-xl">
+      {/* 2. TOP TABS NAVIGATION BAR (G1 UNIFIED ACTIVE ACCENT) */}
+      <div className="panel-3d flex items-center gap-1.5 !p-1.5 rounded-2xl overflow-x-auto">
         {/* Tab 1: Tổng Quan (Biểu Đồ) */}
         <button
           onClick={() => setActiveTab("OVERVIEW")}
-          className={`px-5 py-2.5 rounded-xl text-sm font-black flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+          className={`px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
             activeTab === "OVERVIEW"
-              ? "bg-gradient-to-r from-cyan-500/30 to-blue-500/30 text-white border border-cyan-500/50 shadow-lg shadow-cyan-500/20"
-              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+              ? "sub-block-3d border-sky-400/45 bg-sky-500/12 text-white font-bold shadow-[0_2px_0_rgba(4,7,14,0.8)]"
+              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-semibold"
           }`}
         >
-          <LayoutDashboard className="w-4 h-4 text-cyan-400" />
+          <LayoutDashboard className={`w-4 h-4 ${activeTab === "OVERVIEW" ? "text-sky-400" : "text-slate-500"}`} />
           <span>Tổng Quan (Biểu Đồ)</span>
         </button>
 
-        {/* Tab 2: Nghĩa Vụ & Công Nợ (Gộp Chi Phí Cố Định + Nợ & Trả Góp thành 2 khối nối tiếp) */}
+        {/* Tab 2: Nghĩa Vụ & Công Nợ */}
         <button
           onClick={() => setActiveTab("OBLIGATIONS")}
-          className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+          className={`px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
             activeTab === "OBLIGATIONS"
-              ? "bg-gradient-to-r from-rose-500/20 to-amber-500/20 text-white border border-rose-500/40 shadow-lg shadow-rose-500/10 font-bold"
-              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+              ? "sub-block-3d border-sky-400/45 bg-sky-500/12 text-white font-bold shadow-[0_2px_0_rgba(4,7,14,0.8)]"
+              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-semibold"
           }`}
         >
-          <CreditCard className="w-4 h-4 text-rose-400" />
+          <CreditCard className={`w-4 h-4 ${activeTab === "OBLIGATIONS" ? "text-sky-400" : "text-slate-500"}`} />
           <span>Nghĩa Vụ &amp; Công Nợ</span>
           {data && (() => {
             const unpaidFixed = data.fixedCosts.filter((f) => f.isActive && !f.isPaidThisMonth).length;
@@ -393,36 +395,36 @@ export const FinanceHubPage: React.FC = () => {
             const activeDebts = data.personalAssets.filter((a) => a.type === "DEBT_PAYABLE" && a.amount > 0).length;
             const count = unpaidFixed + unpaidInst + activeDebts;
             return count > 0 ? (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums bg-amber-500/18 text-amber-300 border border-amber-500/35">
                 {count}
               </span>
             ) : null;
           })()}
         </button>
 
-        {/* Tab 3: Tài Sản & Mục Tiêu (Gộp Quỹ Tích Lũy & Tài Sản + Mục Tiêu Tương Lai thành 2 khối nối tiếp) */}
+        {/* Tab 3: Tài Sản & Mục Tiêu */}
         <button
           onClick={() => setActiveTab("ASSETS_GOALS")}
-          className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+          className={`px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
             activeTab === "ASSETS_GOALS"
-              ? "bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 text-white border border-emerald-500/40 shadow-lg shadow-emerald-500/10 font-bold"
-              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+              ? "sub-block-3d border-sky-400/45 bg-sky-500/12 text-white font-bold shadow-[0_2px_0_rgba(4,7,14,0.8)]"
+              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-semibold"
           }`}
         >
-          <Wallet className="w-4 h-4 text-emerald-400" />
+          <Wallet className={`w-4 h-4 ${activeTab === "ASSETS_GOALS" ? "text-sky-400" : "text-slate-500"}`} />
           <span>Tài Sản &amp; Mục Tiêu</span>
         </button>
 
-        {/* Tab 6: Tài Chính Kho (Chỉ Đạo Master - Chỉ Thể Hiện Tài Chính) */}
+        {/* Tab 4: Tài Chính Kho */}
         <button
           onClick={() => setActiveTab("WAREHOUSE_FINANCE")}
-          className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+          className={`px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
             activeTab === "WAREHOUSE_FINANCE"
-              ? "bg-gradient-to-r from-cyan-500/30 to-indigo-500/30 text-white border border-cyan-500/50 shadow-lg shadow-cyan-500/20 font-bold"
-              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+              ? "sub-block-3d border-sky-400/45 bg-sky-500/12 text-white font-bold shadow-[0_2px_0_rgba(4,7,14,0.8)]"
+              : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-semibold"
           }`}
         >
-          <Boxes className="w-4 h-4 text-cyan-400" />
+          <Boxes className={`w-4 h-4 ${activeTab === "WAREHOUSE_FINANCE" ? "text-sky-400" : "text-slate-500"}`} />
           <span>Tài Chính Kho</span>
         </button>
       </div>
@@ -554,49 +556,69 @@ export const FinanceHubPage: React.FC = () => {
 
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    <GlassCard className="!p-4 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border-amber-400/30 rounded-2xl flex flex-col justify-between">
+                    <GlassCard className="!p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-amber-300/90 uppercase tracking-wider">Hôm Nay Cần Trả</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="icon-3d-pedestal icon-3d-amber w-7 h-7 rounded-lg shrink-0">
+                            <Clock className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">Hôm Nay Cần Trả</span>
+                        </div>
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-bold text-amber-300 whitespace-nowrap">Ưu tiên</span>
                       </div>
-                      <span className="text-xl font-black font-mono text-amber-300 mt-1.5 block whitespace-nowrap">{formatVND(data.dailyBreakEven?.dailyBurden ?? 0)}</span>
+                      <span className="text-xl font-black font-mono tabular-nums text-amber-300 mt-2 block whitespace-nowrap">{formatVND(data.dailyBreakEven?.dailyBurden ?? 0)}</span>
                       <span className="text-[11px] text-slate-400 mt-1.5 block">Định mức ngày + Nợ gối đầu</span>
                     </GlassCard>
 
-                    <GlassCard className="!p-4 bg-gradient-to-br from-rose-950/35 via-slate-900 to-slate-950 border-rose-500/20 rounded-2xl flex flex-col justify-between">
+                    <GlassCard className="!p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tổng Nghĩa Vụ Tháng</span>
-                        <span className="text-[11px] font-bold text-emerald-400 font-mono whitespace-nowrap">Đã trả {paidMonthlyPct}%</span>
-                      </div>
-                      <span className="text-xl font-black font-mono text-rose-300 mt-1.5 block whitespace-nowrap">{formatVND(totalMonthlyObligations)}</span>
-                      <div className="mt-2 space-y-1">
-                        <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-                          <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-500" style={{ width: `${paidMonthlyPct}%` }} />
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="icon-3d-pedestal icon-3d-rose w-7 h-7 rounded-lg shrink-0">
+                            <Receipt className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">Tổng Nghĩa Vụ Tháng</span>
                         </div>
-                        <span className="text-[11px] text-slate-500 block">Cố định + Trả góp &amp; Nợ tháng</span>
+                        <span className="text-[11px] font-bold text-emerald-400 font-mono tabular-nums whitespace-nowrap">Đã trả {paidMonthlyPct}%</span>
+                      </div>
+                      <span className="text-xl font-black font-mono tabular-nums text-rose-300 mt-2 block whitespace-nowrap">{formatVND(totalMonthlyObligations)}</span>
+                      <div className="mt-2 space-y-1">
+                        <div className="h-1.5 w-full rounded-full bg-[#090F1C] border border-slate-800 overflow-hidden">
+                          <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-500" style={{ width: `${paidMonthlyPct}%` }} />
+                        </div>
+                        <span className="text-[11px] text-slate-400 block">Cố định + Trả góp &amp; Nợ tháng</span>
                       </div>
                     </GlassCard>
 
-                    <GlassCard className="!p-4 bg-gradient-to-br from-cyan-950/30 via-slate-900 to-slate-950 border-cyan-500/20 rounded-2xl flex flex-col justify-between">
+                    <GlassCard className="!p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Cố Định &amp; Trả Góp ({recurringActiveCount}/{recurringTotalCount})</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="icon-3d-pedestal icon-3d-sky w-7 h-7 rounded-lg shrink-0">
+                            <CreditCard className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">Cố Định &amp; Trả Góp ({recurringActiveCount}/{recurringTotalCount})</span>
+                        </div>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
-                          recurringUnpaidCount > 0 ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/15 text-emerald-300"
+                          recurringUnpaidCount > 0 ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                         }`}>
                           {recurringUnpaidCount > 0 ? `${recurringUnpaidCount} chưa trả` : "Đã trả hết"}
                         </span>
                       </div>
-                      <span className="text-xl font-black font-mono text-cyan-300 mt-1.5 block whitespace-nowrap">{formatVND(recurringMonthlyTotal)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1.5 block">Trừ trực tiếp vào điểm hòa vốn</span>
+                      <span className="text-xl font-black font-mono tabular-nums text-sky-300 mt-2 block whitespace-nowrap">{formatVND(recurringMonthlyTotal)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1.5 block">Trừ trực tiếp vào điểm hòa vốn</span>
                     </GlassCard>
 
-                    <GlassCard className="!p-4 bg-gradient-to-br from-violet-950/35 via-slate-900 to-slate-950 border-violet-500/20 rounded-2xl flex flex-col justify-between">
+                    <GlassCard className="!p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tổng Dư Nợ Còn Lại</span>
-                        <span className="text-[10px] text-violet-300 font-semibold whitespace-nowrap">{totalLiabilityCount} khoản</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="icon-3d-pedestal icon-3d-rose w-7 h-7 rounded-lg shrink-0">
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">Tổng Dư Nợ Còn Lại</span>
+                        </div>
+                        <span className="text-[10px] text-slate-300 font-semibold font-mono tabular-nums whitespace-nowrap">{totalLiabilityCount} khoản</span>
                       </div>
-                      <span className="text-xl font-black font-mono text-violet-300 mt-1.5 block whitespace-nowrap">{formatVND(totalAllLiabilities)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1.5 block">Trả góp + Nợ cá nhân phải trả</span>
+                      <span className="text-xl font-black font-mono tabular-nums text-rose-300 mt-2 block whitespace-nowrap">{formatVND(totalAllLiabilities)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1.5 block">Trả góp + Nợ cá nhân phải trả</span>
                     </GlassCard>
                   </div>
                 );
@@ -665,25 +687,45 @@ export const FinanceHubPage: React.FC = () => {
                 const activeGoalsCount = data.savingGoals?.activeGoalsCount || 0;
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    <GlassCard className="!p-4 bg-gradient-to-br from-emerald-950/40 via-slate-900 to-slate-950 border-emerald-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng Tài Sản Tích Lũy</span>
-                      <span className="text-xl font-black font-mono text-emerald-300 mt-1 block">{formatVND(totalAllAssets)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Ví Shop + Tài sản cá nhân</span>
+                    <GlassCard className="!p-4 flex flex-col justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="icon-3d-pedestal icon-3d-emerald w-7 h-7 rounded-lg shrink-0">
+                          <Landmark className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Tổng Tài Sản Tích Lũy</span>
+                      </div>
+                      <span className="text-xl font-black font-mono tabular-nums text-emerald-300 mt-2 block">{formatVND(totalAllAssets)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1 block">Ví Shop + Tài sản cá nhân</span>
                     </GlassCard>
-                    <GlassCard className="!p-4 bg-gradient-to-br from-cyan-950/40 via-slate-900 to-slate-950 border-cyan-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Số Dư Ví Shop (Bank &amp; USDT)</span>
-                      <span className="text-xl font-black font-mono text-cyan-300 mt-1 block">{formatVND(shopBalanceTotal)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Đồng bộ tự động từ hệ thống</span>
+                    <GlassCard className="!p-4 flex flex-col justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="icon-3d-pedestal icon-3d-sky w-7 h-7 rounded-lg shrink-0">
+                          <Wallet className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Số Dư Ví Shop (Bank &amp; USDT)</span>
+                      </div>
+                      <span className="text-xl font-black font-mono tabular-nums text-sky-300 mt-2 block">{formatVND(shopBalanceTotal)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1 block">Đồng bộ tự động từ hệ thống</span>
                     </GlassCard>
-                    <GlassCard className="!p-4 bg-gradient-to-br from-blue-950/40 via-slate-900 to-slate-950 border-blue-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tài Sản Cá Nhân</span>
-                      <span className="text-xl font-black font-mono text-teal-300 mt-1 block">{formatVND(personalTotal)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">Bank cá nhân, Tiết kiệm &amp; Đầu tư</span>
+                    <GlassCard className="!p-4 flex flex-col justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="icon-3d-pedestal icon-3d-emerald w-7 h-7 rounded-lg shrink-0">
+                          <PiggyBank className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Tài Sản Cá Nhân</span>
+                      </div>
+                      <span className="text-xl font-black font-mono tabular-nums text-emerald-300 mt-2 block">{formatVND(personalTotal)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1 block">Bank cá nhân, Tiết kiệm &amp; Đầu tư</span>
                     </GlassCard>
-                    <GlassCard className="!p-4 bg-gradient-to-br from-indigo-950/40 via-slate-900 to-slate-950 border-indigo-500/20 rounded-2xl flex flex-col justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Quỹ Mục Tiêu Chung</span>
-                      <span className="text-xl font-black font-mono text-indigo-300 mt-1 block">{formatVND(currentFund)}</span>
-                      <span className="text-[11px] text-slate-500 mt-1 block">{activeGoalsCount} mục tiêu đang phấn đấu</span>
+                    <GlassCard className="!p-4 flex flex-col justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="icon-3d-pedestal icon-3d-sky w-7 h-7 rounded-lg shrink-0">
+                          <Target className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Quỹ Mục Tiêu Chung</span>
+                      </div>
+                      <span className="text-xl font-black font-mono tabular-nums text-sky-300 mt-2 block">{formatVND(currentFund)}</span>
+                      <span className="text-[11px] text-slate-400 mt-1 block">{activeGoalsCount} mục tiêu đang phấn đấu</span>
                     </GlassCard>
                   </div>
                 );

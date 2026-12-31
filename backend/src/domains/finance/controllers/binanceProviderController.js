@@ -6,13 +6,14 @@ const {
 const { testConnection } = require("../services/binanceProviderClient");
 const { getOnlineUsdtRate } = require("../services/binanceProviderRateService");
 const { reloadWorker, syncNow } = require("../workers/binanceProviderWorker");
+const { getClientErrorMessage } = require("@/utils/clientError");
 
 async function getConfigHandler(req, res) {
   try {
     const config = await getMaskedConfig();
     return res.json({ success: true, data: config });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return res.status(500).json({ success: false, error: getClientErrorMessage(error, "Không thể tải cấu hình Binance.") });
   }
 }
 
@@ -30,7 +31,7 @@ async function updateConfigHandler(req, res) {
       data: updated,
     });
   } catch (error) {
-    return res.status(400).json({ success: false, error: error.message });
+    return res.status(400).json({ success: false, error: getClientErrorMessage(error, "Không thể lưu cấu hình Binance.") });
   }
 }
 
@@ -55,7 +56,7 @@ async function testConnectionHandler(req, res) {
     const result = await testConnection({ apiKey: rawKey, apiSecret: rawSecret });
     return res.json({ success: true, data: result });
   } catch (error) {
-    return res.status(400).json({ success: false, error: error.message });
+    return res.status(400).json({ success: false, error: getClientErrorMessage(error, "Không thể kiểm tra kết nối Binance.") });
   }
 }
 
@@ -68,7 +69,7 @@ async function syncNowHandler(req, res) {
       data: result,
     });
   } catch (error) {
-    return res.status(400).json({ success: false, error: error.message });
+    return res.status(400).json({ success: false, error: getClientErrorMessage(error, "Không thể đồng bộ giao dịch Binance.") });
   }
 }
 
@@ -83,7 +84,7 @@ async function getRateHandler(req, res) {
     });
     return res.json({ success: true, data: rate });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return res.status(500).json({ success: false, error: getClientErrorMessage(error, "Không thể tải tỷ giá USDT.") });
   }
 }
 

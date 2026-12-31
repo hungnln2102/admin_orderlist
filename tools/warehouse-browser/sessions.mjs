@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { chromium } from 'playwright';
@@ -10,37 +10,145 @@ import { browserUrl, publicDestination } from './browserUrl.mjs';
 export { SEPAY_SESSION_KEY };
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const DEFAULT_IDLE_MINUTES = 30;
+const MAX_IDLE_MINUTES = 1440;
+
+export function parseIdleMinutes(value, fallback = DEFAULT_IDLE_MINUTES) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.min(Math.floor(num), MAX_IDLE_MINUTES);
+}
+
 export function accountId(value) {
   const id = Number(value);
   if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error('invalid_account'), { status: 400 });
   return id;
 }
+
 export function sessionKey(value) {
   if (value === SEPAY_SESSION_KEY) return SEPAY_SESSION_KEY;
   return accountId(value);
 }
+
 export class Sessions {
   constructor({
     root = process.env.PROFILE_ROOT || '/profiles',
     sepayRoot = process.env.SEPAY_PROFILE_ROOT || '/sepay-profile',
     limit = Number(process.env.MAX_BROWSER_SESSIONS || 2),
+    idleTimeoutMinutes = parseIdleMinutes(process.env.BROWSER_IDLE_TIMEOUT_MINUTES, DEFAULT_IDLE_MINUTES),
+    idleSweepIntervalMs = 30000,
     proxyUrl,
   } = {}) {
     this.proxyUrl = proxyUrl;
     this.root = root;
     this.sepayRoot = sepayRoot;
     this.limit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), 8)) : 2;
+    this.idleTimeoutMinutes = parseIdleMinutes(idleTimeoutMinutes, DEFAULT_IDLE_MINUTES);
     this.active = new Map();
+    this.idleTimer = null;
+    if (idleSweepIntervalMs > 0) {
+      this.idleTimer = setInterval(() => { void this.sweepIdle(); }, idleSweepIntervalMs);
+      this.idleTimer.unref?.();
+    }
+  }
+  setIdleTimeoutMinutes(minutes) {
+    const parsed = Number(minutes);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_IDLE_MINUTES || !Number.isInteger(parsed)) {
+      throw Object.assign(new Error('invalid_idle_timeout'), { status: 400 });
+    }
+    this.idleTimeoutMinutes = parsed;
+    void this.sweepIdle();
+    return { idleTimeoutMinutes: this.idleTimeoutMinutes };
   }
   profileDir(id) {
     const key = sessionKey(id);
     if (key === SEPAY_SESSION_KEY) return this.sepayRoot;
     return `${this.root}/account_${key}`;
   }
+  touchVnc(id, delta) {
+    const key = id === SEPAY_SESSION_KEY ? SEPAY_SESSION_KEY : Number(id);
+    const s = this.active.get(key);
+    if (!s) return;
+    s.vncClients = Math.max(0, (s.vncClients || 0) + delta);
+    s.lastActivityAt = Date.now();
+  }
+  async sweepIdle(now = Date.now()) {
+    if (this.idleTimeoutMinutes <= 0) return [];
+    const timeoutMs = this.idleTimeoutMinutes * 60 * 1000;
+    const closedIds = [];
+    for (const s of [...this.active.values()]) {
+      if (s.purpose !== 'interactive' || s.state !== 'running' || s.cleaning) continue;
+      if ((s.vncClients || 0) > 0) continue;
+      if (now - (s.lastActivityAt || s.startedAtMs || now) >= timeoutMs) {
+        closedIds.push(s.id);
+        console.log(`[warehouse-browser] auto-closing idle session account_${s.id} (idle >= ${this.idleTimeoutMinutes}m)`);
+        await this.cleanup(s);
+      }
+    }
+    return closedIds;
+  }
   view(id) {
     const key = sessionKey(id); const s = this.active.get(key);
-    const base = { state: s?.purpose === 'check' ? 'checking' : s ? s.state : 'closed', sessionId: s?.purpose === 'interactive' ? s.sessionId : null, authState: 'unknown' };
+    const base = {
+      state: s?.purpose === 'check' ? 'checking' : s ? s.state : 'closed',
+      sessionId: s?.purpose === 'interactive' ? s.sessionId : null,
+      authState: 'unknown',
+      startedAt: s?.startedAt || null,
+      lastActivityAt: s?.lastActivityAt ? new Date(s.lastActivityAt).toISOString() : null,
+      vncClients: s?.vncClients || 0,
+    };
     return key === SEPAY_SESSION_KEY ? { profileKey: SEPAY_SESSION_KEY, ...base } : { accountId: key, ...base };
+  }
+  async list() {
+    const sessions = [...this.active.values()].map(s => ({
+      accountId: s.id,
+      state: s.purpose === 'check' ? 'checking' : s.state,
+      purpose: s.purpose,
+      sessionId: s.purpose === 'interactive' ? s.sessionId : null,
+      slot: s.slot,
+      startedAt: s.startedAt || null,
+      lastActivityAt: s.lastActivityAt ? new Date(s.lastActivityAt).toISOString() : null,
+      vncClients: s.vncClients || 0,
+    }));
+    const profiles = [];
+    try {
+      const entries = await readdir(this.root, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const m = entry.name.match(/^account_(\d+)$/);
+        if (!m) continue;
+        const id = Number(m[1]);
+        const dir = `${this.root}/${entry.name}`;
+        let hasProfileData = false;
+        let lastModifiedAt = null;
+        try {
+          const prefStat = await stat(`${dir}/Default/Preferences`);
+          hasProfileData = true;
+          lastModifiedAt = prefStat.mtime.toISOString();
+        } catch {
+          try {
+            const dirStat = await stat(dir);
+            lastModifiedAt = dirStat.mtime.toISOString();
+          } catch { /* ignore */ }
+        }
+        profiles.push({ accountId: id, hasProfileData, lastModifiedAt });
+      }
+    } catch (e) {
+      if (e?.code !== 'ENOENT') console.error('[warehouse-browser] list profiles warning:', e?.message || e);
+    }
+    return {
+      limit: this.limit,
+      activeCount: this.active.size,
+      idleTimeoutMinutes: this.idleTimeoutMinutes,
+      sessions,
+      profiles,
+    };
+  }
+  async closeAllInteractive() {
+    const targets = [...this.active.values()].filter(s => s.purpose === 'interactive');
+    await Promise.all(targets.map(s => this.cleanup(s)));
+    return this.list();
   }
   async open(id, url, purpose = 'interactive') {
     id = sessionKey(id);
@@ -49,12 +157,27 @@ export class Sessions {
     const old = this.active.get(id);
     if (old) {
       if (old.purpose !== purpose || old.state !== 'running') throw Object.assign(new Error('profile_busy'), { status: 409 });
+      old.lastActivityAt = Date.now();
       if (purpose === 'interactive') await this.openPage(old, parsed.href);
       return old;
     }
     if (this.active.size >= this.limit) throw Object.assign(new Error('capacity_reached'), { status: 429 });
     const used = new Set([...this.active.values()].map(s => s.slot)); let slot = 0; while (used.has(slot)) slot++;
-    const s = { id, sessionId: randomUUID(), state: 'starting', purpose, slot, children: [], port: 9200 + slot, vnc: 5900 + slot };
+    const now = Date.now();
+    const s = {
+      id,
+      sessionId: randomUUID(),
+      state: 'starting',
+      purpose,
+      slot,
+      children: [],
+      port: 9200 + slot,
+      vnc: 5900 + slot,
+      startedAtMs: now,
+      startedAt: new Date(now).toISOString(),
+      lastActivityAt: now,
+      vncClients: 0,
+    };
     this.active.set(id, s); // reserve synchronously before any await
     const launch = (cmd, args, env = {}) => {
       if (s.cleaning || this.active.get(id) !== s) throw Object.assign(new Error('session_cancelled'), {status:409});
@@ -131,6 +254,7 @@ export class Sessions {
       if (existing.purpose !== 'interactive' || existing.state !== 'running') {
         throw Object.assign(new Error('profile_busy'), { status: 409 });
       }
+      existing.lastActivityAt = Date.now();
       return captureSepayTransactionsFromSession(existing, transactionIds);
     }
 
@@ -153,5 +277,8 @@ export class Sessions {
       finally { await browser.close(); }
     } finally { if (s) await this.cleanup(s); }
   }
-  async shutdown() { await Promise.all([...this.active.values()].map(s => this.cleanup(s))); }
+  async shutdown() {
+    if (this.idleTimer) { clearInterval(this.idleTimer); this.idleTimer = null; }
+    await Promise.all([...this.active.values()].map(s => this.cleanup(s)));
+  }
 }

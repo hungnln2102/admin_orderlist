@@ -7,7 +7,6 @@ import {
   Package,
   Tag,
   Building2,
-  PackagePlus,
   Warehouse,
   ShieldCheck,
   Sliders,
@@ -60,7 +59,6 @@ export const NAVIGATION_GROUPS: MenuGroup[] = [
     items: [
       { name: "Bảng giá Niêm yết", path: "/pricing", icon: Tag },
       { name: "Nhà cung cấp", path: "/sources", icon: Building2 },
-      { name: "Chi phí & Nhập ngoài luồng", path: "/external-imports", icon: PackagePlus },
       { name: "Kho", path: "/warehouse", icon: Warehouse },
     ],
   },

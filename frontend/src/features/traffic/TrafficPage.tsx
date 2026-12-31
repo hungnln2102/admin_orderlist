@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Info, RefreshCw } from "lucide-react";
-import { GlassCard } from "@/shared/components/GlassCard";
 import { useTrafficData } from "./hooks/useTrafficData";
 import { TrafficHeader } from "./components/TrafficHeader";
 import { TrafficKpiGrid } from "./components/TrafficKpiGrid";
@@ -177,7 +176,7 @@ export const TrafficPage: React.FC = () => {
   }, [data?.trafficData]);
 
   return (
-    <div className="space-y-6 pb-12 font-sans text-slate-100">
+    <div className="space-y-5 pb-12 font-sans text-slate-100">
       <TrafficHeader
         days={days}
         setDays={setDays}
@@ -191,52 +190,61 @@ export const TrafficPage: React.FC = () => {
       />
 
       {!errorMsg && data?.stale && data.reason && (
-        <p role="status" className="text-sm text-amber-200">{data.reason}</p>
+        <div
+          role="status"
+          className="sub-block-3d flex items-center gap-2.5 rounded-xl border-amber-500/30 px-4 py-2.5 text-xs font-medium text-amber-200"
+        >
+          <Info className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <span>{data.reason}</span>
+        </div>
       )}
 
       {errorMsg && (
-        <GlassCard role="alert" className="border-rose-500/40 bg-rose-500/10 hover:!transform-none">
-          <div className="flex flex-wrap items-center justify-between gap-4 p-4 text-rose-100">
+        <div role="alert" className="panel-3d rounded-2xl border-rose-500/35 p-4 text-rose-100">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" aria-hidden="true" />
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" aria-hidden="true" />
               <div>
-                <h2 className="text-sm font-bold">Không thể tải dữ liệu Traffic</h2>
-                <p className="mt-0.5 text-xs text-rose-100/80">{errorMsg}</p>
+                <h2 className="text-sm font-bold text-white">Không thể tải dữ liệu Traffic</h2>
+                <p className="mt-0.5 text-xs text-rose-200/80">{errorMsg}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => fetchTrafficData(days)}
               disabled={loading}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/25 active:scale-[0.97] disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
               <span>{loading ? "Đang tải..." : "Thử lại"}</span>
             </button>
           </div>
-        </GlassCard>
+        </div>
       )}
 
       {data && (pending || data.available === false) ? (
-        <GlassCard role="status" className="border-amber-500/40 bg-amber-500/10 hover:!transform-none">
-          <div className="flex items-start gap-3 p-5 text-amber-100">
-            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
+        <div role="status" className="panel-3d rounded-2xl border-amber-500/35 p-5 text-amber-100">
+          <div className="flex items-start gap-3">
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" aria-hidden="true" />
             <div>
-              <h2 className="font-bold">{pending ? "Đang chuẩn bị dữ liệu Traffic" : "Dữ liệu Traffic chưa khả dụng"}</h2>
-              <p className="mt-1 text-sm text-amber-100/80">
+              <h2 className="text-sm font-bold text-white">
+                {pending ? "Đang chuẩn bị dữ liệu Traffic" : "Dữ liệu Traffic chưa khả dụng"}
+              </h2>
+              <p className="mt-1 text-xs text-amber-100/80">
                 {pending ? "Trang sẽ tự cập nhật khi có dữ liệu." : data.reason || "Vui lòng thử lại sau."}
               </p>
               <button
                 type="button"
                 onClick={() => fetchTrafficData(days)}
                 disabled={loading}
-                className="mt-4 cursor-pointer rounded-lg border border-amber-300/40 px-3 py-2 text-sm font-semibold hover:bg-amber-100/10 disabled:opacity-50"
+                className="sub-block-3d mt-3.5 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border-amber-400/35 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-colors hover:text-white active:scale-[0.97] disabled:opacity-50"
               >
-                {loading ? "Đang tải..." : "Thử lại"}
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+                <span>{loading ? "Đang tải..." : "Thử lại"}</span>
               </button>
             </div>
           </div>
-        </GlassCard>
+        </div>
       ) : (
         <>
           <TrafficKpiGrid data={data} loading={loading} />

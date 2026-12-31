@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import { ArrowRight, BarChart3, Share2 } from "lucide-react";
-import { GlassCard } from "@/shared/components/GlassCard";
 import { DailyTrafficItem, TrafficApiResponse } from "../types";
 
 interface TrafficChartProps {
@@ -17,26 +16,26 @@ const SERIES_META: Record<
   { label: string; shortLabel: string; stroke: string; dotClass: string; textClass: string; gradId: string }
 > = {
   pageviews: {
-    label: "Lượt Xem (Pageviews)",
+    label: "Lượt xem (Pageviews)",
     shortLabel: "Lượt xem trang",
-    stroke: "#818cf8",
-    dotClass: "bg-indigo-400 shadow-indigo-500/50",
-    textClass: "text-indigo-300",
+    stroke: "#38bdf8",
+    dotClass: "bg-sky-400",
+    textClass: "text-sky-300",
     gradId: "trafficPvGrad",
   },
   visitors: {
-    label: "Khách Truy Cập (Visitors)",
+    label: "Khách truy cập (Visitors)",
     shortLabel: "Khách truy cập",
-    stroke: "#38bdf8",
-    dotClass: "bg-sky-400 shadow-sky-400/50",
-    textClass: "text-sky-300",
+    stroke: "#60a5fa",
+    dotClass: "bg-blue-400",
+    textClass: "text-blue-300",
     gradId: "trafficVisGrad",
   },
   sessions: {
-    label: "Số Phiên (Sessions)",
+    label: "Số phiên (Sessions)",
     shortLabel: "Số phiên",
     stroke: "#34d399",
-    dotClass: "bg-emerald-400 shadow-emerald-400/50",
+    dotClass: "bg-emerald-400",
     textClass: "text-emerald-300",
     gradId: "trafficSessGrad",
   },
@@ -139,14 +138,14 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
   const tooltipAlignLeft = hoveredChartIdx !== null && chartPoints.length > 0 && hoveredChartIdx / Math.max(1, chartPoints.length - 1) < 0.22;
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      {/* Biểu đồ 1: Lưu Lượng Theo Thời Gian */}
-      <GlassCard className="flex flex-col justify-between !p-5 hover:!transform-none lg:col-span-2">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      {/* Biểu đồ 1: Lưu lượng theo thời gian */}
+      <section className="panel-3d flex flex-col justify-between rounded-2xl p-5 lg:col-span-2">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <span>Biến Động Lưu Lượng Theo Thời Gian</span>
-              <span className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] font-normal text-slate-400">
+            <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-white">
+              <span>Biến động lưu lượng theo thời gian</span>
+              <span className="rounded-md border border-slate-800/90 bg-[#0A101E] px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-400">
                 {days === 1 ? "24 mốc giờ" : `${chartPoints.length} mốc ngày`}
               </span>
             </h2>
@@ -155,7 +154,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium" role="group" aria-label="Bật tắt chuỗi dữ liệu biểu đồ">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium" role="group" aria-label="Bật tắt chuỗi dữ liệu biểu đồ">
             {(["pageviews", "visitors", "sessions"] as SeriesKey[]).map((key) => {
               const meta = SERIES_META[key];
               const active = visibleSeries[key];
@@ -165,13 +164,13 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggleSeries(key)}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                     active
-                      ? "border-slate-700 bg-slate-900/90 text-slate-100 shadow-sm"
-                      : "border-slate-800/70 bg-slate-950/50 text-slate-500 opacity-70 hover:opacity-100"
+                      ? "border-sky-400/25 bg-[#0A101E] text-slate-100 shadow-sm"
+                      : "border-slate-800/70 bg-[#0A101E]/50 text-slate-500 opacity-65 hover:opacity-100"
                   }`}
                 >
-                  <span className={`h-2.5 w-2.5 rounded-full shadow-sm ${active ? meta.dotClass : "bg-slate-600"}`} />
+                  <span className={`h-2 w-2 rounded-full ${active ? meta.dotClass : "bg-slate-600"}`} />
                   <span className={active ? meta.textClass : "text-slate-400"}>{meta.label}</span>
                 </button>
               );
@@ -181,7 +180,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
 
         <div className="relative h-[260px] w-full select-none">
           {loading && chartPoints.length === 0 ? (
-            <div className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border border-slate-800/60 bg-slate-950/40 p-5">
+            <div className="sub-block-3d relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl p-5">
               <div className="shimmer-bg absolute inset-0" />
               {[0, 1, 2, 3].map((row) => (
                 <div key={row} className="h-px w-full bg-slate-800/70" />
@@ -200,15 +199,15 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
             >
               <defs>
                 <linearGradient id="trafficPvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#6366f1" stopOpacity="0.42" />
-                  <stop offset="100%" stopColor="#6366f1" stopOpacity="0.0" />
-                </linearGradient>
-                <linearGradient id="trafficVisGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.38" />
+                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.34" />
                   <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.0" />
                 </linearGradient>
+                <linearGradient id="trafficVisGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#60a5fa" stopOpacity="0.0" />
+                </linearGradient>
                 <linearGradient id="trafficSessGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#34d399" stopOpacity="0.32" />
+                  <stop offset="0%" stopColor="#34d399" stopOpacity="0.26" />
                   <stop offset="100%" stopColor="#34d399" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
@@ -254,7 +253,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                 <path
                   d={seriesPaths.pageviews.line}
                   fill="none"
-                  stroke="#818cf8"
+                  stroke="#38bdf8"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                 />
@@ -263,8 +262,8 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                 <path
                   d={seriesPaths.visitors.line}
                   fill="none"
-                  stroke="#38bdf8"
-                  strokeWidth="2.5"
+                  stroke="#60a5fa"
+                  strokeWidth="2.4"
                   strokeLinecap="round"
                 />
               )}
@@ -332,10 +331,10 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                           opacity="0.7"
                         />
                         {visibleSeries.pageviews && (
-                          <circle cx={pX} cy={getPtY(pt.pageviews)} r="5" fill="#818cf8" stroke="#ffffff" strokeWidth="2" />
+                          <circle cx={pX} cy={getPtY(pt.pageviews)} r="5" fill="#38bdf8" stroke="#ffffff" strokeWidth="2" />
                         )}
                         {visibleSeries.visitors && (
-                          <circle cx={pX} cy={getPtY(pt.visitors)} r="5" fill="#38bdf8" stroke="#ffffff" strokeWidth="2" />
+                          <circle cx={pX} cy={getPtY(pt.visitors)} r="5" fill="#60a5fa" stroke="#ffffff" strokeWidth="2" />
                         )}
                         {visibleSeries.sessions && (
                           <circle cx={pX} cy={getPtY(pt.sessions)} r="5" fill="#34d399" stroke="#ffffff" strokeWidth="2" />
@@ -355,7 +354,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
 
           {hoveredPoint && hoveredChartIdx !== null && (
             <div
-              className="pointer-events-none absolute top-3 z-30 min-w-[210px] space-y-1.5 rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-xs shadow-2xl backdrop-blur-xl transition-all duration-150"
+              className="outer-shell-3d pointer-events-none absolute top-3 z-30 min-w-[210px] space-y-1.5 rounded-xl p-3 text-xs transition-all duration-150"
               style={{
                 left: `${(getPtX(hoveredChartIdx) / svgWidth) * 100}%`,
                 transform: tooltipAlignRight
@@ -373,7 +372,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
               </div>
               {visibleSeries.pageviews && (
                 <div className="flex items-center justify-between gap-4">
-                  <span className="font-medium text-indigo-300">Lượt xem trang:</span>
+                  <span className="font-medium text-sky-300">Lượt xem trang:</span>
                   <span className="font-mono font-bold tabular-nums text-white">
                     {hoveredPoint.pageviews.toLocaleString("vi-VN")}
                   </span>
@@ -381,7 +380,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
               )}
               {visibleSeries.visitors && (
                 <div className="flex items-center justify-between gap-4">
-                  <span className="font-medium text-sky-300">Khách truy cập:</span>
+                  <span className="font-medium text-blue-300">Khách truy cập:</span>
                   <span className="font-mono font-bold tabular-nums text-white">
                     {hoveredPoint.visitors.toLocaleString("vi-VN")}
                   </span>
@@ -395,28 +394,28 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                   </span>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-4 border-t border-slate-800/80 pt-1 text-[11px] text-slate-400">
+              <div className="flex items-center justify-between gap-4 border-t border-slate-800/80 pt-1 text-[11px] tabular-nums text-slate-400">
                 <span>Thoát: {hoveredPoint.bounceRate}%</span>
                 <span>TB: {hoveredPoint.avgDuration}</span>
               </div>
             </div>
           )}
         </div>
-      </GlassCard>
+      </section>
 
-      {/* Biểu đồ 2: Nguồn Lưu Lượng Chính & Cơ Cấu Khách Hàng */}
-      <GlassCard className="flex flex-col justify-between !p-5 hover:!transform-none">
+      {/* Biểu đồ 2: Nguồn lưu lượng chính & Cơ cấu khách hàng */}
+      <section className="panel-3d flex flex-col justify-between rounded-2xl p-5">
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
+            <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-white">
               <Share2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              <span>Nguồn Lưu Lượng Chính</span>
+              <span>Nguồn lưu lượng chính</span>
             </h2>
             {onOpenSourcesTab && (data?.sourceData?.length ?? 0) > 0 && (
               <button
                 type="button"
                 onClick={onOpenSourcesTab}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/10 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/12 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               >
                 <span>Chi tiết</span>
                 <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -440,7 +439,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
           ) : topSources.length > 0 ? (
             <div className="space-y-3">
               {topSources.map((src, idx) => {
-                const colors = ["bg-sky-400", "bg-indigo-400", "bg-emerald-400", "bg-amber-400", "bg-pink-400", "bg-cyan-400"];
+                const colors = ["bg-sky-400", "bg-blue-400", "bg-cyan-400", "bg-emerald-400", "bg-amber-400", "bg-slate-400"];
                 const color = colors[idx % colors.length];
                 return (
                   <div key={`${src.name}-${idx}`} className="space-y-1">
@@ -453,7 +452,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                         <span className="font-bold text-white">{src.share}%</span>
                       </div>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0A101E]">
                       <div
                         className={`h-full ${color} rounded-full transition-all duration-500`}
                         style={{ width: `${Math.min(100, Math.max(2, src.share))}%` }}
@@ -464,7 +463,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
               })}
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed border-slate-800/80 bg-slate-950/30 py-8 text-center text-xs text-slate-500">
+            <div className="sub-block-3d rounded-xl border-dashed py-8 text-center text-xs text-slate-500">
               Chưa có dữ liệu nguồn truy cập trong kỳ.
             </div>
           )}
@@ -481,7 +480,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
                   <span className="text-sky-400">Cũ: {returningShare}%</span>
                 </div>
               </div>
-              <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#0A101E]">
                 <div
                   className="h-full bg-emerald-500 transition-all duration-500"
                   style={{ width: `${Math.min(100, Math.max(0, newShare))}%` }}
@@ -499,7 +498,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = ({
             </div>
           )}
         </div>
-      </GlassCard>
+      </section>
     </div>
   );
 };

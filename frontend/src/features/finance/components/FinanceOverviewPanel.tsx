@@ -3,7 +3,6 @@ import { GlassCard } from "@/shared/components/GlassCard";
 import { formatVND } from "@/shared/utils";
 import {
   Gauge,
-  Sparkles,
   TrendingUp,
   CheckCircle2,
 } from "lucide-react";
@@ -138,16 +137,20 @@ export const FinanceOverviewPanel: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Column (8 cols): Biểu Đồ Đường Cong Lãi/Lỗ Hòa Vốn */}
         <div className="lg:col-span-8">
-          <GlassCard className="!p-5 bg-gradient-to-br from-slate-900/90 to-slate-950/90 border-slate-800/80 rounded-2xl space-y-3 h-full flex flex-col justify-between">
+          <GlassCard className="!p-5 space-y-3 h-full flex flex-col justify-between">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-emerald-400" />
-                  Đường Cong Dòng Tiền & Ngày Hòa Vốn
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Quỹ đạo biến thiên lợi nhuận ròng {isYearMode ? "theo từng ngày trong năm" : "qua từng ngày"} so với mốc 0 ₫
-                </p>
+              <div className="flex items-center gap-2.5">
+                <div className="icon-3d-pedestal icon-3d-emerald w-8 h-8 rounded-xl shrink-0">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    Đường Cong Dòng Tiền &amp; Ngày Hòa Vốn
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Quỹ đạo biến thiên lợi nhuận ròng {isYearMode ? "theo từng ngày trong năm" : "qua từng ngày"} so với mốc 0 ₫
+                  </p>
+                </div>
               </div>
 
               {/* Legend trực quan theo 2 vùng LÃI / LỖ */}
@@ -161,8 +164,8 @@ export const FinanceOverviewPanel: React.FC<Props> = ({
                   Thâm hụt (Âm)
                 </span>
                 {breakEven.isBreakEvenPassed && (
-                  <span className="flex items-center gap-1 text-cyan-300 bg-cyan-950/50 px-2 py-0.5 rounded-full border border-cyan-500/30 text-[11px] font-mono">
-                    <Sparkles className="w-3 h-3 text-cyan-400" /> Đã hòa vốn
+                  <span className="flex items-center gap-1 text-sky-300 bg-sky-500/12 px-2 py-0.5 rounded-full border border-sky-500/30 text-[11px] font-mono">
+                    <CheckCircle2 className="w-3 h-3 text-sky-400" /> Đã hòa vốn
                   </span>
                 )}
               </div>
@@ -489,17 +492,19 @@ export const FinanceOverviewPanel: React.FC<Props> = ({
           </GlassCard>
         </div>
 
-        {/* Right Column (4 cols): ĐỒNG HỒ TIẾN ĐỘ HÒA VỐN (CHUẨN XÁC THEO ẢNH CỦA MASTER) */}
+        {/* Right Column (4 cols): ĐỒNG HỒ TIẾN ĐỘ HÒA VỐN */}
         <div className="lg:col-span-4">
           <GlassCard
             glow={breakEven.isBreakEvenPassed ? "emerald" : "amber"}
-            className="!p-5 bg-gradient-to-br from-slate-900/90 via-[#0a1324]/90 to-slate-950/90 border-slate-800/80 rounded-2xl flex flex-col justify-between h-full space-y-3"
+            className="!p-5 flex flex-col justify-between h-full space-y-3"
           >
             <div>
               {/* Header */}
               <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <Gauge className="w-4 h-4 text-cyan-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <div className="icon-3d-pedestal icon-3d-sky w-7 h-7 rounded-lg shrink-0">
+                    <Gauge className="w-3.5 h-3.5" />
+                  </div>
                   Đồng Hồ Tiến Độ Hòa Vốn
                 </span>
                 <span

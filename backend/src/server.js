@@ -9,6 +9,7 @@ try {
 const cors = require("cors");
 const session = require("express-session");
 const PgSessionStore = require("connect-pg-simple")(session);
+const { Pool: PgPool } = require("pg");
 const crypto = require("crypto");
 const { PORT, DATABASE_URL } = require("@/config/env");
 const { db, SCHEMAS } = require("@/db");
@@ -69,16 +70,25 @@ app.use((req, res, next) => {
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
+const sessionDbPool = new PgPool({
+  connectionString: DATABASE_URL,
+  max: Math.max(1, Math.min(20, Number(process.env.SESSION_DB_POOL_MAX) || 5)),
+  idleTimeoutMillis: 30000,
+});
+sessionDbPool.on("error", (err) => console.error("[SessionPool]", err.message));
+
+const sessionStore = new PgSessionStore({
+  pool: sessionDbPool,
+  schemaName: SCHEMAS.ADMIN,
+  tableName: "user_sessions",
+  pruneSessionInterval: 60 * 15,
+  errorLog: (...args) => console.error("[SessionStore]", ...args),
+});
+
 const sessionMiddleware = session({
     name: "admin_orderlist_v2.sid",
     secret: sessionSecret,
-    store: new PgSessionStore({
-      conString: DATABASE_URL,
-      schemaName: SCHEMAS.ADMIN,
-      tableName: "user_sessions",
-      pruneSessionInterval: 60 * 15,
-      errorLog: (...args) => console.error("[SessionStore]", ...args),
-    }),
+    store: sessionStore,
     resave: false,
     saveUninitialized: false,
     rolling: true,
@@ -96,7 +106,7 @@ const backgroundServicesEnabled = process.env.BACKGROUND_SERVICES_ENABLED !== "f
 if (backgroundServicesEnabled) registerAllSubscribers();
 else require("@/domains/realtime/subscribers/realtimeSubscriber").registerRealtimeSubscriber();
 const systemConfigService = require("@/domains/system/services/systemConfigService");
-const { initScheduler } = require("@/scheduler");
+const { initScheduler, stopWatchdog } = require("@/scheduler");
 const { outboxDispatcherWorker } = require("@/domains/notifications");
 
 async function bootstrapBackgroundServices() {
@@ -216,3 +226,26 @@ const server = app.listen(PORT, () => {
 });
 module.exports = app;
 browserViewer.attachViewerUpgrade(server, sessionMiddleware, new Set(isProduction ? allowedOrigins : [...allowedOrigins, ...defaultDevOrigins]));
+
+let shuttingDown = false;
+async function shutdownGracefully(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Server] Nhận tín hiệu ${signal}, đang đóng kết nối an toàn...`);
+  try {
+    stopWatchdog();
+    outboxDispatcherWorker.stop();
+    if (typeof sessionStore.close === "function") sessionStore.close();
+  } catch (err) {
+    console.error("[Server] Lỗi dừng background services:", err.message);
+  }
+  await new Promise((resolve) => server.close(() => resolve()));
+  await Promise.allSettled([
+    db.destroy(),
+    sessionDbPool.end(),
+  ]);
+  process.exit(0);
+}
+
+process.once("SIGTERM", () => void shutdownGracefully("SIGTERM"));
+process.once("SIGINT", () => void shutdownGracefully("SIGINT"));

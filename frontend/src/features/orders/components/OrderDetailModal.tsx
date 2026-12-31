@@ -1,10 +1,27 @@
 import React, { useState, useEffect } from "react";
-import { X, Eye, Calendar, User, DollarSign, Clock, ShoppingBag, QrCode, Copy, Check, CreditCard, FileText, Coins, Loader2 } from "lucide-react";
+import {
+  X,
+  Eye,
+  Calendar,
+  ShoppingBag,
+  Copy,
+  Check,
+  FileText,
+  Coins,
+  Loader2,
+  Edit2,
+  Trash2,
+  KeyRound,
+  Clock,
+} from "lucide-react";
 import { useNotification } from "@/shared/context/NotificationContext";
+import { SlideOverDrawer } from "@/shared/components";
 import {
   Order,
   CatalogProduct,
+  CatalogSupplier,
   calculateRemainingDays,
+  calculateRemainingValue,
   calculateImportRemainingValue,
   formatDateDisplay,
   getDisplayProductName,
@@ -19,7 +36,18 @@ interface OrderDetailModalProps {
   onClose: () => void;
   order: Order | null;
   productsCatalog: CatalogProduct[];
+  allSuppliersCatalog?: CatalogSupplier[];
   onOrderUpdated?: () => void;
+  onOpenEdit?: (order: Order) => void;
+  onOpenDelete?: (order: Order) => void;
+  onMarkPaid?: (order: Order) => void;
+  onCompleteOrder?: (order: Order) => void;
+  onPayWithCredit?: (order: Order) => void;
+  onRenewOrder?: (order: Order) => void;
+  onRecreateOrder?: (order: Order) => void;
+  recreatingOrderId?: number | null;
+  onIssueKey?: (order: Order) => void;
+  issuingKeyOrderId?: number | null;
 }
 
 export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
@@ -27,7 +55,18 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   onClose,
   order,
   productsCatalog,
+  allSuppliersCatalog = [],
   onOrderUpdated,
+  onOpenEdit,
+  onOpenDelete,
+  onMarkPaid,
+  onCompleteOrder,
+  onPayWithCredit,
+  onRenewOrder,
+  onRecreateOrder,
+  recreatingOrderId,
+  onIssueKey,
+  issuingKeyOrderId,
 }) => {
   const notify = useNotification();
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -41,6 +80,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   } | null>(null);
 
   useEffect(() => {
+    setFailedQr(null);
     if (!order) {
       setUsdtQuote(null);
       return;
@@ -56,7 +96,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     }
   }, [order?.id, order?.usdt_amount_usd, order?.usdt_exchange_rate]);
 
-  if (!isOpen || !order) return null;
+  if (!order) return null;
 
   const handleGenerateUsdtQuote = async () => {
     if (!order?.id || order.has_partial_payment || quotingUsdt) return;
@@ -88,11 +128,27 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
   const isPurchase = isPurchaseOrder(order);
   const prefixConfig = getOrderPrefixConfig(isPurchase ? ORDER_PREFIX.MAVN : order.id_order);
-  const displayProduct = getDisplayProductName(order.id_product, productsCatalog, order.variant_name || order.display_name, order.display_name, order);
+  const displayProduct = getDisplayProductName(
+    order.id_product,
+    productsCatalog,
+    order.variant_name || order.display_name,
+    order.display_name,
+    order
+  );
   const remainingDays = calculateRemainingDays(order);
+  const totalDays = Number(order.days || 365);
+  const remainingPct = totalDays > 0 ? Math.max(0, Math.min(100, Math.round((remainingDays / totalDays) * 100))) : 0;
 
   const isPaid = order.status === ORDER_STATUS.PAID;
   const isCanceled = order.status === ORDER_STATUS.CANCELED;
+  const isExpired =
+    (order.status === ORDER_STATUS.EXPIRED ||
+      order.status === "EXPIRED" ||
+      order.status === "Hết Hạn") &&
+    !isPaid &&
+    !isCanceled;
+  const isRenewRequired = order.status === ORDER_STATUS.RENEW_REQUIRED;
+  const isProcessing = order.status === ORDER_STATUS.PROCESSING;
 
   const handleCopy = (text: string, field: string) => {
     if (!text) return;
@@ -101,348 +157,723 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const handleCopyQrImage = async (url: string) => {
+  const handleCopyQrImage = async (url: string, fallbackUrl?: string) => {
+    const loadViaProxyOrDirect = async (targetUrl: string): Promise<Blob> => {
+      const proxyUrl = `/api/orders/qr-image?url=${encodeURIComponent(targetUrl)}`;
+      try {
+        const proxyRes = await fetch(proxyUrl, { credentials: "same-origin" });
+        if (proxyRes.ok) {
+          const ct = proxyRes.headers.get("content-type") || "";
+          if (ct.toLowerCase().startsWith("image/")) {
+            return proxyRes.blob();
+          }
+        }
+      } catch {
+        // Fallback sang tải trực tiếp nếu proxy chưa sẵn sàng
+      }
+      const directRes = await fetch(targetUrl, { mode: "cors", cache: "no-store" });
+      if (!directRes.ok) throw new Error("Không tải được ảnh QR.");
+      return directRes.blob();
+    };
+
+    const fetchPngBlob = async (): Promise<Blob> => {
+      let rawBlob: Blob;
+      try {
+        rawBlob = await loadViaProxyOrDirect(url);
+      } catch (primaryErr) {
+        if (fallbackUrl && fallbackUrl !== url) {
+          rawBlob = await loadViaProxyOrDirect(fallbackUrl);
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      if (rawBlob.type === "image/png") return rawBlob;
+
+      const objectUrl = URL.createObjectURL(rawBlob);
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.crossOrigin = "anonymous";
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("Không thể đọc dữ liệu ảnh QR."));
+          el.src = objectUrl;
+        });
+
+        const srcW = img.naturalWidth || 540;
+        const srcH = img.naturalHeight || 640;
+        const targetW = Math.max(srcW, 600);
+        const targetH = Math.round(targetW * (srcH / srcW));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Trình duyệt không hỗ trợ Canvas 2D.");
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        return await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((png) => {
+            if (png) resolve(png);
+            else reject(new Error("Không thể chuyển đổi ảnh QR sang PNG."));
+          }, "image/png");
+        });
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Không tải được ảnh QR.");
-      const blob = await response.blob();
+      if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+        throw new Error("Trình duyệt không hỗ trợ sao chép hình ảnh vào Clipboard.");
+      }
       await navigator.clipboard.write([
-        new ClipboardItem({ [blob.type]: blob })
+        new ClipboardItem({ "image/png": fetchPngBlob() }),
       ]);
       setCopiedField(url);
+      notify.success("Đã sao chép hình ảnh QR!");
       setTimeout(() => setCopiedField(null), 2000);
-    } catch (err) {
-      try {
-        await navigator.clipboard.writeText(url);
-        setCopiedField(url);
-        setTimeout(() => setCopiedField(null), 2000);
-      } catch (e) {
-        console.error("Copy QR failed:", e);
-      }
+    } catch (e: any) {
+      console.error("Copy QR image failed:", e);
+      notify.error(e?.message || "Không thể sao chép hình ảnh QR.");
     }
   };
 
   const isPartial = !isPurchase && !isPaid && !isCanceled && order.has_partial_payment;
-  const amountToPay = isPartial ? Number(order.remaining_amount)
-    : order.bank_info?.type === "supplier" ? Number(order.cost || order.price || 0)
-    : Number(order.remaining_amount ?? order.price ?? 0);
-  const fallbackAccName = order.bank_info?.account_holder ? `&accountName=${encodeURIComponent(order.bank_info.account_holder)}` : "";
+  const amountToPay = isPartial
+    ? Number(order.remaining_amount)
+    : order.bank_info?.type === "supplier"
+      ? Number(order.cost || order.price || 0)
+      : Number(order.remaining_amount ?? order.price ?? 0);
+  const fallbackAccName = order.bank_info?.account_holder
+    ? `&accountName=${encodeURIComponent(order.bank_info.account_holder)}`
+    : "";
   const bankBin = order.bank_info?.bank_bin?.trim() || (isPartial ? "" : "970422");
   const bankAcc = order.bank_info?.account_number?.trim() || (isPartial ? "" : "0378304963");
-  const canShowQr = !order.is_variant_inactive && order.remaining_amount !== 0 && (!isPartial || (
-    order.bank_info?.type === "shop" && bankBin && bankAcc && order.id_order &&
-    Number.isSafeInteger(amountToPay) && amountToPay > 0
-  ));
+  const canShowQr =
+    !order.is_variant_inactive &&
+    order.remaining_amount !== 0 &&
+    (!isPartial ||
+      (order.bank_info?.type === "shop" &&
+        bankBin &&
+        bankAcc &&
+        order.id_order &&
+        Number.isSafeInteger(amountToPay) &&
+        amountToPay > 0));
   const generatedQr = `https://img.vietqr.io/image/${bankBin}-${bankAcc}-compact2.png?amount=${amountToPay}${fallbackAccName}`;
-  const vietQrUrl = !canShowQr ? null : (isPartial ? generatedQr : order.vietqr_url || (order.id_order ? generatedQr : null));
-  const sepayFallbackUrl = `https://qr.sepay.vn/img?acc=${bankAcc}&bank=${bankBin}&amount=${amountToPay}&template=compact`;
+  const vietQrUrl = !canShowQr
+    ? null
+    : isPartial
+      ? generatedQr
+      : order.vietqr_url || (order.id_order ? generatedQr : null);
+  const sepayFallbackUrl = `https://qr.sepay.vn/img?acc=${bankAcc}&bank=${bankBin}&amount=${amountToPay}&template=compact2`;
   const qrUrl = failedQr?.primary === vietQrUrl ? (failedQr.fallbackFailed ? null : sepayFallbackUrl) : vietQrUrl;
   const fmt = (v: number) => new Intl.NumberFormat("vi-VN").format(v);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-[#0a1225] border border-slate-700/50 w-full max-w-[880px] rounded-2xl shadow-2xl shadow-black/40 overflow-hidden flex flex-col max-h-[92vh]">
+  const salePrice = Number(order.price || 0);
+  const costPrice = Number(order.cost || 0);
+  const profit = salePrice - costPrice;
+  const remainingValue = isPurchase ? calculateImportRemainingValue(order) : calculateRemainingValue(order);
+  const rawWebhookAmount = order.webhook_amount ?? (order as any).latest_webhook_amount;
+  const webhookAmount =
+    rawWebhookAmount != null
+      ? Number(rawWebhookAmount)
+      : isPaid || Boolean(order.was_paid)
+        ? salePrice
+        : 0;
+  const webhookDelta =
+    order.remaining_amount != null
+      ? -Number(order.remaining_amount)
+      : order.batch_payment
+        ? order.batch_payment.received - order.batch_payment.expected
+        : Number(webhookAmount) - salePrice;
 
-        {/* ── Header ── */}
-        <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between bg-gradient-to-r from-slate-900/80 to-[#0a1225]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 flex items-center justify-center bg-cyan-500/10 text-cyan-400 rounded-xl border border-cyan-500/20">
-              <Eye className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-white tracking-wide">Chi Tiết Đơn Hàng</h3>
-                <span
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${prefixConfig.badgeBg} ${prefixConfig.badgeText} ${prefixConfig.badgeBorder} font-mono`}
-                >
-                  #{order.id_order}
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-500 mt-0.5">Thông tin khách hàng, sản phẩm, tài chính & thanh toán</p>
-            </div>
-          </div>
+  const supplierName = (() => {
+    if (order.supplier_name && order.supplier_name.trim()) return order.supplier_name;
+    if (order.supply_id) {
+      const found = allSuppliersCatalog.find(
+        (s) => Number(s.id) === Number(order.supply_id) || (s.supplier_name || s.ncc_name) === String(order.supply_id)
+      );
+      if (found) return found.supplier_name || found.ncc_name || String(order.supply_id);
+      return String(order.supply_id);
+    }
+    return isPurchase ? "Chưa xác định" : "Mavryk";
+  })();
+
+  const renderEditDeleteButtons = () => {
+    if (isExpired || isCanceled) return null;
+    if (!onOpenEdit && !onOpenDelete) return null;
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        {onOpenEdit && (
           <button
-            onClick={onClose}
-            className="p-1.5 text-slate-500 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            type="button"
+            onClick={() => onOpenEdit(order)}
+            title="Chỉnh sửa đơn hàng"
+            aria-label="Chỉnh sửa đơn hàng"
+            className="sub-block-3d px-2.5 py-2 rounded-xl text-slate-300 hover:text-amber-300 hover:border-amber-400/35 transition-colors cursor-pointer inline-flex items-center gap-1 text-xs font-semibold"
           >
-            <X className="w-4 h-4" />
+            <Edit2 className="w-3.5 h-3.5" />
+            <span>Sửa</span>
           </button>
-        </div>
-
-        {/* ── Body (2 Columns Side-by-Side) ── */}
-        <div className="px-5 py-4 overflow-y-auto custom-scrollbar text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start min-w-0">
-            
-            {/* ─ Left Column: Order Form Details ─ */}
-            <div className="md:col-span-7 space-y-3 min-w-0">
-              {/* Product Title Banner */}
-              {displayProduct && (
-                <div className="bg-slate-900/60 px-4 py-2.5 rounded-xl border border-slate-800/80 flex items-center justify-between min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShoppingBag className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <span className="text-[10px] text-slate-400 uppercase tracking-widest font-bold shrink-0">Sản Phẩm:</span>
-                    <span className="text-cyan-300 font-bold text-[13px] truncate" title={displayProduct}>{displayProduct}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Customer + Product Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-                {/* Customer */}
-                <div className="bg-slate-900/40 px-4 py-3 rounded-xl border border-slate-800/60 space-y-2 min-w-0 overflow-hidden">
-                  <div className="font-bold text-cyan-400 text-[10px] uppercase tracking-widest flex items-center gap-1.5">
-                    <User className="w-3 h-3" /> Khách Hàng
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <div className="text-white font-bold text-[13px] break-words">{order.customer || "Khách Vãng Lai"}</div>
-                    <div className="text-slate-400 text-[11px] break-all">{order.contact || "Chưa có liên hệ"}</div>
-                  </div>
-                </div>
-
-                {/* Product Info & Slot */}
-                <div className="bg-slate-900/40 px-4 py-3 rounded-xl border border-slate-800/60 space-y-2 min-w-0 overflow-hidden">
-                  <div className="font-bold text-cyan-400 text-[10px] uppercase tracking-widest flex items-center gap-1.5">
-                    <ShoppingBag className="w-3 h-3" /> Thông Tin Sản Phẩm
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    {order.information_order ? (
-                      <div className="text-cyan-300 font-bold text-[13px] leading-tight break-all">{order.information_order}</div>
-                    ) : (
-                      <div className="text-slate-500 text-[11px]">—</div>
-                    )}
-                    {order.slot && (
-                      <div className="inline-flex items-center gap-1 mt-1 max-w-full">
-                        <span className="text-[9px] text-slate-500 shrink-0">Slot:</span>
-                        <span className="font-mono text-cyan-400 text-[10px] font-bold bg-cyan-500/10 border border-cyan-500/15 px-1.5 py-0.5 rounded truncate max-w-full" title={order.slot}>
-                          {order.slot}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Status & Dates */}
-              <div className="bg-slate-900/40 px-4 py-3 rounded-xl border border-slate-800/60 space-y-2.5">
-                <div className="font-bold text-cyan-400 text-[10px] uppercase tracking-widest flex items-center gap-1.5">
-                  <Calendar className="w-3 h-3" /> Trạng Thái & Thời Hạn
-                </div>
-                <div className="flex items-center gap-3 flex-wrap">
-                  <div className="inline-block">{renderStatusBadge(order.status, order.has_partial_payment)}</div>
-                  <div className="text-slate-400 text-[11px]">
-                    Thời hạn: <span className="text-white font-bold">{order.days || 365} ngày</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-slate-950/40 px-3 py-2 rounded-lg border border-slate-800/40">
-                    <div className="text-[9px] text-slate-500 uppercase tracking-wider">Ngày Đặt</div>
-                    <div className="font-bold text-white text-[11px] mt-0.5">{formatDateDisplay(order.order_date || order.created_at)}</div>
-                  </div>
-                  <div className="bg-slate-950/40 px-3 py-2 rounded-lg border border-slate-800/40">
-                    <div className="text-[9px] text-slate-500 uppercase tracking-wider">Hết Hạn</div>
-                    <div className="font-bold text-amber-400 text-[11px] mt-0.5">{formatDateDisplay(order.expired_at)}</div>
-                  </div>
-                </div>
-                {remainingDays !== 0 && (
-                  <div
-                    className={`px-3 py-2 rounded-lg border text-[11px] font-bold flex items-center gap-2 ${
-                      remainingDays > 0
-                        ? "bg-amber-500/8 border-amber-500/15 text-amber-300"
-                        : "bg-rose-500/8 border-rose-500/15 text-rose-300"
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {remainingDays > 0
-                        ? `Còn ${remainingDays} ngày sử dụng`
-                        : `Quá hạn ${Math.abs(remainingDays)} ngày`}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Note */}
-              {order.note && (
-                <div className="bg-slate-900/40 px-4 py-3 rounded-xl border border-slate-800/60 space-y-1.5">
-                  <div className="font-bold text-slate-400 text-[10px] uppercase tracking-widest flex items-center gap-1.5">
-                    <FileText className="w-3 h-3" /> Ghi Chú
-                  </div>
-                  <p className="text-slate-300 text-[11px] whitespace-pre-wrap leading-relaxed">{order.note}</p>
-                </div>
-              )}
-            </div>
-
-            {/* ─ Right Column: VietQR Payment Code & Status Panel ─ */}
-            <div className="md:col-span-5 h-full flex flex-col gap-3">
-              {isPartial && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 text-xs text-slate-300 space-y-3">
-                  <h4 className="font-bold text-amber-300">Đã thanh toán một phần</h4>
-                  <dl className="space-y-2">
-                    <div className="flex justify-between gap-2"><dt>Giá đơn</dt><dd className="font-mono">{fmt(Number(order.payment_price))} ₫</dd></div>
-                    <div className="flex justify-between gap-2"><dt>Đã thanh toán</dt><dd className="font-mono text-emerald-300">{fmt(Number(order.paid_amount))} ₫</dd></div>
-                    <div className="flex justify-between gap-2"><dt>Còn thiếu</dt><dd className="font-mono font-bold text-amber-300">{Number.isSafeInteger(amountToPay) ? `${fmt(amountToPay)} ₫` : "Chưa xác định"}</dd></div>
-                  </dl>
-                  <p className="leading-relaxed">Khi khách chuyển thêm tiền, vào mục Biên lai và phân bổ giao dịch mới cho đơn #{order.id_order}.</p>
-                </div>
-              )}
-              {isPurchase ? (
-                <div className="rounded-xl border border-slate-800/60 bg-slate-900/40 p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
-                    <span>Giá nhập</span>
-                    <span className="font-bold font-mono text-purple-300">{fmt(Number(order.cost || 0))} ₫</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
-                    <span>Giá trị còn lại</span>
-                    <span className="font-bold font-mono text-cyan-300">{fmt(calculateImportRemainingValue(order))} ₫</span>
-                  </div>
-                </div>
-              ) : isPaid ? (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4 text-center space-y-2 h-full flex flex-col items-center justify-center">
-                  <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                    <Check className="w-6 h-6" />
-                  </div>
-                  <div className="text-emerald-400 font-bold text-sm">Thanh toán thành công</div>
-                  {Number(order.suffix_waived_amount) > 0 && (
-                    <p className="text-xs text-slate-300">Đã thu {fmt(Number(order.paid_amount))} ₫, miễn hậu tố {fmt(Number(order.suffix_waived_amount))} ₫.</p>
-                  )}
-                  <p className="text-xs text-slate-400">Đơn hàng đã hoàn tất thanh toán. Không cần quét QR thu tiền.</p>
-                </div>
-              ) : isCanceled ? (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-4 text-center space-y-2 h-full flex flex-col items-center justify-center">
-                  <div className="w-12 h-12 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
-                    <X className="w-6 h-6" />
-                  </div>
-                  <div className="text-rose-400 font-bold text-sm">Đơn hàng đã hoàn</div>
-                  <p className="text-xs text-slate-400">Đơn hàng này đã được chuyển sang luồng hoàn tiền.</p>
-                </div>
-              ) : order.is_variant_inactive ? (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 text-center space-y-2 h-full flex flex-col items-center justify-center">
-                  <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                    <X className="w-6 h-6" />
-                  </div>
-                  <div className="text-amber-400 font-bold text-sm">Sản phẩm ngưng hoạt động</div>
-                  <p className="text-xs text-slate-400">Sản phẩm này hiện đang tạm ngưng kinh doanh trong Catalog. Không khả dụng mã QR thanh toán.</p>
-                </div>
-              ) : vietQrUrl ? (
-                <div className="rounded-xl border border-cyan-500/20 bg-gradient-to-br from-cyan-950/30 to-slate-900/50 overflow-hidden h-full flex flex-col justify-between">
-                  <div className="px-4 py-2.5 border-b border-cyan-500/10 flex items-center justify-between">
-                    <div className="font-bold text-cyan-400 text-[10px] uppercase tracking-widest flex items-center gap-1.5">
-                      <QrCode className="w-3.5 h-3.5" /> Mã QR Thanh Toán (VietQR)
-                    </div>
-                    <span className="text-[9px] font-semibold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 px-2 py-0.5 rounded-full">
-                      {order.bank_info?.type === "supplier" ? "Thanh toán NCC" : "Khách quét CK"}
-                    </span>
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col items-center justify-center gap-3">
-                    {qrUrl ? <>
-                    <div className="p-2 bg-white rounded-xl shadow-lg shadow-black/40 border border-slate-700/50">
-                      <img
-                        key={qrUrl}
-                        src={qrUrl}
-                        alt={`QR #${order.id_order}`}
-                        className="w-[190px] h-[190px] object-contain rounded-lg"
-                        onError={() => setFailedQr({ primary: vietQrUrl, fallbackFailed: qrUrl === sepayFallbackUrl })}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyQrImage(qrUrl)}
-                      className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-cyan-500/30 hover:border-cyan-400/50 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-95"
-                    >
-                      {copiedField === qrUrl ? (
-                        <>
-                          <Check className="w-4 h-4 text-emerald-400" />
-                          <span className="text-emerald-400">Đã sao chép QR!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-4 h-4 text-cyan-400" />
-                          <span>Sao chép Ảnh QR</span>
-                        </>
-                      )}
-                    </button>
-                    </> : (
-                      <div className="text-xs text-slate-300">
-                        <span role="status">Không tải được ảnh QR.</span>
-                        <button type="button" onClick={() => setFailedQr(null)} className="ml-2 p-1 font-bold text-cyan-300 underline">Thử lại</button>
-                      </div>
-                    )}
-
-                    {/* binance_Provider USDT Payment Box */}
-                    {!isPartial && <div className="w-full pt-2 border-t border-cyan-500/15 space-y-2">
-                      <button
-                        type="button"
-                        onClick={handleGenerateUsdtQuote}
-                        disabled={quotingUsdt}
-                        className="w-full py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        {quotingUsdt ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Coins className="w-3.5 h-3.5" />
-                        )}
-                        <span>{usdtQuote ? "Cập nhật báo giá USDT (binance_Provider)" : "Quy đổi thanh toán USDT (binance_Provider)"}</span>
-                      </button>
-
-                      {usdtQuote && (
-                        <div className="p-2.5 rounded-xl bg-slate-950/80 border border-amber-500/25 space-y-1.5 text-[11px]">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-slate-400">Số USDT chuyển đúng:</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(String(usdtQuote.usdtAmount), "usdt_amount")}
-                              className="inline-flex items-center gap-1 font-mono font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
-                              title="Sao chép số USDT"
-                            >
-                              <span>{usdtQuote.usdtAmount} USDT</span>
-                              {copiedField === "usdt_amount" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                            </button>
-                          </div>
-                          {usdtQuote.exchangeRate > 0 && (
-                            <div className="flex items-center justify-between gap-2 text-slate-400">
-                              <span>Tỷ giá áp dụng:</span>
-                              <span className="font-mono text-slate-200">{fmt(usdtQuote.exchangeRate)} ₫/USDT</span>
-                            </div>
-                          )}
-                          {usdtQuote.wallet?.address && (
-                            <div className="pt-1 border-t border-slate-800 flex items-center justify-between gap-2">
-                              <span className="text-slate-400 shrink-0">Ví ({usdtQuote.wallet.network}):</span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(usdtQuote.wallet!.address, "usdt_wallet")}
-                                className="inline-flex items-center gap-1 font-mono text-cyan-300 truncate max-w-[170px] cursor-pointer"
-                                title={usdtQuote.wallet.address}
-                              >
-                                <span className="truncate">{usdtQuote.wallet.address}</span>
-                                {copiedField === "usdt_wallet" ? <Check className="w-3 h-3 text-emerald-400 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>}
-                  </div>
-                </div>
-              ) : isPartial ? (
-                <p role="status" className="rounded-xl border border-slate-700 p-3 text-xs text-slate-300">
-                  Chưa đủ thông tin để tạo mã QR cho khoản còn thiếu.
-                </p>
-              ) : null}
-            </div>
-
-          </div>
-        </div>
-
-        {/* ── Footer ── */}
-        <div className="px-5 py-3 border-t border-slate-800/60 flex justify-end bg-slate-900/40">
+        )}
+        {onOpenDelete && (
           <button
+            type="button"
+            onClick={() => onOpenDelete(order)}
+            title="Xóa / Hủy đơn"
+            aria-label="Xóa / Hủy đơn"
+            className="sub-block-3d px-2.5 py-2 rounded-xl text-slate-300 hover:text-rose-400 hover:border-rose-400/35 transition-colors cursor-pointer inline-flex items-center gap-1 text-xs font-semibold"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Xóa</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderSmartFooter = () => {
+    const editDelete = renderEditDeleteButtons();
+
+    if (isExpired && !order.active_duplicate_order_code && onRecreateOrder) {
+      return (
+        <>
+          <button
+            type="button"
             onClick={onClose}
-            className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-xs font-medium cursor-pointer"
           >
             Đóng
           </button>
+          <button
+            type="button"
+            disabled={recreatingOrderId === order.id}
+            onClick={() => onRecreateOrder(order)}
+            className="btn-3d-primary flex-1 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            {recreatingOrderId === order.id ? "Đang tạo lại..." : "Tạo lại đơn"}
+          </button>
+        </>
+      );
+    }
+
+    if (isRenewRequired && onRenewOrder) {
+      return (
+        <>
+          {editDelete}
+          <button
+            type="button"
+            onClick={() => onRenewOrder(order)}
+            className="flex-1 px-4 py-2 rounded-xl text-xs font-bold text-amber-950 cursor-pointer transition-transform active:translate-y-0.5"
+            style={{
+              background: "linear-gradient(145deg, #FBBF24 0%, #D97706 100%)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.4), 0 3px 0 #92400E",
+            }}
+          >
+            Gia hạn ngay
+          </button>
+        </>
+      );
+    }
+
+    if (!isPurchase && isProcessing && onCompleteOrder) {
+      return (
+        <>
+          {editDelete}
+          <button
+            type="button"
+            onClick={() => onCompleteOrder(order)}
+            className="flex-1 px-4 py-2 rounded-xl text-xs font-bold text-emerald-950 cursor-pointer transition-transform active:translate-y-0.5"
+            style={{
+              background: "linear-gradient(145deg, #34D399 0%, #059669 100%)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.4), 0 3px 0 #065F46",
+            }}
+          >
+            Hoàn thành đơn
+          </button>
+        </>
+      );
+    }
+
+    if (!isPurchase && !isPaid && !isCanceled && !order.has_partial_payment && (onPayWithCredit || onMarkPaid)) {
+      return (
+        <>
+          {editDelete}
+          {onPayWithCredit && (
+            <button
+              type="button"
+              onClick={() => onPayWithCredit(order)}
+              className="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-sky-500/20 text-sky-300 border border-sky-400/25 text-xs font-semibold cursor-pointer shrink-0"
+            >
+              TT Credit
+            </button>
+          )}
+          {onMarkPaid && (
+            <button
+              type="button"
+              onClick={() => onMarkPaid(order)}
+              className="btn-3d-primary flex-1 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Xác nhận Thanh Toán
+            </button>
+          )}
+        </>
+      );
+    }
+
+    return (
+      <>
+        {editDelete}
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex-1 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-xs font-semibold cursor-pointer"
+        >
+          Đóng
+        </button>
+      </>
+    );
+  };
+
+  return (
+    <SlideOverDrawer
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      hideCloseButton
+      bodyClassName="p-3 space-y-2.5"
+      icon={
+        <div
+          className="icon-3d-pedestal w-9 h-9 rounded-xl text-white"
+          style={
+            {
+              background: "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)",
+              "--ic-lip": "#1E3A8A",
+              "--ic-shadow": "rgba(14, 165, 233, 0.42)",
+            } as React.CSSProperties
+          }
+        >
+          <Eye className="w-4 h-4" />
+        </div>
+      }
+      title={
+        <>
+          <span className="font-mono text-sky-300">#{order.id_order}</span>
+          <span
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${prefixConfig.badgeBg} ${prefixConfig.badgeText} ${prefixConfig.badgeBorder} font-mono`}
+          >
+            {prefixConfig.shortLabel}
+          </span>
+        </>
+      }
+      subtitle={displayProduct || "Chi tiết đơn hàng"}
+      headerActions={
+        !isPurchase && salePrice > 0 ? (
+          <span
+            className={`px-2.5 py-1 rounded-xl border text-xs font-bold font-mono tabular-nums ${
+              profit >= 0
+                ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-300"
+                : "bg-rose-500/12 border-rose-500/30 text-rose-300"
+            }`}
+          >
+            Lãi {profit >= 0 ? "+" : ""}
+            {fmt(profit)} ₫
+          </span>
+        ) : undefined
+      }
+      footer={renderSmartFooter()}
+    >
+      {/* ── Block 1: VietQR, USDT & Số liệu thanh toán ── */}
+      <div className="sub-block-3d rounded-[14px] p-3 space-y-2 text-xs">
+
+        {/* Partial Payment Notice (Compact 2-line) */}
+        {isPartial && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] space-y-0.5 tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-amber-300">Đã thanh toán một phần</span>
+              <span className="font-mono text-slate-300">
+                Đã trả <strong className="text-emerald-300">{fmt(Number(order.paid_amount))} ₫</strong> / {fmt(Number(order.payment_price))} ₫
+              </span>
+            </div>
+            <p className="text-[10.5px] text-slate-400">
+              Khi khách chuyển thêm, vào mục Biên lai phân bổ giao dịch mới cho đơn #{order.id_order}.
+            </p>
+          </div>
+        )}
+
+        {/* Purchase Order Money Summary (Inline 1-row) */}
+        {isPurchase ? (
+          <div className="grid grid-cols-2 gap-1.5 tabular-nums text-[11px]">
+            <div className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5">
+              <span className="text-slate-400 shrink-0">Giá nhập</span>
+              <span className="font-bold font-mono text-amber-300 truncate">{fmt(costPrice)} ₫</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5">
+              <span className="text-slate-400 shrink-0">Còn lại</span>
+              <span className="font-bold font-mono text-sky-300 truncate">
+                {fmt(calculateImportRemainingValue(order))} ₫
+              </span>
+            </div>
+          </div>
+        ) : isPaid ? (
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 px-3 py-2.5 flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <Check className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+                <span className="text-emerald-300 font-bold">Thanh toán thành công</span>
+                <span className="text-slate-300">
+                  Bán: <strong className="text-white font-mono">{fmt(salePrice)} ₫</strong> · Nhập: <strong className="text-amber-300 font-mono">{fmt(costPrice)} ₫</strong>
+                </span>
+              </div>
+              {Number(order.suffix_waived_amount) > 0 && (
+                <p className="text-[10.5px] text-slate-400">
+                  Đã thu {fmt(Number(order.paid_amount))} ₫, miễn hậu tố {fmt(Number(order.suffix_waived_amount))} ₫.
+                </p>
+              )}
+            </div>
+          </div>
+        ) : isCanceled ? (
+          <div className="rounded-xl border border-rose-500/25 bg-rose-950/20 px-3 py-2.5 flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-full bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+              <X className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-rose-300 font-bold text-xs">Đơn hàng đã hoàn</div>
+              <p className="text-[11px] text-slate-400">Đơn hàng này đã được chuyển sang luồng hoàn tiền.</p>
+            </div>
+          </div>
+        ) : order.is_variant_inactive ? (
+          <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 px-3 py-2.5 flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <X className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-amber-300 font-bold text-xs">Sản phẩm ngưng hoạt động</div>
+              <p className="text-[11px] text-slate-400">
+                Sản phẩm đang tạm ngưng kinh doanh trong Catalog. Không khả dụng mã QR thanh toán.
+              </p>
+            </div>
+          </div>
+        ) : vietQrUrl ? (
+          <div className="space-y-2">
+            <div className="flex flex-col items-center gap-2 py-0.5">
+              {qrUrl ? (
+                <div className="p-1.5 bg-white rounded-2xl shadow-xl flex flex-col items-center">
+                  <img
+                    key={qrUrl}
+                    src={qrUrl}
+                    alt={`QR #${order.id_order}`}
+                    className="w-[188px] h-[188px] object-contain rounded-lg"
+                    onError={() =>
+                      setFailedQr({ primary: vietQrUrl, fallbackFailed: qrUrl === sepayFallbackUrl })
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="w-[216px] h-[120px] p-3 rounded-2xl bg-black/30 border border-white/[0.08] flex flex-col items-center justify-center text-center text-xs text-slate-300 gap-1.5">
+                  <span role="status">Lỗi tải QR</span>
+                  <button
+                    type="button"
+                    onClick={() => setFailedQr(null)}
+                    className="text-sky-300 underline font-semibold cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
+
+              <div className={`w-full grid gap-2 ${!isPartial && qrUrl ? "grid-cols-2" : "grid-cols-1"}`}>
+                {qrUrl && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyQrImage(qrUrl, sepayFallbackUrl)}
+                    className="py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedField === qrUrl ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-300">Đã chép QR</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Sao chép QR</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                {!isPartial && (
+                  <button
+                    type="button"
+                    onClick={handleGenerateUsdtQuote}
+                    disabled={quotingUsdt}
+                    className="py-1.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/22 border border-amber-400/30 text-amber-300 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {quotingUsdt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Coins className="w-3.5 h-3.5" />}
+                    <span>{usdtQuote ? `${usdtQuote.usdtAmount} USDT · Cập nhật` : "Quy đổi USDT"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* USDT Exchange Details if available */}
+            {usdtQuote && (usdtQuote.exchangeRate > 0 || usdtQuote.wallet?.address) && (
+              <div className="p-2 rounded-xl bg-black/35 border border-amber-500/20 space-y-1 text-[11px] tabular-nums">
+                {usdtQuote.exchangeRate > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-slate-400">
+                    <span>Tỷ giá áp dụng:</span>
+                    <span className="font-mono text-slate-200">{fmt(usdtQuote.exchangeRate)} ₫/USDT</span>
+                  </div>
+                )}
+                {usdtQuote.wallet?.address && (
+                  <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                    <span className="text-slate-400 shrink-0">Ví ({usdtQuote.wallet.network}):</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(usdtQuote.wallet!.address, "usdt_wallet")}
+                      className="inline-flex items-center gap-1 font-mono text-sky-300 truncate max-w-[200px] cursor-pointer"
+                      title={usdtQuote.wallet.address}
+                    >
+                      <span className="truncate">{usdtQuote.wallet.address}</span>
+                      {copiedField === "usdt_wallet" ? (
+                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                      ) : (
+                        <Copy className="w-3 h-3 shrink-0" />
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : isPartial ? (
+          <p role="status" className="rounded-xl border border-white/10 p-2.5 text-xs text-slate-300">
+            Chưa đủ thông tin để tạo mã QR cho khoản còn thiếu.
+          </p>
+        ) : null}
+
+        {/* Dải tóm tắt Giá bán / Giá nhập / Giá trị còn lại / Còn thiếu (2x2 inline) */}
+        {!isPurchase && !isCanceled && (
+          <div className="grid grid-cols-2 gap-1.5 tabular-nums text-[11px]">
+            <div className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+              <span className="text-[10.5px] text-slate-400 shrink-0">Giá bán</span>
+              <span className="font-bold font-mono text-white truncate">{fmt(salePrice)} ₫</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+              <span className="text-[10.5px] text-slate-400 shrink-0">Giá nhập</span>
+              <span className="font-bold font-mono text-amber-300 truncate">{fmt(costPrice)} ₫</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+              <span className="text-[10.5px] text-slate-400 shrink-0">Giá trị còn lại</span>
+              <span className="font-bold font-mono text-sky-300 truncate">{fmt(remainingValue)} ₫</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex items-center justify-between gap-1.5 min-w-0">
+              <span className="text-[10.5px] text-slate-400 shrink-0">{webhookDelta > 0 ? "Tiền dư" : "Còn thiếu"}</span>
+              <span
+                className={`font-bold font-mono truncate ${
+                  webhookDelta < 0
+                    ? "text-rose-400"
+                    : webhookDelta > 0
+                      ? "text-amber-300"
+                      : "text-emerald-400"
+                }`}
+              >
+                {fmt(Math.abs(webhookDelta))} ₫
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Block 2: Tài khoản, Slot & Cấp Key ── */}
+      <div className="sub-block-3d rounded-[14px] p-3 space-y-2 text-xs">
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.07]">
+          <div className="flex items-center gap-2">
+            <span
+              className="icon-3d-pedestal w-6 h-6 rounded-[8px] text-emerald-950"
+              style={
+                {
+                  background: "linear-gradient(145deg, #34D399 0%, #059669 100%)",
+                  "--ic-lip": "#065F46",
+                  "--ic-shadow": "rgba(16,185,129,0.4)",
+                } as React.CSSProperties
+              }
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+            </span>
+            <span className="font-bold text-white">Tài khoản &amp; Slot</span>
+          </div>
+          {order.can_issue_key && onIssueKey && (
+            <button
+              type="button"
+              disabled={issuingKeyOrderId === order.id}
+              onClick={() => onIssueKey(order)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-semibold text-[11px] cursor-pointer disabled:opacity-50"
+            >
+              <KeyRound className="w-3 h-3" />
+              <span>{issuingKeyOrderId === order.id ? "Đang cấp..." : "Cấp Key"}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+          <div className="p-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-400">Thông tin tài khoản</span>
+              {order.information_order && (
+                <button
+                  type="button"
+                  onClick={() => handleCopy(order.information_order!, "info")}
+                  className="text-sky-300 font-semibold cursor-pointer inline-flex items-center gap-1"
+                >
+                  {copiedField === "info" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedField === "info" ? "Đã chép" : "Chép"}</span>
+                </button>
+              )}
+            </div>
+            <div className="font-mono text-white break-all">
+              {order.information_order || "—"}
+            </div>
+          </div>
+
+          <div className="p-2 rounded-xl bg-black/30 border border-sky-400/20 space-y-0.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-slate-400">Thông tin Slot</span>
+              {order.slot && (
+                <button
+                  type="button"
+                  onClick={() => handleCopy(order.slot!, "slot")}
+                  className="text-sky-300 font-semibold cursor-pointer inline-flex items-center gap-1"
+                >
+                  {copiedField === "slot" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedField === "slot" ? "Đã chép" : "Chép"}</span>
+                </button>
+              )}
+            </div>
+            <div className="font-mono text-sky-300 break-all">
+              {order.slot || "—"}
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+
+      {/* ── Block 3: Khách hàng, Thời hạn & Ghi chú (Sub-card đồng bộ Block 2) ── */}
+      <div className="sub-block-3d rounded-[14px] p-3 space-y-2 text-xs">
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.07]">
+          <div className="flex items-center gap-2">
+            <span
+              className="icon-3d-pedestal w-6 h-6 rounded-[8px] text-amber-950"
+              style={
+                {
+                  background: "linear-gradient(145deg, #FBBF24 0%, #D97706 100%)",
+                  "--ic-lip": "#92400E",
+                  "--ic-shadow": "rgba(245,158,11,0.4)",
+                } as React.CSSProperties
+              }
+            >
+              <Calendar className="w-3.5 h-3.5" />
+            </span>
+            <span className="font-bold text-white">Khách hàng, Thời hạn &amp; Ghi chú</span>
+          </div>
+          {renderStatusBadge(order.status, order.has_partial_payment)}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+          <div className="p-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5 min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] text-slate-400">Khách hàng &amp; Liên hệ</span>
+              {order.contact && (
+                <button
+                  type="button"
+                  onClick={() => handleCopy(order.contact!, "contact")}
+                  className="text-sky-300 font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0"
+                >
+                  {copiedField === "contact" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedField === "contact" ? "Đã chép" : "Chép"}</span>
+                </button>
+              )}
+            </div>
+            <div className="font-semibold text-white truncate" title={order.customer || "Khách Vãng Lai"}>
+              {order.customer || "Khách Vãng Lai"}
+            </div>
+            <div className="text-[10.5px] text-slate-400 truncate tabular-nums" title={order.contact || ""}>
+              {order.contact || "Chưa có liên hệ"}
+            </div>
+          </div>
+
+          <div className="p-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5 min-w-0">
+            <span className="text-[10px] text-slate-400 block">{isPurchase ? "Nhà cung cấp" : "Nguồn cung cấp"}</span>
+            <div className="font-semibold text-sky-200 truncate" title={supplierName}>
+              {supplierName}
+            </div>
+            <div className="text-[10.5px] text-slate-400 truncate">
+              Phân loại: {prefixConfig.shortLabel}
+            </div>
+          </div>
+        </div>
+
+        {/* Ô Thời hạn sử dụng (gom ngày bắt đầu → hết hạn + còn lại + progress bar vào đúng 1 khối) */}
+        <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[10px] text-slate-400 shrink-0">Thời hạn</span>
+              <span className="font-mono font-medium text-sky-300 truncate">
+                {formatDateDisplay(order.order_date || order.created_at)} → {formatDateDisplay(order.expired_at)}
+              </span>
+            </div>
+            {!isCanceled && (
+              <div
+                className={`text-[11px] font-semibold flex items-center gap-1 shrink-0 ${
+                  remainingDays === 0
+                    ? "text-rose-400"
+                    : remainingDays > 0
+                      ? "text-amber-300"
+                      : "text-rose-300"
+                }`}
+              >
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>
+                  {remainingDays === 0
+                    ? "Hôm nay hết hạn"
+                    : remainingDays > 0
+                      ? `Còn ${remainingDays}/${totalDays} ngày`
+                      : `Quá hạn ${Math.abs(remainingDays)} ngày`}
+                </span>
+              </div>
+            )}
+          </div>
+          {!isCanceled && (
+            <div className="h-1.5 w-full rounded-full bg-black/55 overflow-hidden">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${remainingDays <= 0 ? 100 : remainingPct}%`,
+                  background:
+                    remainingDays > 0
+                      ? "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)"
+                      : "#f43f5e",
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="px-2.5 py-2 rounded-xl bg-black/30 border border-white/[0.06] space-y-0.5 text-[11px]">
+          <div className="text-[10px] font-medium text-slate-400 flex items-center gap-1">
+            <FileText className="w-3 h-3 shrink-0" />
+            <span>Ghi chú đơn hàng</span>
+          </div>
+          <p className={`whitespace-pre-wrap leading-snug ${order.note ? "text-slate-200" : "text-slate-500 italic"}`}>
+            {order.note && order.note.trim() !== "" ? order.note : "Chưa có ghi chú."}
+          </p>
+        </div>
+      </div>
+    </SlideOverDrawer>
   );
 };

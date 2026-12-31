@@ -165,6 +165,7 @@ test("scheduler primes once and registers one quarter-hour job without overlap",
   const schedule = t.mock.fn(() => ({}));
   const refreshTrafficTask = t.mock.fn(async () => []);
   const syncUsdtRateTask = t.mock.fn(async () => ({}));
+  const checkGoogleOneStorageTask = t.mock.fn(async () => []);
   const scheduler = { exports: {} };
   vm.runInNewContext(fs.readFileSync(require.resolve("../../src/scheduler"), "utf8"), {
     module: scheduler,
@@ -174,6 +175,7 @@ test("scheduler primes once and registers one quarter-hour job without overlap",
       if (name === "node-cron") return { schedule };
       if (name === "./tasks/refreshTrafficTask") return { refreshTrafficTask };
       if (name === "./tasks/syncUsdtRateTask") return { syncUsdtRateTask };
+      if (name === "./tasks/checkGoogleOneStorageTask") return { checkGoogleOneStorageTask };
       if (name === "@/domains/system/services/cronJobService") return { listJobs: async () => [] };
       return {};
     },

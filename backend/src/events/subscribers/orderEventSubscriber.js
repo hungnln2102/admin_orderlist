@@ -97,9 +97,10 @@ async function syncWarehouseExpiryOnRenewal(data, trx) {
     return;
   }
 
+  const { encryptForStorage } = require("@/utils/secretCipher");
   await trx(TABLES.STOCK_SERVICES).insert({
     ...serviceKey,
-    [S.PASSWORD]: order[purchase.SLOT] || null,
+    [S.PASSWORD]: order[purchase.SLOT] ? encryptForStorage(order[purchase.SLOT]) : null,
     [S.BACKUP_EMAIL]: "",
     [S.TWO_FA]: null,
     [S.EXPIRED_AT]: expiry,

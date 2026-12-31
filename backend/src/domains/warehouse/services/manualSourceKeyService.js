@@ -83,8 +83,9 @@ async function activateAssignedSourceInTrx(trx, { key, order, rule, recovery, re
       message: 'Nguồn đã chỉ định cần thay thế. Vui lòng cập nhật tài khoản nguồn trên đơn.' };
     throw new Error('Nguồn đã chỉ định đã hết hạn hoặc ngừng cấp. Vui lòng cập nhật nguồn trên đơn.');
   }
+  const { decryptIfEncrypted } = require("@/utils/secretCipher");
   const packageView = pack[P.ID] ? (await require('@/domains/products/services/packageProductService').getPackageProducts({ connection: trx, productNameId: pack[P.PRODUCT_NAME_ID] }))
-    .find((row) => String(row.id) === String(pack[P.ID])) : { accountInfo: pack.accountInfo || key[K.ASSIGNED_ACCOUNT], password: slot[S.PASSWORD], backupEmail: slot[S.BACKUP_EMAIL], twoFa: slot[S.TWO_FA] };
+    .find((row) => String(row.id) === String(pack[P.ID])) : { accountInfo: pack.accountInfo || key[K.ASSIGNED_ACCOUNT], password: decryptIfEncrypted(slot[S.PASSWORD]), backupEmail: slot[S.BACKUP_EMAIL], twoFa: decryptIfEncrypted(slot[S.TWO_FA]) };
   if (!packageView) throw new Error('Không đọc được gói kho đã chỉ định.');
   const alreadyAssigned = !isReplace && String(key[K.ACCOUNT_SLOT_ID]) === String(slot[S.ID]) && Boolean(key[K.ASSIGNED_ACCOUNT]);
   if (!alreadyAssigned) {

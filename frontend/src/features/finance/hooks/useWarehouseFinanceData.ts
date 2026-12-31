@@ -10,8 +10,8 @@ export function useWarehouseFinanceData(formatMoney: FormatMoney) {
   // Tab con nghiệp vụ: "PACKAGES" (Phân Bổ Vốn Gói) | "LEDGER" (Sổ Cái Khấu Trừ Hàng Ngày)
   const [subTab, setSubTab] = useState<"PACKAGES" | "LEDGER">("PACKAGES");
 
-  // Chế độ xem: "CARDS" (Thẻ Tài Sản Trực Quan) vs "TABLE" (Bảng Kế Toán Rút Gọn)
-  const [viewMode, setViewMode] = useState<"CARDS" | "TABLE">("CARDS");
+  // Chế độ xem mặc định: Bảng Kế Toán Rút Gọn
+  const [viewMode, setViewMode] = useState<"CARDS" | "TABLE">("TABLE");
 
   // Dữ liệu Packages tài chính
   const [packages, setPackages] = useState<PackageFinancialItem[]>([]);

@@ -107,7 +107,7 @@ export function TrafficIpTable({ days, selectedIp, onSelectIp }: TrafficIpTableP
                 placeholder="Tìm IPv4 / IPv6..."
                 pattern="[a-fA-F0-9:.]*"
                 maxLength={45}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950/85 py-2 pl-8 pr-7 font-mono text-xs text-white placeholder-slate-500 transition-colors focus:border-sky-500 focus:outline-none"
+                className="input-m2 w-full rounded-xl py-2 pl-8 pr-7 font-mono text-xs placeholder-slate-500"
               />
               {(input || query) && (
                 <button
@@ -122,7 +122,7 @@ export function TrafficIpTable({ days, selectedIp, onSelectIp }: TrafficIpTableP
             </div>
             <button
               type="submit"
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition-all hover:bg-sky-500/25 active:scale-[0.98]"
+              className="btn-3d-primary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
             >
               Tìm IP
             </button>
@@ -172,10 +172,10 @@ export function TrafficIpTable({ days, selectedIp, onSelectIp }: TrafficIpTableP
               Nguồn tra vị trí IP (MaxMind GeoIP) chưa khả dụng trên máy chủ.
             </p>
           )}
-          <div className="min-h-[280px] overflow-x-auto">
+          <div className="min-h-[280px] overflow-x-auto rounded-xl border border-slate-800/80">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-slate-800/90 bg-[#090F1C] text-[11px] uppercase tracking-wider text-slate-400 select-none">
                   <th scope="col" className="px-4 py-3 font-bold">Địa chỉ IP</th>
                   <th scope="col" className="px-4 py-3 font-bold">Khu vực ước lượng</th>
                   <th scope="col" className="px-4 py-3 text-right font-bold">Lượt truy cập</th>
@@ -190,7 +190,7 @@ export function TrafficIpTable({ days, selectedIp, onSelectIp }: TrafficIpTableP
                     <tr
                       key={row.ip}
                       className={`transition-colors ${
-                        isSelected ? "bg-emerald-500/10" : "hover:bg-slate-800/30"
+                        isSelected ? "bg-emerald-500/10" : "hover:bg-sky-500/[0.04]"
                       }`}
                     >
                       <td className="whitespace-nowrap px-4 py-3">

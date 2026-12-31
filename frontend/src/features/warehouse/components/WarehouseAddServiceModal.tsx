@@ -1,10 +1,6 @@
-import { WarehouseTagEditor } from "./WarehouseTagEditor";
-import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
 import React, { useState, useEffect } from "react";
-import { CustomSelect, DateInputVN } from "@/shared/components";
 import {
   PlusCircle,
-  X,
   Eye,
   EyeOff,
   Calendar,
@@ -16,6 +12,14 @@ import {
   PackageCheck,
   Sparkles,
 } from "lucide-react";
+import {
+  BaseModal,
+  CustomSelect,
+  DateInputVN,
+  FormSection,
+  IconPedestal,
+  QuickDateAddButtons,
+} from "@/shared/components";
 import { useNotification } from "@/shared/context/NotificationContext";
 import {
   WarehouseAccountItem,
@@ -24,6 +28,8 @@ import {
 } from "../types";
 import { AVAILABLE_OTP_PROVIDERS } from "../providerConstants";
 import { format2FAChunks } from "./warehouseRowUtils";
+import { WarehouseTagEditor } from "./WarehouseTagEditor";
+import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
 
 interface WarehouseAddServiceModalProps {
   open: boolean;
@@ -62,7 +68,8 @@ export const WarehouseAddServiceModal: React.FC<WarehouseAddServiceModalProps> =
 
   useEffect(() => {
     if (open) {
-      const defaultCatalog = catalogItems.length > 0 ? catalogItems[0].name : "Adobe All Apps 12M Slot";
+      const defaultCatalog =
+        catalogItems.length > 0 ? catalogItems[0].name : "Adobe All Apps 12M Slot";
       const foundCat = catalogItems.find((c) => c.name === defaultCatalog);
       setFormData({
         serviceName: defaultCatalog,
@@ -81,10 +88,10 @@ export const WarehouseAddServiceModal: React.FC<WarehouseAddServiceModalProps> =
     }
   }, [open, catalogItems]);
 
-  if (!open || !account) return null;
+  if (!account) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     const finalServiceName = isCustomService
       ? customServiceName.trim()
       : formData.serviceName.trim();
@@ -102,7 +109,8 @@ export const WarehouseAddServiceModal: React.FC<WarehouseAddServiceModalProps> =
   };
 
   const handleAddDays = (days: number) => {
-    const d = new Date();
+    const baseDate = formData.expiresAt ? new Date(formData.expiresAt) : new Date();
+    const d = isNaN(baseDate.getTime()) ? new Date() : baseDate;
     d.setDate(d.getDate() + days);
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -111,125 +119,106 @@ export const WarehouseAddServiceModal: React.FC<WarehouseAddServiceModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-900/95 border border-indigo-500/30 shadow-2xl p-5 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-        {/* MODAL HEADER */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 tracking-tight">
-              <PlusCircle className="w-5 h-5 text-indigo-400 shrink-0" />
-              <span>Thêm Dịch Vụ Mới Vào Tài Khoản</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5 truncate">
-              <span>Tài khoản gốc:</span>
-              <span className="font-mono font-semibold text-indigo-300 truncate">
-                {account.account}
-              </span>
-            </p>
-          </div>
+    <BaseModal
+      isOpen={open}
+      onClose={isSubmitting ? () => undefined : onClose}
+      size="4xl"
+      title="Thêm Dịch Vụ Mới Vào Tài Khoản"
+      subtitle={
+        <span className="flex items-center gap-1.5">
+          <span>Tài khoản gốc:</span>
+          <span className="font-mono font-semibold text-sky-300">
+            {account.account}
+          </span>
+        </span>
+      }
+      icon={<IconPedestal icon={PlusCircle} accent="sky" size="md" />}
+      footer={
+        <>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 ml-2"
+            className="px-4 py-2 rounded-xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/10 text-xs font-semibold text-slate-300 transition cursor-pointer disabled:opacity-50"
           >
-            <X className="w-5 h-5" />
+            Hủy bỏ
           </button>
-        </div>
-
-        {/* FORM */}
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
-          {/* LOẠI DỊCH VỤ */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <PackageCheck className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Loại Dịch Vụ (*)</span>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void handleSubmit()}
+            className="btn-3d-primary px-5 py-2 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Đang lưu...</span>
+              </>
+            ) : (
+              <>
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Thêm dịch vụ</span>
+              </>
+            )}
+          </button>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-xs">
+        {/* CỘT TRÁI: THÔNG TIN BẢO MẬT & ĐĂNG NHẬP */}
+        <div className="lg:col-span-6 space-y-4">
+          <FormSection
+            title="1. Mật khẩu & Bảo mật 2FA"
+            icon={<KeyRound className="w-3.5 h-3.5 text-sky-400" />}
+          >
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5">
+                Mật khẩu dịch vụ
               </label>
-              <button
-                type="button"
-                onClick={() => setIsCustomService(!isCustomService)}
-                className="text-[11px] text-indigo-400 hover:text-indigo-300 underline cursor-pointer"
-              >
-                {isCustomService ? "Chọn từ danh mục" : "+ Nhập tên khác"}
-              </button>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={formData.password}
+                  onChange={(e) =>
+                    setFormData({ ...formData, password: e.target.value })
+                  }
+                  placeholder="Nhập mật khẩu dịch vụ này..."
+                  className="input-m2 w-full pl-3.5 pr-10 py-2.5 rounded-xl font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white transition cursor-pointer"
+                  title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            {isCustomService ? (
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-sky-400" />
+                <span>Email Backup khôi phục</span>
+              </label>
               <input
                 type="text"
-                value={customServiceName}
-                onChange={(e) => setCustomServiceName(e.target.value)}
-                placeholder="Ví dụ: ChatGPT Plus 1 Slot, Midjourney Pro..."
-                required
-                className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-indigo-500/50 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-indigo-400 transition-colors"
-              />
-            ) : (
-              <CustomSelect
-                value={formData.serviceName}
-                accent="indigo"
-                className="bg-slate-950/80"
-                onChange={(selectedName) => {
-                  const foundCat = catalogItems.find((c) => c.name === selectedName);
-                  setFormData({
-                    ...formData,
-                    serviceName: selectedName,
-                    category: foundCat ? foundCat.category : selectedName,
-                  });
-                }}
-                options={
-                  catalogItems.length > 0
-                    ? catalogItems.map((item) => ({
-                        value: item.name,
-                        label: `${item.name}${item.category ? ` (${item.category})` : ""}`,
-                      }))
-                    : [
-                        { value: "Adobe All Apps 12M Slot", label: "Adobe All Apps 12M Slot" },
-                        { value: "Canva Pro Team Slot", label: "Canva Pro Team Slot" },
-                        { value: "Netflix Premium 4K Slot", label: "Netflix Premium 4K Slot" },
-                        { value: "ChatGPT Plus Shared Slot", label: "ChatGPT Plus Shared Slot" },
-                        { value: "Mail", label: "Mail" },
-                      ]
-                }
-              />
-            )}
-          </div>
-
-          {/* MẬT KHẨU */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-              <span>Mật Khẩu Dịch Vụ</span>
-            </label>
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                value={formData.password}
+                value={formData.backupEmail}
                 onChange={(e) =>
-                  setFormData({ ...formData, password: e.target.value })
+                  setFormData({ ...formData, backupEmail: e.target.value })
                 }
-                placeholder="Nhập mật khẩu dịch vụ này..."
-                className="w-full pl-3.5 pr-10 py-2.5 bg-slate-950/80 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-500 transition-colors"
+                placeholder="email_backup@gmail.com"
+                className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
-                title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-              >
-                {showPassword ? (
-                  <EyeOff className="w-4 h-4" />
-                ) : (
-                  <Eye className="w-4 h-4" />
-                )}
-              </button>
             </div>
-          </div>
 
-          {/* 2FA SECRET & EMAIL BACKUP */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
                 <span>Mã 2FA Secret Key</span>
               </label>
               <input
@@ -239,149 +228,139 @@ export const WarehouseAddServiceModal: React.FC<WarehouseAddServiceModalProps> =
                   setFormData({ ...formData, twoFa: e.target.value })
                 }
                 placeholder="ví dụ: JBSWY3DPEHPK3PXP"
-                className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
+                className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
               />
               {formData.twoFa && (
-                <div className="mt-1 text-[10px] font-mono text-cyan-400/90 tracking-wider">
+                <div className="mt-1.5 text-[11px] font-mono text-sky-300 tracking-wider">
                   {format2FAChunks(formData.twoFa)}
                 </div>
               )}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-blue-400" />
-                <span>Email Backup Khôi Phục</span>
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Cổng giải mã OTP (Provider)</span>
+                </span>
+                <span className="text-[10px] text-sky-400 font-mono">Tự động điều phối</span>
               </label>
-              <input
-                type="text"
-                value={formData.backupEmail}
-                onChange={(e) =>
-                  setFormData({ ...formData, backupEmail: e.target.value })
-                }
-                placeholder="email_backup@gmail.com"
-                className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+              <CustomSelect
+                value={formData.providerKey || ""}
+                accent="cyan"
+                size="sm"
+                onChange={(val) => setFormData({ ...formData, providerKey: val })}
+                options={[
+                  { value: "", label: "-- Mặc định (Không gán cổng OTP) --" },
+                  ...AVAILABLE_OTP_PROVIDERS.map((provider) => ({
+                    value: provider.value,
+                    label: providerNames[provider.value] || provider.value,
+                  })),
+                ]}
               />
             </div>
-          </div>
+          </FormSection>
+        </div>
 
-          <WarehouseTagEditor key={formData.serviceName} productId={catalogItems.find((c) => c.name === formData.serviceName)?.productId} onChange={(tagIds) => setFormData((prev) => ({ ...prev, tagIds }))} />
-
-          {/* CỔNG GIẢI OTP / PROVIDER */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Cổng Giải Mã OTP (Provider)</span>
-              </span>
-              <span className="text-[10px] text-cyan-400 font-mono">Tự động điều phối</span>
-            </label>
-            <CustomSelect
-              value={formData.providerKey || ""}
-              accent="amber"
-              size="sm"
-              className="bg-slate-950/80"
-              onChange={(val) =>
-                setFormData({ ...formData, providerKey: val })
-              }
-              options={[
-                { value: "", label: "-- Mặc định (Không gán cổng OTP) --" },
-                ...AVAILABLE_OTP_PROVIDERS.map((provider) => ({
-                  value: provider.value,
-                  label: providerNames[provider.value] || provider.value,
-                })),
-              ]}
-            />
-            <p className="mt-1 text-[10px] text-slate-400">
-              Gắn cổng OTP trực tiếp vào dịch vụ này. Khách lấy OTP sẽ được hệ thống trỏ thẳng tới Provider đã chọn.
-            </p>
-          </div>
-
-          {/* HẠN DÙNG & TRẠNG THÁI */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        {/* CỘT PHẢI: LOẠI DỊCH VỤ, TAG, HẠN DÙNG & GHI CHÚ */}
+        <div className="lg:col-span-6 space-y-4">
+          <FormSection
+            title="2. Dịch vụ, Tag & Hạn sử dụng"
+            icon={<PackageCheck className="w-3.5 h-3.5 text-emerald-400" />}
+          >
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Hạn Sử Dụng</span>
+                <label className="font-semibold text-slate-300">Loại dịch vụ (*)</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomService(!isCustomService)}
+                  className="text-[11px] text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                >
+                  {isCustomService ? "Chọn từ danh mục" : "+ Nhập tên khác"}
+                </button>
+              </div>
+
+              {isCustomService ? (
+                <input
+                  type="text"
+                  value={customServiceName}
+                  onChange={(e) => setCustomServiceName(e.target.value)}
+                  placeholder="Ví dụ: ChatGPT Plus 1 Slot, Midjourney Pro..."
+                  required
+                  className="input-m2 w-full px-3.5 py-2.5 rounded-xl text-xs"
+                />
+              ) : (
+                <CustomSelect
+                  value={formData.serviceName}
+                  accent="cyan"
+                  size="sm"
+                  onChange={(selectedName) => {
+                    const foundCat = catalogItems.find((c) => c.name === selectedName);
+                    setFormData({
+                      ...formData,
+                      serviceName: selectedName,
+                      category: foundCat ? foundCat.category : selectedName,
+                    });
+                  }}
+                  options={
+                    catalogItems.length > 0
+                      ? catalogItems.map((item) => ({
+                          value: item.name,
+                          label: `${item.name}${item.category ? ` (${item.category})` : ""}`,
+                        }))
+                      : [
+                          { value: "Adobe All Apps 12M Slot", label: "Adobe All Apps 12M Slot" },
+                          { value: "Canva Pro Team Slot", label: "Canva Pro Team Slot" },
+                          { value: "Netflix Premium 4K Slot", label: "Netflix Premium 4K Slot" },
+                          { value: "ChatGPT Plus Shared Slot", label: "ChatGPT Plus Shared Slot" },
+                          { value: "Mail", label: "Mail" },
+                        ]
+                  }
+                />
+              )}
+            </div>
+
+            <WarehouseTagEditor
+              key={formData.serviceName}
+              productId={catalogItems.find((c) => c.name === formData.serviceName)?.productId}
+              onChange={(tagIds) => setFormData((prev) => ({ ...prev, tagIds }))}
+            />
+
+            <div>
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+                <label className="font-semibold text-slate-300 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Hạn sử dụng</span>
                 </label>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleAddDays(30)}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 cursor-pointer"
-                  >
-                    +30 ngày
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddDays(365)}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 cursor-pointer"
-                  >
-                    +1 năm
-                  </button>
-                </div>
+                <QuickDateAddButtons
+                  onAddDays={handleAddDays}
+                  onClear={() => setFormData((prev) => ({ ...prev, expiresAt: "" }))}
+                  hasValue={Boolean(formData.expiresAt)}
+                />
               </div>
               <DateInputVN
                 value={formData.expiresAt}
-                onChange={(iso) =>
-                  setFormData({ ...formData, expiresAt: iso })
-                }
+                onChange={(iso) => setFormData({ ...formData, expiresAt: iso })}
                 placeholder="dd/mm/yyyy"
-                focusBorderClass="focus:border-purple-500"
-                className="px-3.5 py-2.5 bg-slate-950/80 border-slate-700/80"
               />
             </div>
 
-          </div>
-
-          {/* GHI CHÚ */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-slate-400" />
-              <span>Ghi Chú Dịch Vụ</span>
-            </label>
-            <textarea
-              rows={2}
-              value={formData.note}
-              onChange={(e) =>
-                setFormData({ ...formData, note: e.target.value })
-              }
-              placeholder="Ghi chú về nguồn gốc, chi tiết gói hoặc tài khoản này..."
-              className="w-full px-3.5 py-2 bg-slate-950/80 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-600 focus:outline-none focus:border-slate-500 transition-colors"
-            />
-          </div>
-
-          {/* ACTIONS */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/10">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer"
-            >
-              Hủy bỏ
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-xs font-semibold text-white shadow-lg shadow-indigo-500/25 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Đang lưu tài khoản...</span>
-                </>
-              ) : (
-                <>
-                  <PlusCircle className="w-3.5 h-3.5" />
-                  <span>Thêm Dịch Vụ</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-slate-400" />
+                <span>Ghi chú dịch vụ</span>
+              </label>
+              <textarea
+                rows={2}
+                value={formData.note}
+                onChange={(e) => setFormData({ ...formData, note: e.target.value })}
+                placeholder="Ghi chú về nguồn gốc, chi tiết gói hoặc tài khoản này..."
+                className="input-m2 w-full px-3.5 py-2 rounded-xl text-xs resize-none"
+              />
+            </div>
+          </FormSection>
+        </div>
+      </form>
+    </BaseModal>
   );
 };

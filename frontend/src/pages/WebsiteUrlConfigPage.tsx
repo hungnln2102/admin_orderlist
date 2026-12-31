@@ -1,5 +1,6 @@
 import React from "react";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { Link2, RefreshCw, RotateCcw } from "lucide-react";
+import { PageHeader } from "@/shared/components";
 import { PortalUrlTable, usePortalUrlsConfig } from "@/features/website-urls";
 
 export const WebsiteUrlConfigPage: React.FC = () => {
@@ -17,75 +18,71 @@ export const WebsiteUrlConfigPage: React.FC = () => {
   const defaultRoute = config ? config.routes[config.defaultRouteKey] : null;
 
   return (
-    <div className="max-w-[1440px] mx-auto space-y-5 pb-12 text-slate-100">
-      {/* Header 1 dòng gọn gàng, đúng tông sáng cool-slate của hệ thống */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-              Quản lý URL
-            </h1>
-            {!loading && config && (
-              <span className="text-xs text-slate-400 font-mono">
-                {routeItems.length} routes · {config.basePath}
-              </span>
-            )}
+    <div className="p-3 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-5 pb-12 text-slate-100 animate-fadeIn">
+      <PageHeader
+        title="Quản lý URL"
+        badge={
+          !loading && config ? (
+            <span className="rounded-full bg-sky-500/12 border border-sky-400/25 px-2.5 py-0.5 font-mono text-[11px] font-bold text-sky-200 tabular-nums">
+              {routeItems.length} routes · {config.basePath}
+            </span>
+          ) : undefined
+        }
+        subtitle={
+          !loading && defaultRoute
+            ? `Tùy chỉnh slug hiển thị cho từng phân hệ cổng khách hàng · Mặc định: ${defaultRoute.label}`
+            : "Tùy chỉnh slug hiển thị cho từng phân hệ cổng khách hàng"
+        }
+        icon={Link2}
+        iconAccent="sky"
+        actions={
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadConfig()}
+              disabled={loading || saving}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sky-400/20 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-semibold text-slate-200 hover:text-white transition disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? "animate-spin text-sky-400" : ""}`}
+              />
+              <span>Tải lại</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetDefaults}
+              disabled={loading || saving}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400/35 bg-amber-500/12 hover:bg-amber-500/22 text-xs font-semibold text-amber-200 transition disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Khôi phục mặc định</span>
+            </button>
           </div>
-          <p className="text-xs text-slate-300">
-            Tùy chỉnh slug hiển thị cho từng phân hệ cổng khách hàng
-            {!loading && defaultRoute && (
-              <>
-                {" "}
-                · Mặc định:{" "}
-                <span className="text-cyan-300 font-semibold">{defaultRoute.label}</span>
-              </>
-            )}
-          </p>
-        </div>
+        }
+      />
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => void loadConfig()}
-            disabled={loading || saving}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800/80 text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-700/80 hover:border-slate-600 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-cyan-400" : ""}`} />
-            <span>Tải lại</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            disabled={loading || saving}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 hover:border-amber-400/60 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Mặc định</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Lưới 2 cột các thẻ route */}
-      {loading || !config ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-[108px] rounded-2xl border border-slate-700/70 bg-slate-900/80 animate-pulse"
-            />
-          ))}
-        </div>
-      ) : (
-        <PortalUrlTable
-          basePath={config.basePath}
-          defaultRouteKey={config.defaultRouteKey}
-          items={routeItems}
-          saving={saving}
-          validateRowSlug={validateRowSlug}
-          onSaveRow={saveRow}
-        />
-      )}
+      <section className="outer-shell-3d rounded-3xl p-3 sm:p-5">
+        {loading || !config ? (
+          <div className="space-y-2.5 p-2">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="h-16 rounded-xl border border-sky-400/10 bg-[#111C31]/70 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : (
+          <PortalUrlTable
+            basePath={config.basePath}
+            defaultRouteKey={config.defaultRouteKey}
+            items={routeItems}
+            saving={saving}
+            validateRowSlug={validateRowSlug}
+            onSaveRow={saveRow}
+          />
+        )}
+      </section>
     </div>
   );
 };

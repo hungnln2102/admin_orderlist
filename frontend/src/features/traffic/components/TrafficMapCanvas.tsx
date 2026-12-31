@@ -637,27 +637,27 @@ export function TrafficMapCanvas({
 
   if (mapError) {
     return (
-      <div className="flex h-[380px] sm:h-[430px] items-center justify-center rounded-xl border border-slate-800 bg-slate-950/80 p-6 text-center text-sm text-slate-400">
+      <div className="sub-block-3d flex h-[380px] sm:h-[430px] items-center justify-center rounded-xl p-6 text-center text-sm text-slate-400">
         {mapError}
       </div>
     );
   }
 
   return (
-    <div className="relative h-[380px] sm:h-[430px] w-full overflow-hidden rounded-xl border border-slate-800/90 bg-[#090f1d]">
+    <div className="relative h-[380px] sm:h-[430px] w-full overflow-hidden rounded-xl border border-sky-400/20 bg-[#070b14] shadow-inner">
       <div ref={containerRef} className="h-full w-full" aria-label="Bản đồ tương tác phân bổ truy cập" />
 
       {/* Cụm điều khiển góc trên bên phải */}
       <div
         role="group"
         aria-label="Điều khiển góc nhìn bản đồ"
-        className="pointer-events-auto absolute right-3 top-3 z-10 flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/85 p-1 backdrop-blur-md shadow-lg"
+        className="pointer-events-auto absolute right-3 top-3 z-10 flex items-center gap-1 rounded-xl border border-sky-400/25 bg-[#0A101E]/90 p-1 shadow-xl backdrop-blur-md"
       >
         <button
           type="button"
           aria-label="Thu nhỏ"
           onClick={() => handleZoomStep(-1)}
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+          className="cursor-pointer rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/90 hover:text-white"
         >
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -671,7 +671,7 @@ export function TrafficMapCanvas({
           type="button"
           aria-label="Phóng to"
           onClick={() => handleZoomStep(1)}
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+          className="cursor-pointer rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/90 hover:text-white"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -681,7 +681,7 @@ export function TrafficMapCanvas({
           title="Quay về vùng trọng tâm"
           aria-label="Quay về vùng trọng tâm"
           onClick={handleFocusTop}
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"
+          className="cursor-pointer rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/90 hover:text-sky-300"
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -690,23 +690,23 @@ export function TrafficMapCanvas({
           title="Xem toàn cầu"
           aria-label="Xem toàn cầu"
           onClick={handleWorldView}
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"
+          className="cursor-pointer rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/90 hover:text-sky-300"
         >
           <Globe className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Thẻ thông tin Glassmorphism cho điểm đang hover hoặc đang chọn */}
+      {/* Thẻ thông tin cho điểm đang hover hoặc đang chọn */}
       {activeFeature && (
-        <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[260px] rounded-xl border border-sky-500/35 bg-slate-950/90 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md">
+        <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[260px] rounded-xl border border-sky-400/30 bg-[#0A101E]/95 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md">
           <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
             <p className="truncate font-semibold text-white">{activeFeature.label}</p>
           </div>
           {activeFeature.country && activeFeature.country !== activeFeature.label && (
             <p className="mt-0.5 text-[11px] text-slate-400">{activeFeature.country}</p>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums">
             <span className="font-semibold text-sky-300">
               {numberFmt.format(activeFeature.value)} {mode === "ga4" ? "phiên" : "lượt"}
             </span>
@@ -726,11 +726,11 @@ export function TrafficMapCanvas({
       )}
 
       {/* Chú giải mật độ (Legend) góc dưới trái */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg border border-slate-800/80 bg-slate-950/80 px-2.5 py-1.5 text-[11px] text-slate-300 backdrop-blur-md">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg border border-sky-400/20 bg-[#0A101E]/90 px-2.5 py-1.5 text-[11px] text-slate-300 backdrop-blur-md">
         <Compass className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
         <span className="text-slate-400">Mật độ</span>
         <span className="h-2 w-16 rounded-full bg-gradient-to-r from-sky-700 via-sky-400 via-60% to-amber-400" />
-        <span className="font-mono text-[10px] text-slate-400">
+        <span className="font-mono text-[10px] tabular-nums text-slate-400">
           {numberFmt.format(features.length)} điểm
         </span>
       </div>

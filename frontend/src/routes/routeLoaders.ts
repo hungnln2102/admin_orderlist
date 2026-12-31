@@ -11,7 +11,6 @@ export const routeLoaders: Record<string, RouteImporter> = {
   "/invoices": () => import("@/pages/ReceiptsPage").then((module) => ({ default: module.ReceiptsPage })),
   "/pricing": () => import("@/pages/PricingPage").then((module) => ({ default: module.PricingPage })),
   "/sources": () => import("@/pages/SuppliersPage").then((module) => ({ default: module.SuppliersPage })),
-  "/external-imports": () => import("@/pages/ExternalImportsPage").then((module) => ({ default: module.ExternalImportsPage })),
   "/warehouse": () => import("@/pages/WarehousePackagesHubPage").then((module) => ({ default: module.WarehousePackagesHubPage })),
   "/system-config": () => import("@/pages/SystemPage").then((module) => ({ default: module.SystemPage })),
   "/system-logs": () => import("@/pages/SystemLogsPage").then((module) => ({ default: module.SystemLogsPage })),

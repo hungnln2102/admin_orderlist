@@ -73,16 +73,18 @@ export const SearchableSupplierDropdown: React.FC<SearchableSupplierDropdownProp
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setIsOpen(!isOpen)}
-        className={`w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-left flex items-center justify-between focus:outline-none transition-all min-h-[38px] ${disabled ? "opacity-60 cursor-not-allowed hover:border-slate-800" : "cursor-pointer hover:border-cyan-500/50"}`}
+        className={`input-m2 w-full px-3 py-2 rounded-xl text-left flex items-center justify-between transition-all min-h-[38px] ${
+          disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer hover:border-sky-400/50"
+        }`}
       >
         <span className="text-xs font-medium text-white break-words whitespace-normal leading-snug flex-1 pr-2">
           {loadingSuppliers ? (
-            <span className="text-cyan-400 animate-pulse">Đang tải NCC phù hợp...</span>
+            <span className="text-sky-300 animate-pulse">Đang tải NCC phù hợp...</span>
           ) : selectedSupplierName ? (
             <span className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-bold text-cyan-300">{selectedItem ? selectedItem.name : selectedSupplierName}</span>
+              <span className="font-bold text-sky-300">{selectedItem ? selectedItem.name : selectedSupplierName}</span>
               {selectedItem && selectedItem.cost > 0 && (
-                <span className="text-[11px] text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
+                <span className="text-[11px] text-amber-300 font-mono font-bold tabular-nums bg-amber-500/12 px-1.5 py-0.5 rounded border border-amber-500/25">
                   (Giá nhập: {new Intl.NumberFormat("vi-VN").format(selectedItem.cost)} ₫)
                 </span>
               )}
@@ -93,16 +95,16 @@ export const SearchableSupplierDropdown: React.FC<SearchableSupplierDropdownProp
             </span>
           )}
         </span>
-        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 ml-1 transition-transform ${isOpen ? "rotate-180 text-cyan-400" : ""}`} />
+        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 ml-1 transition-transform ${isOpen ? "rotate-180 text-sky-400" : ""}`} />
       </button>
 
       {/* Downwards Dropdown Menu */}
       {isOpen && (
-        <div className="absolute top-full right-0 left-auto sm:right-0 w-full sm:w-[480px] max-w-[calc(100vw-3rem)] mt-1.5 z-50 bg-[#0c1222] border border-cyan-500/40 rounded-xl shadow-2xl p-2.5 space-y-2 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100 max-h-80 flex flex-col">
+        <div className="outer-shell-3d dropdown-menu-down absolute top-full right-0 left-auto sm:right-0 w-full sm:w-[480px] max-w-[calc(100vw-3rem)] mt-1.5 z-50 rounded-xl p-2.5 space-y-2 max-h-80 flex flex-col">
           {/* Header Info */}
-          <div className="px-1 text-[11px] font-bold text-cyan-400 uppercase tracking-wider flex items-center justify-between">
+          <div className="px-1 text-[11px] font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between">
             <span>{isProductSpecific ? "Danh sách nhà cung cấp" : "Tất cả nhà cung cấp"}</span>
-            <span className="text-slate-500 font-normal">{filteredList.length} NCC</span>
+            <span className="text-slate-400 font-mono font-normal tabular-nums">{filteredList.length} NCC</span>
           </div>
 
           {/* Search Box */}
@@ -114,7 +116,7 @@ export const SearchableSupplierDropdown: React.FC<SearchableSupplierDropdownProp
               placeholder="Gõ tìm tên nhà cung cấp..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700/80 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+              className="input-m2 w-full rounded-lg pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-500"
             />
           </div>
 
@@ -136,22 +138,22 @@ export const SearchableSupplierDropdown: React.FC<SearchableSupplierDropdownProp
                       setIsOpen(false);
                       setSearch("");
                     }}
-                    className={`w-full text-left p-2 rounded-lg transition-colors flex items-center justify-between gap-2 group ${
+                    className={`w-full text-left p-2 rounded-lg transition-colors flex items-center justify-between gap-2 group cursor-pointer ${
                       isSelected
-                        ? "bg-cyan-500/20 text-cyan-200 font-bold border border-cyan-500/30"
-                        : "hover:bg-slate-800/80 text-slate-300"
+                        ? "bg-sky-500/18 text-sky-200 font-bold border border-sky-400/35"
+                        : "hover:bg-sky-500/[0.06] text-slate-300 border border-transparent"
                     }`}
                   >
                     <div className="flex-1 min-w-0 pr-2">
-                      <div className="text-xs font-bold text-slate-100 group-hover:text-cyan-300 truncate">
+                      <div className="text-xs font-bold text-slate-100 group-hover:text-sky-300 truncate">
                         {s.name}
                       </div>
                       {s.numberBank && (
-                        <div className="text-[10.5px] text-slate-400 truncate">STK: {s.numberBank}</div>
+                        <div className="text-[10.5px] font-mono tabular-nums text-slate-400 truncate">STK: {s.numberBank}</div>
                       )}
                     </div>
                     {s.cost > 0 && (
-                      <span className="text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded shrink-0">
+                      <span className="text-[11px] font-mono font-bold tabular-nums text-amber-300 bg-amber-500/12 border border-amber-500/25 px-2 py-0.5 rounded shrink-0">
                         Vốn: {new Intl.NumberFormat("vi-VN").format(s.cost)} ₫
                       </span>
                     )}

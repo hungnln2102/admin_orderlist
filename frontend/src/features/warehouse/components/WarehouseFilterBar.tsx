@@ -1,6 +1,18 @@
 import React from "react";
-import { Search, Filter, Archive, Layers } from "lucide-react";
-import { CustomSelect } from "@/shared/components";
+import { Filter, Archive, Layers } from "lucide-react";
+import {
+  CustomSelect,
+  SearchInput,
+  SegmentedControl,
+  type SegmentedOption,
+} from "@/shared/components";
+
+const STATUS_OPTIONS: ReadonlyArray<SegmentedOption<string>> = [
+  { value: "all", label: "Tất cả", accent: "sky" },
+  { value: "AVAILABLE", label: "Tồn kho", accent: "emerald" },
+  { value: "RESERVED", label: "Đang dùng", accent: "sky" },
+  { value: "EXPIRED", label: "Hết hạn", accent: "amber" },
+];
 
 interface WarehouseFilterBarProps {
   activeTab: "accounts" | "catalog";
@@ -38,6 +50,7 @@ export const WarehouseFilterBar: React.FC<WarehouseFilterBarProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800/80 pb-px">
           <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-1">
             <button
+              type="button"
               onClick={() => onTabChange("accounts")}
               className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
                 activeTab === "accounts"
@@ -45,14 +58,15 @@ export const WarehouseFilterBar: React.FC<WarehouseFilterBarProps> = ({
                   : "text-slate-400 hover:text-slate-200 hover:bg-slate-900/50"
               }`}
             >
-              <Archive className="w-4 h-4 text-blue-400" />
+              <Archive className="w-4 h-4 text-sky-400" />
               <span>Tài Khoản Kho</span>
-              <span className="px-2 py-0.5 rounded-full text-xs bg-blue-500/20 text-blue-300 font-medium">
+              <span className="px-2 py-0.5 rounded-full text-xs bg-sky-500/20 text-sky-300 font-mono font-semibold tabular-nums">
                 {accountCount}
               </span>
             </button>
 
             <button
+              type="button"
               onClick={() => onTabChange("catalog")}
               className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
                 activeTab === "catalog"
@@ -62,7 +76,7 @@ export const WarehouseFilterBar: React.FC<WarehouseFilterBarProps> = ({
             >
               <Layers className="w-4 h-4 text-purple-400" />
               <span>Danh Mục Tên Dịch Vụ</span>
-              <span className="px-2 py-0.5 rounded-full text-xs bg-purple-500/20 text-purple-300 font-medium">
+              <span className="px-2 py-0.5 rounded-full text-xs bg-purple-500/20 text-purple-300 font-mono font-semibold tabular-nums">
                 {catalogCount}
               </span>
             </button>
@@ -72,56 +86,42 @@ export const WarehouseFilterBar: React.FC<WarehouseFilterBarProps> = ({
 
       {/* SEARCH & FILTER TOOLBAR FOR ACCOUNTS */}
       {activeTab === "accounts" && (
-        <div className="p-4 rounded-2xl bg-slate-900/50 border border-slate-800/80 backdrop-blur-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 shadow-lg">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Tìm kiếm theo email, tên sản phẩm, ghi chú..."
+        <div className="sub-block-3d p-3 rounded-2xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="flex-1 lg:max-w-md">
+            <SearchInput
+              placeholder="Tìm theo email, dịch vụ, tag, ghi chú..."
               value={searchTerm}
-              onChange={(e) => onSearchChange(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-900/90 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 transition-all"
+              onChange={onSearchChange}
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 rounded-xl px-2.5 py-1 text-xs text-slate-300">
-              <Filter className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span className="shrink-0">Dịch vụ:</span>
-              <div className="min-w-[130px]">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
+            <div className="flex items-center gap-2 bg-[#091120]/85 border border-sky-400/15 rounded-xl px-2.5 py-1 text-xs text-slate-300">
+              <Filter className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="shrink-0 text-slate-400">Dịch vụ:</span>
+              <div className="min-w-[130px] flex-1 sm:flex-initial">
                 <CustomSelect
                   value={categoryFilter}
                   onChange={onCategoryFilterChange}
                   size="sm"
-                  accent="indigo"
+                  accent="cyan"
                   className="border-0 bg-transparent py-1 px-1.5"
                   options={[
                     { value: "all", label: "Tất cả" },
-                    ...availableCategories.map((cat) => ({ value: cat, label: cat })),
+                    ...availableCategories.map((cat) => ({
+                      value: cat,
+                      label: cat,
+                    })),
                   ]}
                 />
               </div>
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 rounded-xl px-2.5 py-1 text-xs text-slate-300">
-              <span className="shrink-0">Trạng thái:</span>
-              <div className="min-w-[140px]">
-                <CustomSelect
-                  value={statusFilter}
-                  onChange={onStatusFilterChange}
-                  size="sm"
-                  accent="indigo"
-                  searchable={false}
-                  className="border-0 bg-transparent py-1 px-1.5"
-                  options={[
-                    { value: "all", label: "Tất cả" },
-                    { value: "AVAILABLE", label: "Có Slot Tồn Kho" },
-                    { value: "RESERVED", label: "Đang Sử Dụng" },
-                    { value: "EXPIRED", label: "Hết Hạn" },
-                  ]}
-                />
-              </div>
-            </div>
+            <SegmentedControl
+              options={STATUS_OPTIONS}
+              value={statusFilter}
+              onChange={onStatusFilterChange}
+            />
           </div>
         </div>
       )}

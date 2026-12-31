@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { matchPath, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
@@ -9,12 +9,31 @@ interface AppLayoutProps {
   children: React.ReactNode;
 }
 
+/**
+ * AppLayout — Kiến trúc L-YT4 Dual Slide-Over (Menu trượt trái kiểu YouTube + 100% chiều ngang).
+ * Bảo toàn nguyên nhánh Mobile WebView và trang /login.
+ */
 export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const location = useLocation();
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-    return localStorage.getItem("v2_sidebar_collapsed") === "true";
-  });
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setIsMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMenuOpen]);
 
   const mobile = isMobileWebView();
   if (location.pathname === "/login" || (mobile && matchPath("/login", location.pathname))) {
@@ -24,7 +43,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   if (mobile) {
     return (
       <div
-        className="min-h-screen overflow-x-clip bg-[#0b0f19] text-slate-100"
+        className="min-h-[100dvh] overflow-x-clip bg-[#070B14] text-slate-100"
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
         <MobileRightDrawer />
@@ -33,39 +52,24 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
     );
   }
 
-  const handleToggleCollapse = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem("v2_sidebar_collapsed", String(next));
-      return next;
-    });
-  };
-
   return (
-    <div className="flex min-h-screen bg-[#0b0f19] text-slate-100 font-sans antialiased overflow-x-hidden">
-      {/* Sidebar for Desktop & Mobile Overlay */}
-      <Sidebar
-        isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
-        isCollapsed={isCollapsed}
-        onToggleCollapse={handleToggleCollapse}
+    <div className="min-h-[100dvh] flex flex-col bg-[#070B14] text-slate-100 font-sans antialiased overflow-x-hidden">
+      {/* Fixed YouTube-style Topbar */}
+      <Header
+        isMenuOpen={isMenuOpen}
+        onToggleMenu={() => setIsMenuOpen((prev) => !prev)}
       />
 
-      {/* Main Content Area */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 min-h-screen transition-all duration-300 ${
-          isCollapsed ? "lg:ml-[76px]" : "lg:ml-[272px]"
-        }`}
-      >
-        <Header
-          onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
-          isCollapsed={isCollapsed}
-          onToggleCollapse={handleToggleCollapse}
-        />
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          {children}
-        </main>
-      </div>
+      {/* YouTube-style Left Slide-Over Navigation Drawer */}
+      <Sidebar
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+      />
+
+      {/* 100% Full-Width Main Workspace */}
+      <main className="flex-1 min-w-0 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5">
+        {children}
+      </main>
     </div>
   );
 };

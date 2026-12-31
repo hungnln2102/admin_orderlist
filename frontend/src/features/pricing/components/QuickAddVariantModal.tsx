@@ -211,13 +211,13 @@ export const QuickAddVariantModal: React.FC<QuickAddVariantModalProps> = ({
             <div className="space-y-1">
               <label className="text-slate-300 font-semibold flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                Giá Gốc / Chi Phí Vốn
+                Giá Gốc (Giá niêm yết gốc)
               </label>
               <CurrencyInputVN
                 value={basePrice}
                 onChange={setBasePrice}
                 accentColor="purple"
-                placeholder="VD: 75.000"
+                placeholder="VD: 1.276.000 (Nếu có)"
               />
             </div>
 

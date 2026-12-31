@@ -156,33 +156,32 @@ async function dispatch(options = {}) {
  * @returns {Promise<{ outboxPruned: number, logsPruned: number, cronLogsPruned: number }>}
  */
 async function pruneOldLogs(retentionDays = 7) {
-  const days = Math.max(1, Number(retentionDays) || 7);
-  const cutoffSql = `NOW() - INTERVAL '${days} days'`;
+  const days = Math.min(3650, Math.max(1, Math.trunc(Number(retentionDays)) || 7));
 
   // 1. Dọn dẹp notifications_outbox: Chỉ xóa các tin đã SENT, FAILED hoặc CANCELLED
   // Tuyệt đối không xóa PENDING hoặc PROCESSING
   const outboxResult = await db.raw(`
     DELETE FROM ${TABLES.NOTIFICATIONS_OUTBOX}
     WHERE status IN ('SENT', 'FAILED', 'CANCELLED')
-      AND created_at < ${cutoffSql}
+      AND created_at < NOW() - make_interval(days => ?)
     RETURNING id;
-  `);
+  `, [days]);
   const outboxPruned = outboxResult.rowCount || (outboxResult.rows || []).length || 0;
 
   // 2. Dọn dẹp notification_logs
   const logsResult = await db.raw(`
     DELETE FROM ${TABLES.NOTIFICATION_LOGS}
-    WHERE sent_at < ${cutoffSql}
+    WHERE sent_at < NOW() - make_interval(days => ?)
     RETURNING id;
-  `);
+  `, [days]);
   const logsPruned = logsResult.rowCount || (logsResult.rows || []).length || 0;
 
   // 3. Dọn dẹp cron_job_logs
   const cronLogsResult = await db.raw(`
     DELETE FROM ${TABLES.CRON_JOB_LOGS}
-    WHERE started_at < ${cutoffSql}
+    WHERE started_at < NOW() - make_interval(days => ?)
     RETURNING id;
-  `);
+  `, [days]);
   const cronLogsPruned = cronLogsResult.rowCount || (cronLogsResult.rows || []).length || 0;
 
   console.log(`[NotificationHub] 🧹 Auto-Pruning (${days} ngày): Đã xóa ${outboxPruned} outbox, ${logsPruned} notif_logs, ${cronLogsPruned} cron_logs.`);

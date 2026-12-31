@@ -10,6 +10,7 @@ const { orderTable } = require("@/domains/orders/services/orderStorage");
 const { findAdobeStatusProvider, findDirectAdobeSource } = require("@/domains/system/services/adobeOrderSourceService");
 const { isAdobeManualProfileAvailable } = require("@/domains/warehouse/services/slotProviderSettings");
 const { hasVariantTag } = require("@/domains/warehouse/utils/variantTags");
+const { decryptIfEncrypted } = require("@/utils/secretCipher");
 
 function matchesPackageTag(pack, targetTag) {
   return pack.variantTags?.includes(targetTag);
@@ -135,7 +136,10 @@ const listActivationKeys = async ({
   });
 
   return {
-    data: items,
+    data: items.map((item) => ({
+      ...item,
+      slot_password: decryptIfEncrypted(item.slot_password),
+    })),
     pagination: {
       page: p,
       limit: l,
@@ -544,11 +548,11 @@ const activateKeyWithTransaction = async ({ keyCode, customerInfo = "", recovery
         success: true,
         already_activated: true,
         account: key.assigned_account,
-        password: assignedSlot?.[COLS.ACCOUNT_SLOTS.PASSWORD] || "",
+        password: decryptIfEncrypted(assignedSlot?.[COLS.ACCOUNT_SLOTS.PASSWORD]) || "",
         profile_name: assignedSlot?.[S.PROFILE_NAME] || null,
         status_check_enabled: assignedSlot?.[S.STATUS_CHECK_ENABLED],
         backup_email: assignedSlot?.[COLS.ACCOUNT_SLOTS.BACKUP_EMAIL] || "",
-        two_fa: assignedSlot?.[COLS.ACCOUNT_SLOTS.TWO_FA] || "",
+        two_fa: decryptIfEncrypted(assignedSlot?.[COLS.ACCOUNT_SLOTS.TWO_FA]) || "",
         expired_at: assignedSlot?.[COLS.ACCOUNT_SLOTS.EXPIRED_AT] || null,
         activated_at: key.activated_at,
         id_order: key.id_order || null,

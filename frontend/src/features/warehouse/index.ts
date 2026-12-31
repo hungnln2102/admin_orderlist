@@ -2,6 +2,7 @@ export * from "./types";
 export * from "./providerConstants";
 export * from "./components/WarehouseFilterBar";
 export * from "./components/WarehouseAccountsTable";
+export * from "./components/WarehouseAccountDetailDrawer";
 export * from "./components/WarehouseCatalogGrid";
 export * from "./components/WarehouseCreateModal";
 export * from "./components/WarehouseAddServiceModal";

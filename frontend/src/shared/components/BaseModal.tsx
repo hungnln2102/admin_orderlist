@@ -32,9 +32,8 @@ const SIZE_CLASSES: Record<BaseModalSize, string> = {
 };
 
 /**
- * BaseModal — Khung Modal chuẩn Design System SSOT của dự án.
- * Tích hợp sẵn giới hạn chiều cao `max-h-[92vh]`, phần thân tự cuộn `overflow-y-auto`,
- * cố định Header/Footer trên Mobile & Tablet và hỗ trợ phím Escape.
+ * BaseModal — Khung Modal 3D chuẩn Design System SSOT (G1 Ocean Sapphire Depth).
+ * Tích hợp sẵn giới hạn chiều cao `max-h-[92vh]`, phần thân tự cuộn, cố định Header/Footer và hỗ trợ phím Escape.
  */
 export const BaseModal: React.FC<BaseModalProps> = ({
   isOpen,
@@ -43,8 +42,8 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   subtitle,
   icon,
   size = "lg",
-  borderClassName = "border-slate-800",
-  bodyClassName = "p-5 sm:p-6",
+  borderClassName = "",
+  bodyClassName = "p-4 sm:p-5",
   closeOnBackdrop = false,
   closeOnEsc = true,
   hideCloseButton = false,
@@ -67,24 +66,24 @@ export const BaseModal: React.FC<BaseModalProps> = ({
       role="dialog"
       aria-modal="true"
       onClick={closeOnBackdrop ? onClose : undefined}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#03060c]/80 backdrop-blur-sm animate-in fade-in duration-200"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`bg-slate-900 border ${borderClassName} rounded-2xl sm:rounded-3xl w-full ${SIZE_CLASSES[size]} max-h-[92vh] flex flex-col shadow-2xl overflow-hidden`}
+        className={`outer-shell-3d ${borderClassName} rounded-[20px] sm:rounded-[22px] w-full ${SIZE_CLASSES[size]} max-h-[92vh] flex flex-col overflow-hidden`}
       >
         {(title || !hideCloseButton) && (
-          <div className="flex items-start justify-between gap-3 p-4 sm:p-6 border-b border-slate-800 shrink-0">
+          <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-sky-400/15 bg-black/20 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               {icon && <div className="shrink-0">{icon}</div>}
               <div className="min-w-0">
                 {title && (
-                  <h3 className="text-base sm:text-lg font-bold text-white leading-snug">
+                  <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
                     {title}
                   </h3>
                 )}
                 {subtitle && (
-                  <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">{subtitle}</p>
                 )}
               </div>
             </div>
@@ -92,10 +91,10 @@ export const BaseModal: React.FC<BaseModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
                 aria-label="Đóng"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -106,7 +105,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
         </div>
 
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 px-4 sm:px-6 py-4 border-t border-slate-800 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 px-5 py-3.5 border-t border-sky-400/15 bg-black/25 shrink-0">
             {footer}
           </div>
         )}
@@ -115,4 +114,36 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   );
 
   return typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent;
+};
+
+export interface FormSectionProps {
+  title: React.ReactNode;
+  icon?: React.ReactNode;
+  badge?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}
+
+/**
+ * FormSection — Khối con 3D dùng bên trong BaseModal (3 khuôn Form A/B/C) và SlideOverDrawer.
+ */
+export const FormSection: React.FC<FormSectionProps> = ({
+  title,
+  icon,
+  badge,
+  className = "",
+  children,
+}) => {
+  return (
+    <div className={`sub-block-3d rounded-[14px] p-4 space-y-3 ${className}`}>
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {icon && <div className="shrink-0">{icon}</div>}
+          <span className="text-xs font-bold text-white truncate">{title}</span>
+        </div>
+        {badge && <div className="shrink-0">{badge}</div>}
+      </div>
+      {children}
+    </div>
+  );
 };

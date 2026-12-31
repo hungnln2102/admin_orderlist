@@ -1,26 +1,35 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { Layers, Package, Plus, SlidersHorizontal } from "lucide-react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { PackageVariantConfigTab } from "./components/PackageVariantConfigTab";
+import { PackageCategoryDrawer } from "./components/PackageCategoryDrawer";
 import {
   PackageItem,
   CategorySummary,
   PackageFormData,
   PackageCategory,
   PackageCategoryCards,
-  PackageFilterBar,
-  PackageTable,
   PackageCreateEditModal,
   CategoryModal,
   CategoryDeleteModal,
   PackageDetailModal,
 } from "./index";
 
+const ActivationKeysPage = lazy(() =>
+  import("@/pages/ActivationKeysPage").then((m) => ({
+    default: m.ActivationKeysPage,
+  }))
+);
+
 export interface PackageManagementPageProps {
   embedded?: boolean;
+  onOpenChromeDrawer?: () => void;
 }
 
-export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({ embedded = false }) => {
+export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({
+  embedded = false,
+  onOpenChromeDrawer,
+}) => {
   const [activeTab, setActiveTab] = useState<"packages" | "variants">("packages");
   const notify = useNotification();
   const [categories, setCategories] = useState<string[]>([]);
@@ -28,10 +37,12 @@ export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({ em
   const [catalogNames, setCatalogNames] = useState<string[]>([]);
   const [warehouseAccounts, setWarehouseAccounts] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [drawerInitialFilter, setDrawerInitialFilter] = useState<string>("all");
+  const [searchQuery] = useState<string>("");
+  const [statusFilter] = useState<string>("all");
   const [loading, setLoading] = useState<boolean>(true);
-  const [expandedRowId, setExpandedRowId] = useState<number | null>(null);
+  const [, setExpandedRowId] = useState<number | null>(null);
 
   // Modals
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState<boolean>(false);
@@ -343,33 +354,27 @@ export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({ em
     }
   };
 
+  const freeSlotsByCategory = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of packageItems) {
+      const key = item.category.toLowerCase();
+      const avail =
+        item.usedSlots == null ? 0 : Math.max(0, item.totalSlots - item.usedSlots);
+      map[key] = (map[key] || 0) + avail;
+    }
+    return map;
+  }, [packageItems]);
+
+  const activeCategorySummary = useMemo(
+    () =>
+      categorySummaries.find(
+        (c) => c.name.toLowerCase() === selectedCategory.toLowerCase()
+      ),
+    [categorySummaries, selectedCategory]
+  );
+
   return (
     <div className={embedded ? "space-y-6" : "p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto pb-12"}>
-      {/* ── Page Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900/60 p-5 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-xl border border-indigo-500/20">
-              <Package className="w-5 h-5" />
-            </div>
-            <h1 className="text-xl font-extrabold text-white tracking-wide">Tổng quan các loại gói</h1>
-          </div>
-          <p className="text-xs text-slate-400 mt-1 pl-9">Manage and organize your product categories & slot inventory</p>
-        </div>
-        <button
-          onClick={() => {
-            setEditingCategoryName(null);
-            setNewCategoryName("");
-            setCategoryRequiresStorage(false);
-            setIsCategoryModalOpen(true);
-          }}
-          className="px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all cursor-pointer shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tạo Loại Gói</span>
-        </button>
-      </div>
-
       {!embedded && (
         <div
           className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-800/80 bg-slate-900/70 p-1.5 backdrop-blur-xl shadow-lg"
@@ -402,71 +407,107 @@ export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({ em
           })}
         </div>
       )}
-      {!embedded && activeTab === "variants" ? <PackageVariantConfigTab categories={categoriesList} onChanged={fetchPackageData} /> : <>
-      {/* ── Category Cards Grid ── */}
-      <PackageCategoryCards
-        categorySummaries={categorySummaries}
-        selectedCategory={selectedCategory}
-        onSelectCategory={(name) => {
-          setSelectedCategory((prev) => (prev.toLowerCase() === name.toLowerCase() ? "" : name));
-        }}
-        onEditCategory={(name) => {
-          const matchedCat = categoriesList.find((c) => c.name.toLowerCase() === name.toLowerCase());
-          setEditingCategoryName(name);
-          setNewCategoryName(name);
-          setCategoryRequiresStorage(Boolean(matchedCat?.requiresStorage));
-          setIsCategoryModalOpen(true);
-        }}
-        onDeleteCategory={handleDeleteCategory}
-      />
 
-      {/* ── Toolbar & Filters ── */}
-      <PackageFilterBar
-        selectedCategory={selectedCategory}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
-        onOpenAddItem={handleOpenAddItem}
-        onExportExcel={() => notify.success("Đã xuất danh sách dữ liệu gói thành công!", "Xuất Excel")}
-      />
+      {!embedded && activeTab === "variants" ? (
+        <PackageVariantConfigTab
+          categories={categoriesList}
+          onChanged={fetchPackageData}
+        />
+      ) : (
+        <>
+          {/* ── Khối vỏ 3D lớn 1: Tổng quan các loại gói ── */}
+          <section className="outer-shell-3d rounded-3xl p-4 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-sky-400/12">
+              <div className="flex items-center gap-3">
+                <div className="icon-3d-pedestal w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-blue-500 to-blue-700 text-white shrink-0">
+                  <Package className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                      Tổng quan các loại gói
+                    </h2>
+                    <span className="rounded-full bg-sky-500/12 border border-sky-400/25 px-2.5 py-0.5 font-mono text-[11px] font-bold text-sky-200 tabular-nums">
+                      {categorySummaries.length} loại · {packageItems.length} gói
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Bấm vào từng loại gói hoặc ô Sắp hết / Hết để mở ngăn kéo chi tiết & quản lý slot
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCategoryName(null);
+                  setNewCategoryName("");
+                  setCategoryRequiresStorage(false);
+                  setIsCategoryModalOpen(true);
+                }}
+                className="btn-3d-primary px-4 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tạo Loại Gói</span>
+              </button>
+            </div>
 
-      {/* Active Indicator */}
-      <div className="text-xs text-slate-400 px-1 flex items-center gap-2">
-        <span>Đang xem:</span>
-        {selectedCategory ? (
-          <span className="inline-flex items-center gap-1.5 font-bold text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2.5 py-0.5 rounded-md">
-            <span>{selectedCategory}</span>
-            <button
-              type="button"
-              onClick={() => setSelectedCategory("")}
-              className="text-cyan-400/60 hover:text-cyan-200 transition-colors cursor-pointer text-sm font-bold leading-none"
-              title="Bỏ chọn để xem tất cả gói"
-            >
-              ×
-            </button>
-          </span>
-        ) : (
-          <span className="font-bold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 rounded-md">
-            Tất cả loại gói
-          </span>
-        )}
-        <span className="text-slate-600">({filteredItems.length} gói)</span>
-      </div>
+            <PackageCategoryCards
+              categorySummaries={categorySummaries}
+              selectedCategory={drawerOpen ? selectedCategory : ""}
+              freeSlotsByCategory={freeSlotsByCategory}
+              onSelectCategory={(name, initialFilter = "all") => {
+                setSelectedCategory(name);
+                setDrawerInitialFilter(initialFilter);
+                setDrawerOpen(true);
+              }}
+            />
+          </section>
 
-      {/* ── Main Data Table ── */}
-      <PackageTable
-        loading={loading}
-        filteredItems={filteredItems}
-        selectedCategory={selectedCategory}
-        expandedRowId={expandedRowId}
-        onToggleExpandRow={(id) => setExpandedRowId(expandedRowId === id ? null : id)}
-        onEditItem={handleOpenEditItem}
-        onViewItem={setViewingItem}
-        onDeleteItem={handleDeleteItem}
-      />
+          {/* ── SlideOverDrawer for Category Packages & Slots ── */}
+          <PackageCategoryDrawer
+            isOpen={drawerOpen && Boolean(selectedCategory)}
+            categoryName={selectedCategory}
+            summary={activeCategorySummary}
+            freeSlots={
+              selectedCategory
+                ? freeSlotsByCategory[selectedCategory.toLowerCase()]
+                : undefined
+            }
+            items={packageItems}
+            initialStatusFilter={drawerInitialFilter}
+            onClose={() => setDrawerOpen(false)}
+            onAddPackage={(catName) => {
+              setSelectedCategory(catName);
+              handleOpenAddItem();
+            }}
+            onEditCategory={(name) => {
+              const matchedCat = categoriesList.find(
+                (c) => c.name.toLowerCase() === name.toLowerCase()
+              );
+              setEditingCategoryName(name);
+              setNewCategoryName(name);
+              setCategoryRequiresStorage(Boolean(matchedCat?.requiresStorage));
+              setIsCategoryModalOpen(true);
+            }}
+            onDeleteCategory={handleDeleteCategory}
+            onViewItem={setViewingItem}
+            onEditItem={handleOpenEditItem}
+            onDeleteItem={handleDeleteItem}
+            onOpenChromeDrawer={onOpenChromeDrawer}
+          />
 
-      </>}
+          {/* ── Khối vỏ 3D lớn 2: Danh sách Mã Kích Hoạt (Key) ── */}
+          <Suspense
+            fallback={
+              <div className="outer-shell-3d rounded-3xl p-8 text-center text-xs text-slate-400">
+                Đang tải danh sách mã kích hoạt...
+              </div>
+            }
+          >
+            <ActivationKeysPage embedded />
+          </Suspense>
+        </>
+      )}
       {/* ── Modal 1: Create/Edit Category ── */}
       <CategoryModal
         open={isCategoryModalOpen}

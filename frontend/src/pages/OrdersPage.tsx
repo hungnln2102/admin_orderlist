@@ -16,14 +16,11 @@ import {
   isPurchaseOrder,
 } from "../features/orders";
 
+import { OrderDetailModal } from "../features/orders/components/OrderDetailModal";
+
 const OrderCreateEditModal = lazy(() =>
   import("../features/orders/components/OrderCreateEditModal").then((m) => ({
     default: m.OrderCreateEditModal,
-  }))
-);
-const OrderDetailModal = lazy(() =>
-  import("../features/orders/components/OrderDetailModal").then((m) => ({
-    default: m.OrderDetailModal,
   }))
 );
 const OrderDeleteModal = lazy(() =>
@@ -366,14 +363,19 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
 
   const handleOpenView = async (order: Order) => {
     const request = ++orderModalRequest.current;
-    try {
-      const detail = isPurchaseOrder(order) ? await ordersApiClient.getOrderById(order) : order;
-      if (request !== orderModalRequest.current) return;
-      setSelectedOrder(detail);
-      setIsViewModalOpen(true);
-    } catch (error) {
-      if (request === orderModalRequest.current) {
-        notify.error(error instanceof Error ? error.message : "Không thể tải chi tiết đơn nhập hàng.");
+    // Mở Drawer ngay lập tức bằng dữ liệu sẵn có trên dòng (không chờ mạng)
+    setSelectedOrder(order);
+    setIsViewModalOpen(true);
+
+    if (isPurchaseOrder(order)) {
+      try {
+        const detail = await ordersApiClient.getOrderById(order);
+        if (request !== orderModalRequest.current) return;
+        setSelectedOrder(detail);
+      } catch (error) {
+        if (request === orderModalRequest.current) {
+          notify.error(error instanceof Error ? error.message : "Không thể tải chi tiết đơn nhập hàng.");
+        }
       }
     }
   };
@@ -641,25 +643,38 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
   };
 
   return (
-    <div className="p-3 sm:p-6 space-y-6 max-w-[1650px] mx-auto">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/60 p-4 sm:p-6 rounded-2xl border border-slate-800/80 backdrop-blur-xl shadow-xl">
+    <div className="space-y-5 max-w-[1650px] mx-auto">
+      {/* Flush Page Header (G1 + C3 — no card-in-card, no double-padding) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-gradient-to-tr from-cyan-500/20 to-blue-500/10 text-cyan-400 rounded-xl border border-cyan-500/30 shadow-inner">
-            <ShoppingBag className="w-6 h-6" />
+          <div
+            className="icon-3d-pedestal w-10 h-10 rounded-xl text-white shrink-0"
+            style={
+              {
+                background: "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)",
+                "--ic-lip": "#1E3A8A",
+                "--ic-shadow": "rgba(14, 165, 233, 0.42)",
+              } as React.CSSProperties
+            }
+          >
+            <ShoppingBag className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white tracking-wide">Quản Lý Đơn Hàng (Orders)</h1>
-            <p className="text-xs text-slate-400">Theo dõi doanh thu, trạng thái gia hạn, đơn nhập kho & đối soát hoàn tiền</p>
+            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Quản lý đơn hàng
+            </h1>
+            <p className="text-xs text-slate-400">
+              Theo dõi doanh thu, trạng thái gia hạn, đơn nhập kho & đối soát hoàn tiền
+            </p>
           </div>
         </div>
 
         <button
           onClick={handleOpenCreate}
-          className="px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-sky-600 hover:from-cyan-400 hover:to-sky-500 text-slate-950 font-bold rounded-xl shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer text-xs"
+          className="btn-3d-primary px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 cursor-pointer text-xs self-start sm:self-auto"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>Tạo Đơn Hàng Mới</span>
+          <span>Tạo đơn hàng mới</span>
         </button>
       </div>
 
@@ -712,6 +727,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
         orders={orders}
         loading={loading}
         activeTab={activeTab}
+        selectedOrderKey={
+          isViewModalOpen && selectedOrder
+            ? `${isPurchaseOrder(selectedOrder) ? "purchase" : "sales"}:${selectedOrder.id}`
+            : null
+        }
         productsCatalog={productsCatalog}
         allSuppliersCatalog={allSuppliersCatalog}
         page={page}
@@ -800,14 +820,34 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ initialTab = "active" })
           />
         )}
 
-        {/* View Order Detail Modal */}
-        {isViewModalOpen && (
+        {/* View Order Detail Slide-Over Drawer (giữ mount theo selectedOrder để trượt mượt khi đóng) */}
+        {selectedOrder && (
           <OrderDetailModal
             isOpen={isViewModalOpen}
             onClose={() => setIsViewModalOpen(false)}
             order={orders.find((order) => order.id === selectedOrder?.id && order.order_kind === selectedOrder?.order_kind) ?? selectedOrder}
             productsCatalog={productsCatalog}
+            allSuppliersCatalog={allSuppliersCatalog}
             onOrderUpdated={refreshOrders}
+            onOpenEdit={(ord) => {
+              setIsViewModalOpen(false);
+              handleOpenEdit(ord);
+            }}
+            onOpenDelete={(ord) => {
+              setIsViewModalOpen(false);
+              handleOpenDelete(ord);
+            }}
+            onMarkPaid={handleMarkPaid}
+            onCompleteOrder={handleCompleteOrder}
+            onPayWithCredit={(ord) => {
+              setIsViewModalOpen(false);
+              handleOpenPayWithCredit(ord);
+            }}
+            onRenewOrder={handleRenewOrder}
+            onRecreateOrder={handleRecreateOrder}
+            recreatingOrderId={recreatingOrderId}
+            onIssueKey={handleIssueKey}
+            issuingKeyOrderId={issuingKeyOrderId}
           />
         )}
 

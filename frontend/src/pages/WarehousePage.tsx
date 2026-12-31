@@ -1,5 +1,5 @@
 import { WarehouseProviderCatalog } from "@/features/warehouse/components/WarehouseProviderCatalog";
-import React, { useState, lazy, Suspense } from "react";
+import React, { useState, useMemo, lazy, Suspense } from "react";
 import {
   RefreshCw,
   Plus,
@@ -7,12 +7,9 @@ import {
   Package,
   AlertTriangle,
   ShieldCheck,
-  Sparkles,
-  ExternalLink,
-  Info,
   Archive,
-  CheckCircle2,
 } from "lucide-react";
+import { StatCard } from "@/shared/components";
 import { useNotification } from "@/shared/context/NotificationContext";
 import {
   WarehouseAccountItem,
@@ -22,6 +19,7 @@ import {
   CatalogFormData,
   WarehouseFilterBar,
   WarehouseAccountsTable,
+  WarehouseAccountDetailDrawer,
 } from "@/features/warehouse";
 import {
   useWarehouseData,
@@ -89,7 +87,6 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
     setCategoryFilter,
     statusFilter,
     setStatusFilter,
-    expandedAccountIds,
     showPasswordMap,
     copiedKeyMap,
     openingSlotId,
@@ -100,7 +97,6 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
     loadWarehouseData,
     ensureSystemProducts,
     invalidateAndReload,
-    toggleExpand,
     toggleShowPassword,
     copyToClipboard,
     createAccount,
@@ -119,6 +115,12 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
   } = useWarehouseData();
 
   const [activeTab, setActiveTab] = useState<"accounts" | "catalog">("accounts");
+  const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
+
+  const selectedAccount = useMemo(() => {
+    if (selectedAccountId === null) return null;
+    return accounts.find((a) => Number(a.id) === Number(selectedAccountId)) || null;
+  }, [accounts, selectedAccountId]);
 
   // Modal open states
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
@@ -163,183 +165,226 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
 
   return (
     <WarehouseProviderCatalog><div className={embedded ? "space-y-6 animate-fadeIn" : "p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto animate-fadeIn"}>
-      {/* HEADER PAGE */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/40 border border-slate-800/80 p-5 rounded-3xl backdrop-blur-xl shadow-2xl">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-2xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shadow-lg shadow-cyan-950/50">
-              <Key className="w-5 h-5" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-wide">
-              QUẢN TRỊ KHO TÀI KHOẢN & KEY BẢN QUYỀN
-            </h1>
-          </div>
-          <p className="text-xs text-slate-400">
-            Quản lý kho tài khoản Adobe, Canva, ChatGPT, Netflix... với cơ chế Isolated Chrome Profile tự động đăng nhập.
-          </p>
+      {/* STATISTICS CARDS (C3 Compact Executive 3D — Clickable Quick Filter) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div
+          onClick={() => setStatusFilter("all")}
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "all" ? "ring-2 ring-sky-400/50" : ""
+          }`}
+          title="Xem toàn bộ tài khoản kho"
+        >
+          <StatCard
+            title="TỔNG TÀI KHOẢN GỐC"
+            value={stats.totalAccounts}
+            subtitle="Bấm để xem toàn bộ"
+            icon={Archive}
+            accent="cyan"
+          />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <a
-            href="/warehouse-browser-helper.zip"
-            download
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-all"
-          >
-            Tải công cụ mở profile cho Windows
-          </a>
-          <button
-            type="button"
-            onClick={loadWarehouseData}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-cyan-400" : ""}`} />
-            <span>Làm Mới</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsAccountModalOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50 transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm Tài Khoản Kho</span>
-          </button>
+        <div
+          onClick={() =>
+            setStatusFilter(statusFilter === "AVAILABLE" ? "all" : "AVAILABLE")
+          }
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "AVAILABLE" ? "ring-2 ring-emerald-400/55" : ""
+          }`}
+          title="Lọc tài khoản có slot tồn kho"
+        >
+          <StatCard
+            title="SLOT SẴN SÀNG (TỒN KHO)"
+            value={stats.totalAvailableSlots}
+            subtitle="Sẵn sàng gán cho khách"
+            icon={ShieldCheck}
+            accent="emerald"
+          />
+        </div>
+        <div
+          onClick={() =>
+            setStatusFilter(statusFilter === "RESERVED" ? "all" : "RESERVED")
+          }
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "RESERVED" ? "ring-2 ring-purple-400/55" : ""
+          }`}
+          title="Lọc tài khoản có slot đang sử dụng"
+        >
+          <StatCard
+            title="SLOT ĐANG SỬ DỤNG"
+            value={stats.totalReservedSlots}
+            subtitle="Đang gắn vào đơn mua"
+            icon={Package}
+            accent="purple"
+          />
+        </div>
+        <div
+          onClick={() =>
+            setStatusFilter(statusFilter === "EXPIRED" ? "all" : "EXPIRED")
+          }
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "EXPIRED" ? "ring-2 ring-amber-400/55" : ""
+          }`}
+          title="Lọc tài khoản sắp hết / hết hạn"
+        >
+          <StatCard
+            title="CẢNH BÁO HẾT HẠN"
+            value={stats.totalExpiredSlots}
+            subtitle="Cần gia hạn / thay thế key"
+            icon={AlertTriangle}
+            accent="amber"
+          />
         </div>
       </div>
 
-      {/* STATISTICS CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-slate-900/60 border border-slate-800/80 p-4 sm:p-5 shadow-xl backdrop-blur-xl group hover:border-cyan-500/40 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">TỔNG TÀI KHOẢN GỐC</span>
-            <div className="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 group-hover:scale-110 transition-transform">
-              <Archive className="w-4 h-4" />
+      {/* KHỐI VỎ 3D LỚN: KHO TÀI KHOẢN & BẢNG DỮ LIỆU */}
+      <section className="outer-shell-3d rounded-3xl p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-sky-400/12">
+          <div className="flex items-center gap-3">
+            <div className="icon-3d-pedestal w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-600 to-teal-700 text-white shrink-0">
+              <Key className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                  Danh Sách Tài Khoản Kho
+                </h2>
+                <span className="rounded-full bg-emerald-500/12 border border-emerald-400/25 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-200 tabular-nums">
+                  {filteredAccounts.length} tài khoản
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Quản lý tài khoản Adobe, Canva, ChatGPT, Netflix... với cơ chế Isolated Chrome Profile tự động đăng nhập
+              </p>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight">{stats.totalAccounts}</span>
-            <span className="text-xs text-slate-400">tài khoản</span>
-          </div>
-          <div className="mt-2 text-xs text-cyan-400/80 font-medium flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Đang lưu trữ an toàn</span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/warehouse-browser-helper.zip"
+              download
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-300 hover:text-white text-xs font-semibold border border-sky-400/15 transition"
+            >
+              Tải công cụ Windows
+            </a>
+            <button
+              type="button"
+              onClick={loadWarehouseData}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-200 text-xs font-semibold border border-sky-400/20 transition disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-sky-400" : ""}`} />
+              <span>Làm Mới</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAccountModalOpen(true)}
+              className="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm Tài Khoản Kho</span>
+            </button>
           </div>
         </div>
 
-        <div className="relative overflow-hidden rounded-2xl bg-slate-900/60 border border-slate-800/80 p-4 sm:p-5 shadow-xl backdrop-blur-xl group hover:border-emerald-500/40 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">SLOT SẴN SÀNG (TỒN KHO)</span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-emerald-400 tracking-tight">{stats.totalAvailableSlots}</span>
-            <span className="text-xs text-slate-400">slot trống</span>
-          </div>
-          <div className="mt-2 text-xs text-emerald-300/80 font-medium flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Sẵn sàng gán cho khách</span>
-          </div>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl bg-slate-900/60 border border-slate-800/80 p-4 sm:p-5 shadow-xl backdrop-blur-xl group hover:border-indigo-500/40 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">SLOT ĐANG SỬ DỤNG</span>
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 group-hover:scale-110 transition-transform">
-              <Package className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-indigo-400 tracking-tight">{stats.totalReservedSlots}</span>
-            <span className="text-xs text-slate-400">slot</span>
-          </div>
-          <div className="mt-2 text-xs text-indigo-300/80 font-medium flex items-center gap-1">
-            <Info className="w-3.5 h-3.5" />
-            <span>Đang gắn vào đơn mua</span>
-          </div>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl bg-slate-900/60 border border-slate-800/80 p-4 sm:p-5 shadow-xl backdrop-blur-xl group hover:border-amber-500/40 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">CẢNH BÁO HẾT HẠN</span>
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-amber-400 tracking-tight">{stats.totalExpiredSlots}</span>
-            <span className="text-xs text-slate-400">Cần xử lý</span>
-          </div>
-          <div className="mt-2 text-xs text-amber-300/80 font-medium flex items-center gap-1">
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Cần gia hạn / thay thế key</span>
-          </div>
-        </div>
-      </div>
-
-      {/* FILTER & TABS TOOLBAR */}
-      <WarehouseFilterBar
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        hideTabs={embedded}
-        searchTerm={searchTerm}
-        onSearchChange={setSearchTerm}
-        categoryFilter={categoryFilter}
-        onCategoryFilterChange={setCategoryFilter}
-        statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
-        accountCount={filteredAccounts.length}
-        catalogCount={catalog.length}
-        availableCategories={availableCategories}
-      />
-
-      {/* TAB 1: ACCOUNTS TABLE */}
-      {activeTab === "accounts" && (
-        <WarehouseAccountsTable
-          accounts={filteredAccounts}
-          expandedAccountIds={expandedAccountIds}
-          showPasswordMap={showPasswordMap}
-          copiedKeyMap={copiedKeyMap}
-          onToggleExpand={toggleExpand}
-          onToggleShowPassword={toggleShowPassword}
-          onCopy={copyToClipboard}
-          onAddService={(acc) => setAddingServiceAccount(acc)}
-          onEditAccount={(acc) => setEditingAccount(acc)}
-          onEditSlot={handleOpenEditSlot}
-          onDeleteSlot={(acc, srv) =>
-            notification.confirm({
-              title: "Xóa dịch vụ kho?",
-              message: `Bạn có chắc muốn xóa dịch vụ "${srv.display_name || srv.category}" khỏi tài khoản ${acc.account}?`,
-              onConfirm: async () => {
-                try {
-                  await deleteSlot(srv);
-                } catch (err: any) {
-                  notification.error(err.message || "Không thể xóa dịch vụ kho");
-                }
-              },
-            })
-          }
-          onDeleteAccount={(acc) =>
-            notification.confirm({
-              title: "Xóa tài khoản kho?",
-              message: `Bạn có chắc muốn xóa tài khoản ${acc.account}? các slot bên trong sẽ bị gỡ bỏ!`,
-              onConfirm: async () => {
-                try {
-                  await deleteAccount(acc);
-                } catch (err: any) {
-                  notification.error(err.message || "Không thể xóa tài khoản");
-                }
-              },
-            })
-          }
-          onOpenBrowser={openBrowserForSlot}
-          openingSlotId={openingSlotId}
-          onUpdateSlotSessionState={(_, srv, nextState) => updateSlotSessionState(srv, nextState)}
-          updatingSessionSlotIds={updatingSessionSlotIds}
+        {/* FILTER & TABS TOOLBAR */}
+        <WarehouseFilterBar
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          hideTabs={embedded}
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          categoryFilter={categoryFilter}
+          onCategoryFilterChange={setCategoryFilter}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          accountCount={filteredAccounts.length}
+          catalogCount={catalog.length}
+          availableCategories={availableCategories}
         />
-      )}
+
+        {/* TAB 1: ACCOUNTS TABLE */}
+        {activeTab === "accounts" && (
+          <WarehouseAccountsTable
+            accounts={filteredAccounts}
+            selectedAccountId={selectedAccount?.id ?? null}
+            onSelectAccount={(acc) => setSelectedAccountId(Number(acc.id))}
+            onCopy={copyToClipboard}
+            onEditAccount={(acc) => setEditingAccount(acc)}
+            onDeleteAccount={(acc) =>
+              notification.confirm({
+                title: "Xóa tài khoản kho?",
+                message: `Bạn có chắc muốn xóa tài khoản ${acc.account}? Các slot bên trong sẽ bị gỡ bỏ!`,
+                danger: true,
+                onConfirm: async () => {
+                  try {
+                    await deleteAccount(acc);
+                    if (Number(selectedAccountId) === Number(acc.id)) {
+                      setSelectedAccountId(null);
+                    }
+                  } catch (err: any) {
+                    notification.error(err.message || "Không thể xóa tài khoản");
+                  }
+                },
+              })
+            }
+            onOpenBrowser={openBrowserForSlot}
+            openingSlotId={openingSlotId}
+            onUpdateSlotSessionState={(_, srv, nextState) =>
+              updateSlotSessionState(srv, nextState)
+            }
+            updatingSessionSlotIds={updatingSessionSlotIds}
+          />
+        )}
+      </section>
+
+      {/* SLIDE-OVER DETAIL DRAWER (L-YT4) */}
+      <WarehouseAccountDetailDrawer
+        isOpen={Boolean(selectedAccount)}
+        account={selectedAccount}
+        showPasswordMap={showPasswordMap}
+        copiedKeyMap={copiedKeyMap}
+        onClose={() => setSelectedAccountId(null)}
+        onToggleShowPassword={toggleShowPassword}
+        onCopy={copyToClipboard}
+        onAddService={(acc) => setAddingServiceAccount(acc)}
+        onEditAccount={(acc) => setEditingAccount(acc)}
+        onDeleteAccount={(acc) =>
+          notification.confirm({
+            title: "Xóa tài khoản kho?",
+            message: `Bạn có chắc muốn xóa tài khoản ${acc.account}? Các slot bên trong sẽ bị gỡ bỏ!`,
+            danger: true,
+            onConfirm: async () => {
+              try {
+                await deleteAccount(acc);
+                setSelectedAccountId(null);
+              } catch (err: any) {
+                notification.error(err.message || "Không thể xóa tài khoản");
+              }
+            },
+          })
+        }
+        onEditSlot={handleOpenEditSlot}
+        onDeleteSlot={(acc, srv) =>
+          notification.confirm({
+            title: "Xóa dịch vụ kho?",
+            message: `Bạn có chắc muốn xóa dịch vụ "${srv.display_name || srv.category}" khỏi tài khoản ${acc.account}?`,
+            danger: true,
+            onConfirm: async () => {
+              try {
+                await deleteSlot(srv);
+              } catch (err: any) {
+                notification.error(err.message || "Không thể xóa dịch vụ kho");
+              }
+            },
+          })
+        }
+        onOpenBrowser={openBrowserForSlot}
+        openingSlotId={openingSlotId}
+        onUpdateSlotSessionState={(_, srv, nextState) =>
+          updateSlotSessionState(srv, nextState)
+        }
+        updatingSessionSlotIds={updatingSessionSlotIds}
+      />
 
       {/* TAB 2 & MODALS (Lazy-loaded) */}
       <Suspense fallback={null}>

@@ -51,9 +51,10 @@ function buildPreservedSlotUpdates(trx, payload, { days, expiredAt, variantTag }
   const nextExpiredAt = parseOptionalDate(expiredAt);
   const numericDays = Number(days || 0);
 
-  if (password) slotUpdates[AS.PASSWORD] = password;
+  const { encryptForStorage } = require("@/utils/secretCipher");
+  if (password) slotUpdates[AS.PASSWORD] = encryptForStorage(password);
   if (backupEmail) slotUpdates[AS.BACKUP_EMAIL] = backupEmail;
-  if (twoFa) slotUpdates[AS.TWO_FA] = twoFa;
+  if (twoFa) slotUpdates[AS.TWO_FA] = encryptForStorage(twoFa);
   if (otpType) slotUpdates[AS.OTP_TYPE] = otpType;
   if (serviceNote) slotUpdates[AS.SERVICE_NOTE] = serviceNote;
   if (nextVariantTag) slotUpdates[AS.VARIANT_TAG] = nextVariantTag;

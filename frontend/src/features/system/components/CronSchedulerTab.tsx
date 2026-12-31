@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { CustomSelect } from "@/shared/components";
+import { BaseModal, CustomSelect, SearchInput, ToggleSwitch } from "@/shared/components";
 import {
   AlarmClock,
   Clock,
@@ -288,80 +288,70 @@ export const CronSchedulerTab: React.FC<CronSchedulerTabProps> = ({ onShowToast 
   const pausedCount = jobs.length - activeCount;
 
   return (
-    <div className="space-y-4 font-sans text-slate-100">
-      {/* 1. Compact Header Banner & Live Server Clock */}
-      <div className="relative overflow-hidden rounded-2xl p-4 bg-gradient-to-r from-slate-900 via-indigo-950/30 to-slate-900 border border-slate-800 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <section className="outer-shell-3d rounded-3xl p-4 sm:p-6 space-y-4 font-sans text-slate-100">
+      {/* 1. Compact Toolbar & Live Server Clock */}
+      <div className="sub-block-3d rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-cyan-500/10 border border-cyan-500/30 rounded-xl text-cyan-400 shrink-0">
-            <AlarmClock className="w-5 h-5 text-cyan-400" />
+          <div className="icon-3d-pedestal w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-sky-600 to-blue-700 text-white shrink-0">
+            <AlarmClock className="w-4 h-4" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white tracking-wide">
-                Lịch Trình Tác Vụ & Báo Thức Hệ Thống
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
+                Lịch Trình Tác Vụ &amp; Báo Thức Hệ Thống
               </h2>
-              <span className="px-2 py-0.2 text-[9px] font-black uppercase rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                CRON ALARM
+              <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/30 tabular-nums">
+                {activeCount}/{jobs.length} đang bật
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Cài đặt giờ tự động hóa dạng báo thức mini. Tổng: <strong className="text-white">{jobs.length}</strong> • Đang bật: <strong className="text-emerald-400">{activeCount}</strong> • Tạm dừng: <strong className="text-slate-400">{pausedCount}</strong>
+              Tác vụ chạy ngầm 00:00 tách biệt hoàn toàn với kênh cảnh báo Telegram 07:00 sáng.
             </p>
           </div>
         </div>
 
         {/* Right side: Live Digital Clock & Button */}
-        <div className="flex items-center gap-3 shrink-0 self-start sm:self-auto">
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-1.5 text-right font-mono">
-            <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-end gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
+        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
+          <div className="bg-[#091120] border border-sky-400/20 rounded-xl px-3 py-1.5 text-right font-mono tabular-nums">
+            <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-end gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               SERVER GMT+7
             </div>
-            <div className="text-sm font-black text-cyan-300">
+            <div className="text-sm font-bold text-sky-300">
               {currentTime.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white rounded-xl text-xs font-bold shadow-md shadow-cyan-500/20 transition-all cursor-pointer"
+            className="btn-3d-primary flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Tạo Báo Thức</span>
+            <span>Tạo lịch mới</span>
           </button>
         </div>
       </div>
 
-      {/* 1.1 Banner ghi chú kiến trúc bóc tách SSOT */}
-      <div className="p-3.5 bg-slate-900/60 rounded-xl border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-300 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <div className="p-1.5 bg-cyan-500/10 rounded-lg text-cyan-400 shrink-0">
-            <ShieldCheck className="w-4 h-4" />
-          </div>
-          <p className="leading-relaxed">
-            <strong className="text-white">Kiến trúc bóc tách an toàn:</strong> Tác vụ chuyển đổi trạng thái Database (<code className="text-cyan-300 font-mono">task_order_status_0h</code> lúc 00:00 ngầm) chạy hoàn toàn độc lập, không gửi Telegram lúc nửa đêm. Thông báo cảnh báo đơn hết hạn (0 ngày) và nhắc gia hạn (4 ngày) được tách riêng gửi vào 07:00 sáng.
-          </p>
-        </div>
-      </div>
-
       {/* 2. Compact Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-900/40 rounded-xl border border-slate-800/80">
+      <div className="sub-block-3d rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
           {[
-            { id: "all", label: "Tất Cả" },
-            { id: "orders", label: "Đơn Hàng" },
-            { id: "notifications", label: "Thông Báo" },
-            { id: "finance", label: "Tài Chính" },
-            { id: "summary", label: "Báo Cáo" },
-            { id: "backup", label: "Sao Lưu" },
+            { id: "all", label: "Tất cả" },
+            { id: "orders", label: "Đơn hàng" },
+            { id: "notifications", label: "Thông báo" },
+            { id: "finance", label: "Tài chính" },
+            { id: "summary", label: "Báo cáo" },
+            { id: "backup", label: "Sao lưu" },
           ].map((tab) => (
             <button
+              type="button"
               key={tab.id}
               onClick={() => setFilterGroup(tab.id)}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap border ${
                 filterGroup === tab.id
-                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
+                  ? "bg-sky-500/20 text-sky-200 border-sky-400/35"
+                  : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
               }`}
             >
               {tab.label}
@@ -369,234 +359,248 @@ export const CronSchedulerTab: React.FC<CronSchedulerTabProps> = ({ onShowToast 
           ))}
         </div>
 
-        <div className="relative w-full sm:w-60">
-          <input
-            type="text"
+        <div className="w-full sm:w-64">
+          <SearchInput
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={setSearchQuery}
             placeholder="Tìm tác vụ, giờ..."
-            className="w-full bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
           />
         </div>
       </div>
 
-      {/* 3. Category-Style Grid: 3 Cột nhỏ gọn chuẩn PackageCategoryCards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {filteredJobs.map((job, idx) => {
-          const isRunning = runningJobId === job.id;
-          const isSaving = savingJobId === job.id;
-          const accent = CATEGORY_ACCENTS[idx % CATEGORY_ACCENTS.length];
+      {/* 3. T2 Floating Row Cards Table */}
+      <div className="rounded-2xl bg-[#070C17] border border-sky-400/[0.10] px-3 py-2 overflow-x-auto custom-scrollbar">
+        <table className="w-full min-w-[820px] text-left border-separate border-spacing-y-2 text-xs">
+          <thead>
+            <tr className="text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] select-none whitespace-nowrap">
+              <th className="bg-[#0B1324] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.08] w-[32%]">
+                TÁC VỤ TỰ ĐỘNG
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] w-[14%]">
+                GIỜ CHẠY
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] w-[16%]">
+                TẦN SUẤT
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] w-[14%]">
+                LẦN CHẠY CUỐI
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] w-[10%] text-center">
+                BẬT / TẮT
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.08] w-[14%] text-right">
+                THAO TÁC
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {loadingJobs ? (
+              <tr>
+                <td colSpan={6} className="py-12 text-center text-slate-400">
+                  Đang tải danh sách lịch trình tác vụ...
+                </td>
+              </tr>
+            ) : filteredJobs.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-12 text-center text-slate-400">
+                  Không có tác vụ nào phù hợp với bộ lọc.
+                </td>
+              </tr>
+            ) : (
+              filteredJobs.map((job) => {
+                const isRunning = runningJobId === job.id;
+                const isSaving = savingJobId === job.id;
+                const cellBase = job.enabled
+                  ? "bg-[#111C31] border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35"
+                  : "bg-[#0d1525] border-white/[0.06] opacity-70 group-hover:opacity-95";
 
-          return (
-            <div
-              key={job.id}
-              className={`relative group rounded-2xl border transition-all duration-300 p-5 backdrop-blur-xl overflow-hidden ${
-                job.enabled
-                  ? `bg-slate-900/80 ${accent.border} hover:border-cyan-400/50 shadow-lg shadow-cyan-950/20`
-                  : "bg-slate-900/30 border-slate-800/70 opacity-70 hover:opacity-90"
-              }`}
-            >
-              {/* Background Ambient Glow */}
-              <div className={`absolute -right-10 -top-10 w-28 h-28 rounded-full blur-2xl opacity-15 pointer-events-none ${accent.glow}`} />
+                return (
+                  <tr key={job.id} className="group transition-colors">
+                    <td
+                      className={`py-3.5 px-4 rounded-l-xl border-y border-l align-middle transition-colors ${cellBase}`}
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-white text-[13px]">
+                          {job.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#0B1324] border border-sky-400/15 text-slate-300">
+                          {job.groupLabel}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1" title={job.description}>
+                        {job.description}
+                      </p>
+                    </td>
 
-              {/* ── Top Header: Nhóm & Tên & Toolbar Viên Thuốc ── */}
-              <div className="flex items-start justify-between mb-2.5 relative z-10 min-w-0 gap-2">
-                <div className="min-w-0 flex-1 pr-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-slate-400">
-                      {job.groupLabel}
-                    </span>
-                    {job.cronExpressionPreview && (
-                      <span className="font-mono text-[9px] px-1 py-0.2 rounded bg-slate-950/80 border border-slate-800 text-cyan-400">
-                        {job.cronExpressionPreview}
+                    <td
+                      className={`py-3.5 px-4 border-y align-middle transition-colors ${cellBase}`}
+                    >
+                      <input
+                        type="time"
+                        value={job.time}
+                        disabled={!job.enabled}
+                        onChange={(e) => handleTimeChange(job.id, e.target.value)}
+                        className="input-m2 w-24 px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold text-sky-300 tabular-nums disabled:opacity-50"
+                      />
+                    </td>
+
+                    <td
+                      className={`py-3.5 px-4 border-y align-middle transition-colors ${cellBase}`}
+                    >
+                      <div className="w-28">
+                        <CustomSelect
+                          value={job.frequency}
+                          disabled={!job.enabled}
+                          onChange={(val) => handleFrequencyChange(job.id, val as any)}
+                          size="sm"
+                          accent="cyan"
+                          searchable={false}
+                          options={[
+                            { value: "daily", label: "Hàng ngày" },
+                            { value: "weekdays", label: "T2 - T6" },
+                            { value: "hourly", label: "Mỗi giờ" },
+                            { value: "custom", label: "Tùy chọn" },
+                          ]}
+                        />
+                      </div>
+                    </td>
+
+                    <td
+                      className={`py-3.5 px-4 border-y align-middle transition-colors ${cellBase}`}
+                    >
+                      <span
+                        title={job.lastRunMessage}
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+                          job.lastRunStatus === "success"
+                            ? "bg-emerald-500/12 text-emerald-300 border-emerald-400/30"
+                            : job.lastRunStatus === "failed"
+                              ? "bg-rose-500/12 text-rose-300 border-rose-400/30"
+                              : "bg-slate-500/12 text-slate-400 border-slate-500/25"
+                        }`}
+                      >
+                        {job.lastRunStatus === "success"
+                          ? "Thành công"
+                          : job.lastRunStatus === "failed"
+                            ? "Thất bại"
+                            : "Chờ chạy"}
                       </span>
-                    )}
-                  </div>
-                  <h3 className="text-sm font-bold text-white tracking-wide mt-0.5 truncate block" title={job.name}>
-                    {job.name}
-                  </h3>
-                </div>
+                    </td>
 
-                {/* Pill Toolbar nhỏ gọn (Xem/Chạy/Lưu/Log) y hệt bên Gói Sản Phẩm */}
-                <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800 shrink-0">
-                  <button
-                    onClick={() => handleRunNow(job)}
-                    disabled={isRunning}
-                    className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                    title="Kích hoạt chạy thử ngay (Run Now)"
-                  >
-                    <Zap className={`w-3.5 h-3.5 ${isRunning ? "animate-spin text-amber-400" : ""}`} />
-                  </button>
-                  <button
-                    onClick={() => handleSaveJob(job)}
-                    disabled={isSaving}
-                    className="p-1.5 text-slate-400 hover:text-emerald-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                    title="Lưu cấu hình giờ báo thức"
-                  >
-                    <Save className={`w-3.5 h-3.5 ${isSaving ? "animate-spin text-cyan-400" : ""}`} />
-                  </button>
-                  <button
-                    onClick={() => handleOpenLogs(job)}
-                    className="p-1.5 text-slate-400 hover:text-indigo-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                    title="Xem nhật ký chạy"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+                    <td
+                      className={`py-3.5 px-4 border-y align-middle text-center transition-colors ${cellBase}`}
+                    >
+                      <div className="inline-flex justify-center">
+                        <ToggleSwitch
+                          checked={job.enabled}
+                          onChange={() => handleToggleJob(job.id)}
+                          variant="emerald"
+                          size="sm"
+                        />
+                      </div>
+                    </td>
 
-              {/* Description */}
-              <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px] mb-3 relative z-10 leading-relaxed">
-                {job.description}
-              </p>
-
-              {/* ── Cài Đặt Giờ Báo Thức Mini ── */}
-              <div className="flex items-center justify-between gap-2 p-2 bg-slate-950/70 border border-slate-800/80 rounded-xl mb-3 relative z-10">
-                <div className="flex items-center gap-2">
-                  {/* Toggle Switch Mini */}
-                  <button
-                    onClick={() => handleToggleJob(job.id)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 ease-in-out focus:outline-none ${
-                      job.enabled ? "bg-cyan-500 border-cyan-400 shadow-sm shadow-cyan-500/40" : "bg-slate-800 border-slate-700"
-                    }`}
-                    title={job.enabled ? "Báo thức Đang BẬT (bấm để tắt)" : "Báo thức Đang TẮT (bấm để bật)"}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                        job.enabled ? "translate-x-4" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-
-                  {/* Input Giờ */}
-                  <input
-                    type="time"
-                    value={job.time}
-                    disabled={!job.enabled}
-                    onChange={(e) => handleTimeChange(job.id, e.target.value)}
-                    className={`font-mono text-xs font-black rounded-lg px-2 py-0.5 border focus:outline-none transition-all ${
-                      job.enabled
-                        ? "text-cyan-300 bg-slate-900 border-cyan-500/40 focus:border-cyan-400"
-                        : "text-slate-500 bg-slate-950 border-slate-800 cursor-not-allowed"
-                    }`}
-                  />
-                </div>
-
-                {/* Dropdown Chu Kỳ */}
-                <div className="w-28 shrink-0">
-                  <CustomSelect
-                    value={job.frequency}
-                    disabled={!job.enabled}
-                    onChange={(val) => handleFrequencyChange(job.id, val as any)}
-                    size="sm"
-                    accent="cyan"
-                    searchable={false}
-                    className="!px-2 !py-1 !text-[10px] font-bold !rounded-lg bg-slate-900"
-                    options={[
-                      { value: "daily", label: "Hàng ngày" },
-                      { value: "weekdays", label: "T2 - T6" },
-                      { value: "hourly", label: "Mỗi giờ" },
-                      { value: "custom", label: "Tùy chọn" },
-                    ]}
-                  />
-                </div>
-              </div>
-
-              {/* ── 3 Stats Indicators Y Hệt Bên Gói Sản Phẩm ── */}
-              <div className="grid grid-cols-3 gap-2 relative z-10">
-                {/* Ô 1: Lần Tới */}
-                <div className="bg-slate-950/60 p-2 rounded-xl border border-slate-800/60 text-center">
-                  <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider truncate">LẦN TỚI</div>
-                  <div className="text-xs font-black text-white mt-0.5 truncate" title={job.nextRunTime}>
-                    {job.enabled ? job.time : "--:--"}
-                  </div>
-                </div>
-
-                {/* Ô 2: Kết Quả */}
-                <div className="bg-emerald-500/5 p-2 rounded-xl border border-emerald-500/15 text-center">
-                  <div className="text-[9px] font-bold text-emerald-500/70 uppercase tracking-wider truncate">KẾT QUẢ</div>
-                  <div className="text-xs font-black text-emerald-400 mt-0.5 truncate" title={job.lastRunMessage}>
-                    {job.lastRunStatus === "success" ? "Thành Công" : "Chờ Chạy"}
-                  </div>
-                </div>
-
-                {/* Ô 3: Trạng Thái Báo Thức */}
-                <div
-                  className={`p-2 rounded-xl border text-center ${
-                    job.enabled
-                      ? "bg-cyan-500/5 border-cyan-500/20"
-                      : "bg-slate-950/60 border-slate-800/60"
-                  }`}
-                >
-                  <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider truncate">BÁO THỨC</div>
-                  <div className={`text-xs font-black mt-0.5 ${job.enabled ? "text-cyan-400" : "text-slate-500"}`}>
-                    {job.enabled ? "Đang Bật" : "Đã Tắt"}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+                    <td
+                      className={`py-3.5 px-4 rounded-r-xl border-y border-r align-middle text-right transition-colors ${cellBase}`}
+                    >
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleRunNow(job)}
+                          disabled={isRunning}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/12 hover:bg-sky-500/22 border border-sky-400/30 text-sky-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                          title="Chạy thử ngay"
+                        >
+                          <Zap className={`w-3.5 h-3.5 ${isRunning ? "animate-spin text-amber-300" : ""}`} />
+                          <span>Chạy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveJob(job)}
+                          disabled={isSaving}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-[#0B1324] border border-sky-400/15 text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/12 transition cursor-pointer disabled:opacity-50"
+                          title="Lưu giờ & tần suất"
+                        >
+                          <Save className={`w-3.5 h-3.5 ${isSaving ? "animate-spin" : ""}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenLogs(job)}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-[#0B1324] border border-sky-400/15 text-slate-300 hover:text-white hover:border-sky-400/40 transition cursor-pointer"
+                          title="Xem nhật ký chạy"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
       </div>
 
-      {/* 4. Modal: Xem Nhật Ký Chạy Tác Vụ */}
-      {selectedJobLogs && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400">
-                  <Terminal className="w-4 h-4" />
+      {/* 4. Modal: Xem Nhật Ký Chạy Tác Vụ (BaseModal G1) */}
+      <BaseModal
+        isOpen={Boolean(selectedJobLogs)}
+        onClose={() => setSelectedJobLogs(null)}
+        size="lg"
+        title={selectedJobLogs?.name || "Nhật ký tác vụ"}
+        subtitle={
+          selectedJobLogs
+            ? `Lịch chạy: ${selectedJobLogs.time} • ID: ${selectedJobLogs.id}`
+            : undefined
+        }
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelectedJobLogs(null)}
+            className="px-4 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-200 text-xs font-semibold cursor-pointer"
+          >
+            Đóng
+          </button>
+        }
+      >
+        <div className="space-y-2 max-h-80 overflow-y-auto custom-scrollbar pr-1">
+          {loadingLogs ? (
+            <div className="p-8 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin text-sky-400" />
+              <span>Đang tải nhật ký từ máy chủ...</span>
+            </div>
+          ) : jobLogs.length > 0 ? (
+            jobLogs.map((log) => (
+              <div
+                key={log.id}
+                className="p-3 bg-[#091120] border border-sky-400/15 rounded-xl space-y-1 font-mono text-[11px]"
+              >
+                <div className="flex items-center justify-between text-slate-400 text-[10px]">
+                  <span>
+                    {log.startedAt
+                      ? new Date(log.startedAt).toLocaleString("vi-VN")
+                      : "--"}
+                  </span>
+                  <span
+                    className={
+                      log.status === "success"
+                        ? "text-emerald-400 font-bold"
+                        : "text-rose-400 font-bold"
+                    }
+                  >
+                    {log.durationMs || 0}ms • {log.status || "done"}
+                  </span>
                 </div>
-                <div>
-                  <h3 className="text-xs font-bold text-white">{selectedJobLogs.name}</h3>
-                  <p className="text-[10px] text-slate-400">Lịch chạy: {selectedJobLogs.time} • ID: {selectedJobLogs.id}</p>
+                <div className="text-slate-300 break-words whitespace-pre-wrap">
+                  {log.output || "Không có chi tiết"}
                 </div>
               </div>
-              <button
-                onClick={() => setSelectedJobLogs(null)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            ))
+          ) : (
+            <div className="p-6 text-center text-slate-500 text-xs font-mono">
+              Chưa có nhật ký ghi nhận cho tác vụ này trên hệ thống.
             </div>
-
-            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-              {loadingLogs ? (
-                <div className="p-8 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-                  <RefreshCw className="w-4 h-4 animate-spin text-cyan-400" />
-                  <span>Đang tải nhật ký từ máy chủ...</span>
-                </div>
-              ) : jobLogs.length > 0 ? (
-                jobLogs.map((log) => (
-                  <div key={log.id} className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl space-y-1 font-mono text-[11px]">
-                    <div className="flex items-center justify-between text-slate-400 text-[10px]">
-                      <span>{log.startedAt ? new Date(log.startedAt).toLocaleString("vi-VN") : "--"}</span>
-                      <span className={log.status === "success" ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-                        {log.durationMs || 0}ms • {log.status || "done"}
-                      </span>
-                    </div>
-                    <div className="text-slate-300 break-words whitespace-pre-wrap">{log.output || "Không có chi tiết"}</div>
-                  </div>
-                ))
-              ) : (
-                <div className="p-6 text-center text-slate-500 text-xs font-mono">
-                  Chưa có nhật ký ghi nhận cho tác vụ này trên hệ thống.
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end pt-1">
-              <button
-                onClick={() => setSelectedJobLogs(null)}
-                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
+          )}
         </div>
-      )}
+      </BaseModal>
 
       {/* 5. Modal: Tạo Báo Thức Mới */}
       {showCreateModal && (
@@ -717,6 +721,6 @@ export const CronSchedulerTab: React.FC<CronSchedulerTabProps> = ({ onShowToast 
           </form>
         </div>
       )}
-    </div>
+    </section>
   );
 };
