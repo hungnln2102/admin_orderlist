@@ -5,6 +5,8 @@ const { isRenewalOrder, calculateNewExpiry } = require("./orderPaymentService");
 const { getDefaultShopBank } = require("./orderQueryService");
 const { buildVietQrImageUrl } = require("@/utils/qrUrl");
 const { ensureSupplierCostLog } = require("./supplierCostLogService");
+const { isMavrykSupplier } = require("@/domains/suppliers/utils/supplierCheck");
+const { excludeOrderFromPendingBatches } = require("@/domains/invoices/services/batchPaymentService");
 const { calculateRemainingDaysVietnam } = require("@/utils/time");
 const { orderTable: getOrderTable } = require("./orderStorage");
 const { assertNoPartialPayment } = require("./orderReceiptCycle");
@@ -160,10 +162,12 @@ async function payOrderWithCredit(id, creditNoteIdOrIds, { waiveSuffix = false }
       status: isFullyPaid ? ORDER_STATUS.PAID : order.status,
       payment_method: isFullyPaid ? "credit" : "credit_partial",
       credit_paid_amount: totalCreditPaid,
+      ...(isFullyPaid ? { was_paid: true } : {}),
     };
 
+    let renewal = null;
     if (isRenewal && isFullyPaid) {
-      const renewal = await calculateNewExpiry(order, { trx });
+      renewal = await calculateNewExpiry(order, { trx });
       updateFields.order_date = renewal.newOrderDate;
       updateFields.expired_at = renewal.newExpiredAt;
       updateFields.days = renewal.days;
@@ -197,6 +201,14 @@ async function payOrderWithCredit(id, creditNoteIdOrIds, { waiveSuffix = false }
         vietqr_url: qrUrl,
       };
     }
+
+    await excludeOrderFromPendingBatches(trx, order.id);
+
+    const isSupplierMavryk = await isMavrykSupplier(trx, updatedOrder);
+    const effectiveCost = isSupplierMavryk ? 0 : Number(updatedOrder.cost || 0);
+    const revenueAmount = shouldWaiveSuffix ? basePrice : fullPrice;
+    const paidAt = new Date();
+
     const supplierCostLog = await ensureSupplierCostLog({
       trx,
       order: updatedOrder,
@@ -207,6 +219,45 @@ async function payOrderWithCredit(id, creditNoteIdOrIds, { waiveSuffix = false }
         cost: supplierCostLog.importCost,
         supplier_id: supplierCostLog.supplierId,
         summary: `Thêm chi phí nhập hàng cho đơn #${updatedOrder.id_order} thanh toán bằng credit: ${supplierCostLog.importCost} ₫`,
+      });
+    }
+
+    await emitOrderEvent(trx, EVENTS.ORDER_PAID, {
+      orderId: updatedOrder.id,
+      id_order: updatedOrder.id_order,
+      customer: updatedOrder.customer,
+      amount: revenueAmount,
+      revenueAmount,
+      creditPaidAmount: totalCreditPaid,
+      transactionDate: paidAt,
+      cost: effectiveCost,
+      isSupplierMavryk,
+      supply_id: updatedOrder.supply_id,
+      status: updatedOrder.status,
+      order_date: updatedOrder.order_date,
+      updated_at: updatedOrder.updated_at,
+      isRenewal,
+      paymentMethod: "credit",
+      action: "CREDIT_PAYMENT",
+      old_values: order,
+      new_values: updatedOrder,
+      changes: updateFields,
+    });
+
+    if (isRenewal) {
+      await emitOrderEvent(trx, EVENTS.ORDER_RENEWED, {
+        orderId: updatedOrder.id,
+        id_order: updatedOrder.id_order,
+        id_product: updatedOrder.id_product,
+        customer: updatedOrder.customer,
+        newOrderDate: updatedOrder.order_date,
+        newExpiredAt: updatedOrder.expired_at,
+        daysAdded: renewal?.days ?? updatedOrder.days,
+        monthsAdded: renewal?.monthsAdded ?? null,
+        action: "CREDIT_PAYMENT",
+        old_values: order,
+        new_values: updatedOrder,
+        changes: updateFields,
       });
     }
 

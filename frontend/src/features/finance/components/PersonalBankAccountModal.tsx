@@ -12,6 +12,7 @@ interface Props {
 }
 
 const ACCOUNT_PROVIDERS = [
+  { name: "Tiền Mặt", shortCode: "CASH", bin: "CASH" },
   ...POPULAR_BANKS,
   { name: "Momo", shortCode: "MOMO", bin: "MOMO" },
   { name: "ZaloPay", shortCode: "ZLP", bin: "ZLP" },
@@ -42,12 +43,13 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
   useEffect(() => {
     if (isOpen) {
       if (editingItem) {
+        const isEditingCash = editingItem.accountType === "cash" || editingItem.bankShortCode === "CASH" || editingItem.bank_short_code === "CASH";
         setFormData({
-          accountNumber: editingItem.accountNumber || editingItem.account_number || "",
+          accountNumber: isEditingCash ? "" : (editingItem.accountNumber || editingItem.account_number || ""),
           accountHolder: editingItem.accountHolder || editingItem.account_holder || "",
-          bankDisplayName: editingItem.bankDisplayName || editingItem.bank_display_name || "MBBank (Ngân hàng Quân Đội)",
-          bankShortCode: editingItem.bankShortCode || editingItem.bank_short_code || "MB",
-          bankBin: editingItem.bankBin || editingItem.bank_bin || "970422",
+          bankDisplayName: isEditingCash ? "Tiền Mặt" : (editingItem.bankDisplayName || editingItem.bank_display_name || "MBBank (Ngân hàng Quân Đội)"),
+          bankShortCode: isEditingCash ? "CASH" : (editingItem.bankShortCode || editingItem.bank_short_code || "MB"),
+          bankBin: isEditingCash ? "CASH" : (editingItem.bankBin || editingItem.bank_bin || "970422"),
           qrNotePrefix: editingItem.qrNotePrefix || editingItem.qr_note_prefix || "PERS",
           label: (editingItem.label && editingItem.label !== "Tài khoản cá nhân") ? editingItem.label : "",
           balance: formatAmountInput(String(editingItem.amount !== undefined ? editingItem.amount : (editingItem.balance !== undefined ? editingItem.balance : 0))),
@@ -70,6 +72,8 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
   }, [isOpen, editingItem]);
 
   if (!isOpen) return null;
+
+  const isCash = formData.bankShortCode === "CASH";
 
   const handleBankSelect = (selectedName: string) => {
     const found = ACCOUNT_PROVIDERS.find((b) => b.name === selectedName);
@@ -96,7 +100,10 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
-          cardLastDigits: formData.cardLastDigits ? formData.cardLastDigits.trim() : null,
+          accountType: isCash ? "cash" : "bank",
+          accountNumber: isCash ? "" : formData.accountNumber,
+          accountHolder: isCash ? (formData.accountHolder || "") : formData.accountHolder,
+          cardLastDigits: isCash ? null : (formData.cardLastDigits ? formData.cardLastDigits.trim() : null),
           balance: parseAmountInput(formData.balance),
           accountScope: "PERSONAL",
           isActive: true,
@@ -104,9 +111,14 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || "Không thể lưu tài khoản ngân hàng cá nhân.");
+      if (!res.ok) throw new Error(data.message || data.error || "Không thể lưu tài khoản cá nhân.");
 
-      notify.success(editingItem ? "Đã cập nhật tài khoản cá nhân thành công!" : "Đã thêm tài khoản ngân hàng cá nhân thành công!", "Thành Công");
+      notify.success(
+        editingItem
+          ? `Đã cập nhật ${isCash ? "Ví Tiền Mặt" : "tài khoản cá nhân"} thành công!`
+          : `Đã thêm ${isCash ? "Ví Tiền Mặt" : "tài khoản ngân hàng cá nhân"} thành công!`,
+        "Thành Công"
+      );
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -132,32 +144,7 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Số Tài Khoản (STK) *</label>
-              <input
-                type="text"
-                required
-                placeholder="VD: 1903xxxxxx"
-                value={formData.accountNumber}
-                onChange={(e) => setFormData({ ...formData, accountNumber: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Chủ Tài Khoản *</label>
-              <input
-                type="text"
-                required
-                placeholder="VD: NGUYEN VAN A"
-                value={formData.accountHolder}
-                onChange={(e) => setFormData({ ...formData, accountHolder: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Chọn Ngân Hàng / Ví *</label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Chọn Ngân Hàng / Ví / Tiền Mặt *</label>
               <CustomSelect
                 value={
                   ACCOUNT_PROVIDERS.find(
@@ -174,21 +161,61 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
                 }))}
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
-                4 Số Cuối Thẻ ATM / Debit
-                <span className="text-[10px] text-slate-500 ml-1 font-normal">(Tùy chọn)</span>
-              </label>
-              <input
-                type="text"
-                maxLength={4}
-                placeholder="VD: 8181"
-                value={formData.cardLastDigits}
-                onChange={(e) => setFormData({ ...formData, cardLastDigits: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-cyan-300 font-mono font-bold focus:border-cyan-500 focus:outline-none placeholder:text-slate-600"
-              />
-            </div>
+            {!isCash ? (
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  4 Số Cuối Thẻ ATM / Debit
+                  <span className="text-[10px] text-slate-500 ml-1 font-normal">(Tùy chọn)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  placeholder="VD: 8181"
+                  value={formData.cardLastDigits}
+                  onChange={(e) => setFormData({ ...formData, cardLastDigits: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-cyan-300 font-mono font-bold focus:border-cyan-500 focus:outline-none placeholder:text-slate-600"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Tên Ví Tiền Mặt</label>
+                <input
+                  type="text"
+                  placeholder="VD: Ví Tiền Mặt, Tiền mặt ở nhà..."
+                  value={formData.label}
+                  onChange={(e) => setFormData({ ...formData, label: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
+
+          {!isCash && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Số Tài Khoản (STK) *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="VD: 1903xxxxxx"
+                  value={formData.accountNumber}
+                  onChange={(e) => setFormData({ ...formData, accountNumber: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Chủ Tài Khoản *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="VD: NGUYEN VAN A"
+                  value={formData.accountHolder}
+                  onChange={(e) => setFormData({ ...formData, accountHolder: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -208,16 +235,18 @@ export const PersonalBankAccountModal: React.FC<Props> = ({ isOpen, onClose, onS
                 className="py-2 text-xs"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Nhãn Hiển Thị / Ghi Chú</label>
-              <input
-                type="text"
-                placeholder="VD: MB Chi tiêu, VCB Lương (không bắt buộc)"
-                value={formData.label}
-                onChange={(e) => setFormData({ ...formData, label: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
-              />
-            </div>
+            {!isCash && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Nhãn Hiển Thị / Ghi Chú</label>
+                <input
+                  type="text"
+                  placeholder="VD: MB Chi tiêu, VCB Lương (không bắt buộc)"
+                  value={formData.label}
+                  onChange={(e) => setFormData({ ...formData, label: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">

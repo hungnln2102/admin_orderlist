@@ -6,6 +6,7 @@ import { calculateSavingsProfit } from "../utils/savingsProfit";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { PersonalAsset, PersonalAssetType, UsdtRateInfo } from "../types";
 import {
+  Banknote,
   Building2,
   Coins,
   CreditCard,
@@ -83,7 +84,7 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
   interface UnifiedAccountItem {
     id: string;
     scope: "SHOP" | "PERSONAL";
-    subType: "SHOP_BANK" | "SHOP_USDT" | "PERSONAL_BANK" | "PERSONAL_SAVINGS" | "PERSONAL_INVEST";
+    subType: "SHOP_BANK" | "SHOP_USDT" | "PERSONAL_BANK" | "PERSONAL_CASH" | "PERSONAL_SAVINGS" | "PERSONAL_INVEST";
     scopeLabel: string;
     bankName: string;
     accountNumber: string;
@@ -141,15 +142,18 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
 
     orderedPersonalAssets.forEach((item) => {
       const isWallet = item.type === "CASH_BANK";
+      const isCashWallet = isWallet && ((item as any).accountType === "cash" || (item as any).bankShortCode === "CASH");
       const isSavings = item.type === "SAVINGS";
 
-      let stk = (item as any).accountNumber || (item as any).account_number || "";
-      if (!stk && isWallet) {
+      let stk = isCashWallet ? "" : ((item as any).accountNumber || (item as any).account_number || "");
+      if (!stk && isWallet && !isCashWallet) {
         const match = String(item.name || "").match(/\(([0-9a-zA-Z]+)\)/);
         if (match) stk = match[1];
       }
 
-      let bankName = (item as any).bankDisplayName || (item as any).bank_display_name || (item as any).bankShortCode || "";
+      let bankName = isCashWallet
+        ? ((item as any).label?.trim() || (item as any).bankDisplayName || "Ví Tiền Mặt")
+        : ((item as any).bankDisplayName || (item as any).bank_display_name || (item as any).bankShortCode || "");
       if (!bankName) {
         if (isWallet) {
           bankName = String(item.name || "")
@@ -160,7 +164,7 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
           bankName = item.name;
         }
       }
-      if (!bankName) bankName = isWallet ? "Ngân hàng cá nhân" : item.name;
+      if (!bankName) bankName = isCashWallet ? "Ví Tiền Mặt" : isWallet ? "Ngân hàng cá nhân" : item.name;
       bankName = String(bankName).replace(/\s*\([A-Za-z0-9]{2,6}\)/g, "").trim();
 
       let accountHolder = (item as any).accountHolder || (item as any).account_holder || "";
@@ -171,15 +175,15 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
       list.push({
         id: `personal_${item.id}`,
         scope: "PERSONAL",
-        subType: isWallet ? "PERSONAL_BANK" : isSavings ? "PERSONAL_SAVINGS" : "PERSONAL_INVEST",
-        scopeLabel: isWallet ? "Cá Nhân" : isSavings ? "Tiết Kiệm" : "Đầu Tư",
+        subType: isCashWallet ? "PERSONAL_CASH" : isWallet ? "PERSONAL_BANK" : isSavings ? "PERSONAL_SAVINGS" : "PERSONAL_INVEST",
+        scopeLabel: isCashWallet ? "Tiền Mặt" : isWallet ? "Cá Nhân" : isSavings ? "Tiết Kiệm" : "Đầu Tư",
         bankName,
-        accountNumber: stk || (isWallet ? "-" : ""),
-        accountHolder,
+        accountNumber: isCashWallet ? "" : (stk || (isWallet ? "-" : "")),
+        accountHolder: isCashWallet ? "Tiền mặt cá nhân" : accountHolder,
         amount: item.amount,
         note: item.note && !item.note.startsWith("Chủ TK:") ? item.note : undefined,
         profitRate: item.profitEnabled ? item.annualInterestRate : undefined,
-        cardLastDigits: (item as any).cardLastDigits || (item as any).card_last_digits || null,
+        cardLastDigits: isCashWallet ? null : ((item as any).cardLastDigits || (item as any).card_last_digits || null),
         rawItem: item,
       });
     });
@@ -400,13 +404,16 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
           const renderAccountCard = (acc: UnifiedAccountItem) => {
             const isShop = acc.scope === "SHOP";
             const isUSDT = !!acc.isUSDT;
-            const isWallet = acc.subType === "PERSONAL_BANK";
+            const isCashWallet = acc.subType === "PERSONAL_CASH";
+            const isWallet = acc.subType === "PERSONAL_BANK" || isCashWallet;
             const isSavings = acc.subType === "PERSONAL_SAVINGS";
 
             const badgeColor = isShop
               ? isUSDT
                 ? "bg-purple-500/15 text-purple-300 border-purple-500/30"
                 : "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+              : isCashWallet
+              ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
               : isWallet
               ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
               : isSavings
@@ -417,12 +424,16 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
               ? isUSDT
                 ? "border-purple-500/20 hover:border-purple-400/45"
                 : "border-cyan-500/20 hover:border-cyan-400/40"
+              : isCashWallet
+              ? "border-amber-500/25 hover:border-amber-400/50"
               : "border-emerald-500/20 hover:border-emerald-400/45";
 
             const IconComp = isShop
               ? isUSDT
                 ? Wallet
                 : Building2
+              : isCashWallet
+              ? Banknote
               : isWallet
               ? CreditCard
               : isSavings

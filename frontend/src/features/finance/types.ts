@@ -381,6 +381,7 @@ export type PersonalBalanceProjectionStatus =
 
 export interface PersonalFinancialAccount {
   id: number;
+  accountType?: "bank" | "cash";
   name: string;
   accountNumberMasked?: string | null;
   bankDisplayName?: string | null;
@@ -417,6 +418,7 @@ export interface PersonalDebitTransactionLog {
   id: number;
   financialAccountId?: number | null;
   financialAccountName?: string | null;
+  financialAccountType?: "bank" | "cash";
   instrumentMappingId?: number | null;
   instrumentMask?: string | null;
   occurredAt: string;
@@ -443,9 +445,15 @@ export interface PersonalDebitTransactionLog {
     delta: number | null;
     status: "MATCHED" | "DISCREPANCY" | "AWAITING_OBSERVATION" | "UNVERIFIED_ORDER";
   } | null;
+  cashWithdrawalTransfer?: {
+    cashAccountId: number;
+    cashAccountName: string;
+    cashTransactionId: number;
+    linkedAt: string;
+  } | null;
   note?: string | null;
   businessKey?: string | null;
-  source?: "VPBANK_IMAP" | "VPBANK_EMAIL_SYNC" | "VPBANK_APP_NOTIFICATION" | "SEPAY" | "MANUAL" | "OTHER";
+  source?: "VPBANK_IMAP" | "VPBANK_EMAIL_SYNC" | "VPBANK_APP_NOTIFICATION" | "SEPAY" | "MANUAL" | "RECEIPT_CASH_WITHDRAWAL" | "CASH_WITHDRAWAL_TRANSFER" | "FIXED_COST_CASH" | "OTHER";
   createdAt?: string;
 }
 

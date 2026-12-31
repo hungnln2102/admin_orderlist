@@ -11,6 +11,7 @@ import {
 } from "../types";
 import {
   ArrowUpDown,
+  Banknote,
   Calendar,
   CreditCard,
   Filter,
@@ -49,6 +50,9 @@ const sourceNames: Record<string, string> = {
   VPBANK_IMAP: "Email VPBank",
   VPBANK_APP_NOTIFICATION: "Thông báo app VPBank",
   MANUAL: "Nhập tay",
+  RECEIPT_CASH_WITHDRAWAL: "Rút tiền mặt (Biên lai)",
+  CASH_WITHDRAWAL_TRANSFER: "Rút tiền mặt (Thẻ)",
+  FIXED_COST_CASH: "Định phí (Tiền mặt)",
   OTHER: "Nguồn khác",
 };
 
@@ -112,6 +116,12 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [mailboxModalOpen, setMailboxModalOpen] = useState(false);
   const [recoveryPanelOpen, setRecoveryPanelOpen] = useState(false);
+  const [transferringCashTxId, setTransferringCashTxId] = useState<number | null>(null);
+
+  const hasCashAccount = useMemo(
+    () => accounts.some((acc) => acc.accountType === "cash"),
+    [accounts]
+  );
 
   // Filter states
   const [accountFilter, setAccountFilter] = useState<string>("ALL");
@@ -202,6 +212,30 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
       notify.success(`Đã đổi danh mục sang "${targetCategory.name}"`);
     } catch (error) {
       notify.error(error instanceof Error ? error.message : "Không thể đổi danh mục");
+    }
+  };
+
+  const handleTransferToCash = async (tx: PersonalDebitTransactionLog) => {
+    if (transferringCashTxId !== null) return;
+    setTransferringCashTxId(tx.id);
+    try {
+      const result = await request<{
+        alreadyProcessed: boolean;
+        sourceTransaction: PersonalDebitTransactionLog;
+      }>(`/api/finance/personal-debit-transactions/${tx.id}/transfer-to-cash`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (result.alreadyProcessed) {
+        notify.info("Giao dịch này đã được cộng vào Ví Tiền Mặt trước đó.");
+      } else {
+        notify.success(`Đã cộng ${formatVND(tx.amount)} vào Ví Tiền Mặt!`);
+      }
+      await loadWorkspace();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Không thể chuyển sang Ví Tiền Mặt");
+    } finally {
+      setTransferringCashTxId(null);
     }
   };
 
@@ -560,8 +594,17 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
                           {formatTimeVN(tx.occurredAt)} · {formatDateVN(tx.occurredAt)}
                         </span>
                         <span className="text-[10px] text-slate-400 font-mono flex items-center gap-1 mt-0.5">
-                          <CreditCard className="w-3 h-3 text-cyan-400" />
-                          <span>{tx.instrumentMask || "VPBank Debit"}</span>
+                          {tx.financialAccountType === "cash" ? (
+                            <>
+                              <Banknote className="w-3 h-3 text-amber-400" />
+                              <span className="text-amber-300">{tx.financialAccountName || "Ví Tiền Mặt"}</span>
+                            </>
+                          ) : (
+                            <>
+                              <CreditCard className="w-3 h-3 text-cyan-400" />
+                              <span>{tx.instrumentMask || tx.financialAccountName || "VPBank Debit"}</span>
+                            </>
+                          )}
                         </span>
                       </div>
                     </td>
@@ -573,7 +616,8 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
                           {tx.merchantNormalized}
                         </span>
 
-                        {/* Inline Category Chip with Dropdown Trigger */}
+                        {/* Inline Category Chip with Dropdown Trigger + Cash Withdrawal Action */}
+                        <div className="flex items-center flex-wrap gap-1.5">
                         <div className="relative inline-block">
                           <button
                             type="button"
@@ -629,6 +673,27 @@ export const PersonalDebitTransactionsSection: React.FC<Props> = ({
                               </div>,
                               document.body
                             )}
+                        </div>
+                        {tx.cashWithdrawalTransfer ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                            title={`Đã cộng vào ${tx.cashWithdrawalTransfer.cashAccountName}`}
+                          >
+                            <Banknote className="w-3 h-3" />
+                            Đã cộng Tiền Mặt
+                          </span>
+                        ) : isOut && tx.financialAccountType !== "cash" && hasCashAccount ? (
+                          <button
+                            type="button"
+                            disabled={transferringCashTxId === tx.id}
+                            onClick={() => handleTransferToCash(tx)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800/90 hover:bg-amber-500/20 text-slate-300 hover:text-amber-300 border border-slate-700 hover:border-amber-500/40 transition-all cursor-pointer disabled:opacity-50"
+                            title="Đánh dấu là rút tiền mặt và tự cộng vào Ví Tiền Mặt"
+                          >
+                            <Banknote className="w-3 h-3" />
+                            {transferringCashTxId === tx.id ? "Đang cộng..." : "→ Tiền Mặt"}
+                          </button>
+                        ) : null}
                         </div>
                       </div>
                     </td>

@@ -132,6 +132,9 @@ async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = fa
     if (resolvedAllocType === ALLOCATION_TYPE.OPERATIONAL_EXPENSE && receipt.transfer_type !== TRANSFER_TYPE.OUT) {
       throw new Error("Chỉ có thể phân bổ chi phí đột xuất cho biên lai tiền ra.");
     }
+    if (resolvedAllocType === ALLOCATION_TYPE.CASH_WITHDRAWAL && receipt.transfer_type !== TRANSFER_TYPE.OUT) {
+      throw new Error("Chỉ có thể phân bổ rút tiền mặt cho biên lai tiền ra.");
+    }
     const isSupplierOrder = resolvedAllocType === ALLOCATION_TYPE.SUPPLIER_ORDER;
     const allocation = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
     const log = COLS.SUPPLIER_ORDER_COST_LOG;
@@ -365,6 +368,24 @@ async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = fa
         importDelta: allocAmount,
         profitDelta: receipt.shop_out_expense_id ? 0 : -allocAmount,
         context: `allocation.externalImport:#${id}${code ? ` (${code})` : ""}`,
+      });
+    } else if (resolvedAllocType === ALLOCATION_TYPE.CASH_WITHDRAWAL) {
+      const {
+        recordPersonalDebitTransactionInTrx,
+        resolvePersonalCashAccountInTrx,
+      } = require("@/domains/finance/services/personalDebitTransactionService");
+      const rawCashId = code ? String(code).replace(/^CASH_ACCOUNT_/i, "").trim() : "";
+      const preferredCashId = /^\d+$/.test(rawCashId) ? Number(rawCashId) : null;
+      const cashAccount = await resolvePersonalCashAccountInTrx(trx, preferredCashId);
+      await recordPersonalDebitTransactionInTrx(trx, {
+        financialAccountId: Number(cashAccount.id),
+        direction: "INFLOW",
+        amount: allocAmount,
+        merchantNormalized: receipt.note ? `Rút tiền mặt: ${receipt.note}` : `Rút tiền mặt từ Biên lai #${id}`,
+        occurredAt: receipt.payment_date || new Date(),
+        note: note ? note.trim() : (receipt.note || `Phân bổ rút tiền mặt từ Biên lai #${id}`),
+        businessKey: `receipt_cash_withdrawal:${allocationId}`,
+        source: "RECEIPT_CASH_WITHDRAWAL",
       });
     } else if (
       postExpense && (resolvedAllocType === ALLOCATION_TYPE.MONTHLY_EXPENSE ||

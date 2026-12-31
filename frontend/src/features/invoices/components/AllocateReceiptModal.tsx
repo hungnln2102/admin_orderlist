@@ -12,6 +12,7 @@ import {
   DollarSign,
   CreditCard,
   Calendar,
+  Banknote,
 } from "lucide-react";
 import {
   allocateInvoiceReceipt,
@@ -52,7 +53,8 @@ export type AllocationType =
   | "EXTERNAL_IMPORT"
   | "FIXED_COST"
   | "PERSONAL_DEBT"
-  | "INSTALLMENT";
+  | "INSTALLMENT"
+  | "CASH_WITHDRAWAL";
 
 interface AllocateReceiptModalProps {
   receipt: InvoiceReceipt | null;
@@ -70,6 +72,7 @@ const OUT_ALLOCATION_TYPES = new Set<AllocationType>([
   "EXTERNAL_IMPORT",
   "SUPPLIER_ORDER",
   "OPERATIONAL_EXPENSE",
+  "CASH_WITHDRAWAL",
 ]);
 
 const IN_ALLOCATION_TYPES = new Set<AllocationType>(["ORDER", "OTHER_INCOME"]);
@@ -130,6 +133,15 @@ const OUT_ALLOCATION_OPTIONS: AllocationOptionMeta[] = [
     badgeClass: "bg-sky-500/15 border-sky-500/35 text-sky-200",
     iconClass: "text-cyan-400",
     icon: Link2,
+  },
+  {
+    type: "CASH_WITHDRAWAL",
+    label: "Rút Tiền Mặt",
+    desc: "Cộng thẳng vào Ví Tiền Mặt cá nhân (không trừ Lợi nhuận Shop)",
+    activeClass: "bg-amber-500/15 border-amber-500/50 text-amber-300 shadow-md shadow-amber-950/40",
+    badgeClass: "bg-amber-500/15 border-amber-500/35 text-amber-200",
+    iconClass: "text-amber-400",
+    icon: Banknote,
   },
   {
     type: "OPERATIONAL_EXPENSE",
@@ -193,6 +205,8 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
   const [loadingFixedCosts, setLoadingFixedCosts] = useState<boolean>(false);
   const [debts, setDebts] = useState<FinanceSummaryData["personalAssets"]>([]);
   const [selectedDebtId, setSelectedDebtId] = useState<string>("");
+  const [cashAccounts, setCashAccounts] = useState<FinanceSummaryData["personalAssets"]>([]);
+  const [selectedCashAccountId, setSelectedCashAccountId] = useState<string>("");
   const [installments, setInstallments] = useState<FinanceSummaryData["installments"]>([]);
   const [selectedInstallmentId, setSelectedInstallmentId] = useState<string>("");
   const [loadingSummary, setLoadingSummary] = useState(false);
@@ -354,10 +368,15 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
             const activeDebts = data.personalAssets.filter(
               (asset) => asset.type === "DEBT_PAYABLE" && Number(asset.amount) > 0
             );
+            const activeCashAccounts = data.personalAssets.filter(
+              (asset: any) => asset.type === "CASH_BANK" && (asset.accountType === "cash" || asset.bankShortCode === "CASH")
+            );
             const activeInstallments = data.installments.filter((installment) => installment.isEffective !== false);
             setDebts(activeDebts);
+            setCashAccounts(activeCashAccounts);
             setInstallments(activeInstallments);
             setSelectedDebtId(activeDebts[0] ? String(activeDebts[0].id) : "");
+            setSelectedCashAccountId(activeCashAccounts[0] ? String((activeCashAccounts[0] as any).bankAccountId || activeCashAccounts[0].id) : "");
             setSelectedInstallmentId(activeInstallments[0] ? String(activeInstallments[0].id) : "");
             if (resolvedType === "PERSONAL_DEBT" && activeDebts[0] && Number(activeDebts[0].amount) > 0) {
               setAmount(String(Math.min(avail, Number(activeDebts[0].amount))));
@@ -460,6 +479,11 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
       return;
     }
 
+    if (allocationType === "CASH_WITHDRAWAL" && cashAccounts.length === 0) {
+      setError("Chưa có Ví Tiền Mặt cá nhân. Vui lòng tạo Ví Tiền Mặt trong Danh mục Tài khoản trước.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -472,6 +496,8 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         ? (note.trim() || `Trả bớt nợ "${selectedDebtObj?.name || selectedDebtId}"`)
         : allocationType === "INSTALLMENT"
         ? (note.trim() || `Thanh toán trả góp "${selectedInstObj?.name || selectedInstallmentId}"`)
+        : allocationType === "CASH_WITHDRAWAL"
+        ? (note.trim() || "Rút tiền mặt về ví")
         : (note.trim() || (allocationType === "OTHER_INCOME" ? "Khách tip / tặng thêm" : ""));
 
       const finalTargetCode = allocationType === "FIXED_COST"
@@ -480,6 +506,8 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
         ? `PERSONAL_DEBT_${selectedDebtId}`
         : allocationType === "INSTALLMENT"
         ? `INSTALLMENT_${selectedInstallmentId}`
+        : allocationType === "CASH_WITHDRAWAL"
+        ? (selectedCashAccountId ? `CASH_ACCOUNT_${selectedCashAccountId}` : null)
         : allocationType === "EXTERNAL_IMPORT"
         ? (importId.trim() || generateRandomImportId())
         : allocationType === "SUPPLIER_ORDER"
@@ -872,6 +900,38 @@ export const AllocateReceiptModal: React.FC<AllocateReceiptModalProps> = ({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* CASH_WITHDRAWAL Fields */}
+          {allocationType === "CASH_WITHDRAWAL" && (
+            <div className="p-4 rounded-2xl bg-slate-950/50 border border-amber-500/25 space-y-2.5">
+              <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                <Banknote className="w-4 h-4" />
+                Ví Tiền Mặt Nhận Tiền
+              </div>
+              {loadingSummary ? (
+                <div className="text-xs text-slate-400">Đang tải Ví Tiền Mặt...</div>
+              ) : cashAccounts.length === 0 ? (
+                <div className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2.5">
+                  Chưa có Ví Tiền Mặt nào. Hãy vào Tài chính → <b>+ TK Cá Nhân</b> → chọn <b>Tiền Mặt (CASH)</b> để tạo trước.
+                </div>
+              ) : (
+                <CustomSelect
+                  value={selectedCashAccountId}
+                  onChange={setSelectedCashAccountId}
+                  size="sm"
+                  accent="amber"
+                  className="bg-slate-950 border-slate-800 font-semibold"
+                  options={cashAccounts.map((acc: any) => ({
+                    value: String(acc.bankAccountId || acc.id),
+                    label: `💵 ${acc.label || acc.name || "Ví Tiền Mặt"} (${formatCurrency(Number(acc.amount || 0))})`,
+                  }))}
+                />
+              )}
+              <p className="text-[11px] text-slate-400">
+                Số tiền rút sẽ được cộng thẳng vào Ví Tiền Mặt cá nhân và không tính là chi phí trừ Lợi nhuận ròng Shop.
+              </p>
             </div>
           )}
 

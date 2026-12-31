@@ -118,13 +118,30 @@ async function payFixedCost(id, payload = {}) {
         { type: "FIXED_COST", target: fixedCost, periodMonth: targetMonth }
       );
     } else if (financialAccountId) {
-      await debitFinancialAccount(trx, {
+      const debitRes = await debitFinancialAccount(trx, {
         accountId: Number(financialAccountId),
         amount: numAmount,
         sourceKind: "fixed_cost_payment",
         sourceId: `${id}_${targetMonth}`,
         note: note || `Thanh toán chi phí cố định "${fixedCost.name}" tháng ${targetMonth}`,
       });
+      const paidAccount = await trx(TABLES.FINANCIAL_ACCOUNTS).where(COLS.FINANCIAL_ACCOUNTS.ID, Number(financialAccountId)).first();
+      if (paidAccount && paidAccount.account_type === "cash") {
+        const T = COLS.PERSONAL_DEBIT_TRANSACTION_LOGS;
+        await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).insert({
+          [T.FINANCIAL_ACCOUNT_ID]: Number(financialAccountId),
+          [T.OCCURRED_AT]: new Date(),
+          [T.DIRECTION]: "OUTFLOW",
+          [T.AMOUNT]: numAmount,
+          [T.MERCHANT_NORMALIZED]: `Định phí: ${fixedCost.name} (${targetMonth})`,
+          [T.CATEGORY_SOURCE]: "MANUAL",
+          [T.BALANCE_PROJECTION_STATUS]: "PROJECTED_APPLIED",
+          [T.BUSINESS_KEY]: `fixed_cost_cash:${id}:${targetMonth}`,
+          [T.SOURCE]: "FIXED_COST_CASH",
+          [T.NOTE]: note || `Thanh toán chi phí cố định "${fixedCost.name}" tháng ${targetMonth}`,
+          [T.METADATA]: JSON.stringify({ expectedBalanceAfter: debitRes?.balanceAfter ?? null, fixedCostId: id, periodMonth: targetMonth }),
+        });
+      }
     }
 
     const obligationId = await resolveObligationIdInTrx(trx, "FIXED_COST", id);
@@ -173,6 +190,10 @@ async function cancelFixedCostPayment(id, payload = {}) {
         sourceId: `${id}_${targetMonth}`,
         note: `Hoàn tiền hủy thanh toán chi phí cố định tháng ${targetMonth}`,
       });
+      await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+        .where(COLS.PERSONAL_DEBIT_TRANSACTION_LOGS.FINANCIAL_ACCOUNT_ID, Number(existingLog.financial_account_id))
+        .where(COLS.PERSONAL_DEBIT_TRANSACTION_LOGS.BUSINESS_KEY, `fixed_cost_cash:${id}:${targetMonth}`)
+        .del();
     }
 
     await trx(TABLES.DEBT_PAYMENT_LOGS)

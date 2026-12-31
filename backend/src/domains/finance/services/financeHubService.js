@@ -333,8 +333,9 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
   const shopCogs = toNumber(summaryStats?.total_cost || 0);
   const totalSlotVacantCost = toNumber(summaryStats?.total_slot_vacant_cost || 0);
   const shopRefunds = toNumber(summaryStats?.total_refund || 0);
-  const totalOperationalExpenses = totalPostedOperationalExpenses + totalSlotVacantCost;
-  // Operating profit includes COGS, refunds, vacant-slot costs, and posted operating expenses.
+  const totalOperationalExpenses = totalPostedOperationalExpenses;
+  // Operating profit includes COGS (which already covers 100% of MAVN import cost), refunds, and posted operating expenses.
+  // slot_vacant_cost is kept as a separate warehouse efficiency KPI so it is not double-counted against MAVN purchase_cost.
   const shopGrossProfit = shopRevenue - shopCogs - shopRefunds - totalOperationalExpenses;
 
   // 4. Động cơ Điểm Hòa Vốn (Break-even Engine)
@@ -396,10 +397,11 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
       canceledCount: Number(r.canceled_count || 0),
       revenue: rev,
       refund,
-      cost: cost + slotVacantCost + exp.totalExpense,
+      cost: cost + exp.totalExpense,
+      slotVacantCost,
       externalImport: exp.externalImport,
       monthlyExpense: exp.monthlyExpense,
-      profit: rev - cost - refund - slotVacantCost - exp.totalExpense,
+      profit: rev - cost - refund - exp.totalExpense,
     });
   });
 
@@ -486,28 +488,30 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
   }));
 
   const personalBankRows = await db(TABLES.SHOP_BANK_ACCOUNTS)
-    .where("account_type", "bank")
+    .whereIn("account_type", ["bank", "cash"])
     .where("account_scope", "PERSONAL")
     .where("is_deleted", false)
     .where("is_active", true)
     .orderBy("id", "asc");
 
   const personalBankAssets = personalBankRows.map((r) => {
+    const isCash = r.account_type === "cash";
     const hasCustomLabel = r.label && r.label.trim() && r.label.trim() !== "Tài khoản cá nhân";
     const labelSuffix = hasCustomLabel ? ` - ${r.label.trim()}` : "";
-    const rawBank = r.bank_display_name || r.bank_short_code || "Ngân hàng";
+    const rawBank = r.bank_display_name || r.bank_short_code || (isCash ? "Tiền Mặt" : "Ngân hàng");
     const cleanBank = rawBank.replace(/\s*\([A-Za-z0-9]{2,6}\)/g, "").trim();
     return {
       id: 1000000 + Number(r.id),
-      name: `${cleanBank} (${r.account_number})${labelSuffix}`,
+      name: isCash ? (hasCustomLabel ? r.label.trim() : cleanBank || "Tiền Mặt") : `${cleanBank} (${r.account_number})${labelSuffix}`,
       type: "CASH_BANK",
+      accountType: r.account_type || "bank",
       amount: toNumber(r.balance),
       note: r.account_holder ? `Chủ TK: ${r.account_holder}` : "",
-      accountNumber: r.account_number || "",
+      accountNumber: isCash ? "" : (r.account_number || ""),
       accountHolder: r.account_holder || "",
-      bankDisplayName: cleanBank,
-      bankShortCode: r.bank_short_code || "",
-      bankBin: r.bank_bin || "",
+      bankDisplayName: isCash ? (hasCustomLabel ? r.label.trim() : "Tiền Mặt") : cleanBank,
+      bankShortCode: isCash ? "CASH" : (r.bank_short_code || ""),
+      bankBin: isCash ? "CASH" : (r.bank_bin || ""),
       qrNotePrefix: r.qr_note_prefix || "",
       label: r.label || "",
       profitEnabled: false,

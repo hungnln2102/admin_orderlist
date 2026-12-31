@@ -47,7 +47,12 @@ async function syncReceiptProfit(trx, receiptId) {
   const allocation = COLS.PAYMENT_RECEIPT_ALLOCATIONS;
   const expense = COLS.STORE_PROFIT_EXPENSES;
   const allocations = await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).where(allocation.RECEIPT_ID, receipt.id);
-  const nonExpenseTypes = [ALLOCATION_TYPE.SUPPLIER, ALLOCATION_TYPE.SUPPLIER_ORDER, ALLOCATION_TYPE.OPERATIONAL_EXPENSE];
+  const nonExpenseTypes = [
+    ALLOCATION_TYPE.SUPPLIER,
+    ALLOCATION_TYPE.SUPPLIER_ORDER,
+    ALLOCATION_TYPE.OPERATIONAL_EXPENSE,
+    ALLOCATION_TYPE.CASH_WITHDRAWAL,
+  ];
   const covered = allocations.reduce((total, row) =>
     total + Number(nonExpenseTypes.includes(row.allocation_type) ? row.amount : row.profit_covered_amount || 0), 0);
   const classified = await trx(TABLES.STORE_PROFIT_EXPENSES)

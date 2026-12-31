@@ -80,6 +80,7 @@ router.post("/personal-balance-recoveries/:id/allocations/:allocationId/reverse"
 router.get("/personal-debit-transactions", personalDebitTransactionController.getWorkspace);
 router.post("/personal-debit-transactions", personalDebitTransactionController.createTransaction);
 router.patch("/personal-debit-transactions/:id/category", personalDebitTransactionController.updateTransactionCategory);
+router.post("/personal-debit-transactions/:id/transfer-to-cash", personalDebitTransactionController.transferTransactionToCash);
 router.post("/personal-spending-categories", personalDebitTransactionController.createCategory);
 router.put("/personal-spending-categories/:id", personalDebitTransactionController.updateCategory);
 router.delete("/personal-spending-categories/:id", personalDebitTransactionController.archiveCategory);

@@ -52,9 +52,8 @@ async function assertSupplierCostLogsUnallocated(trx, where) {
       .where(allocation.TARGET_CODE, String(costLog[log.ID]))
       .select(allocation.AMOUNT);
     const allocated = allocations.reduce((sum, item) => sum + Number(item[allocation.AMOUNT] || 0), 0);
-    const remaining = Number(costLog[log.IMPORT_COST] || 0) - allocated;
     const status = String(costLog[log.NCC_PAYMENT_STATUS] || SUPPLIER_PAYMENT_STATUS.UNPAID).toUpperCase();
-    if (status === SUPPLIER_PAYMENT_STATUS.UNPAID || remaining > 0) {
+    if (status === SUPPLIER_PAYMENT_STATUS.UNPAID && allocated > 0) {
       throw new Error("Khoản công nợ NCC đã có biên lai tiền ra được gán.");
     }
   }

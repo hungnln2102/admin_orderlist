@@ -10,6 +10,7 @@ const T = COLS.PERSONAL_DEBIT_TRANSACTION_LOGS;
 
 const DIRECTIONS = new Set(["INFLOW", "OUTFLOW"]);
 const CATEGORY_SOURCES = new Set(["RULE", "MANUAL", "UNCLASSIFIED"]);
+const PERSONAL_LIQUID_TYPES = ["bank", "cash"];
 
 function toNumber(value) {
   const number = Number(value);
@@ -50,10 +51,12 @@ function mapCategory(row) {
 }
 
 function mapAccount(row) {
+  const isCash = row.account_type === "cash";
   return {
     id: Number(row.id),
-    name: row.label || row.bank_display_name || `Tài khoản #${row.id}`,
-    accountNumberMasked: row.account_number ? `...${String(row.account_number).slice(-4)}` : null,
+    accountType: row.account_type || "bank",
+    name: row.label || row.bank_display_name || (isCash ? "Ví Tiền Mặt" : `Tài khoản #${row.id}`),
+    accountNumberMasked: !isCash && row.account_number ? `...${String(row.account_number).slice(-4)}` : null,
     bankDisplayName: row.bank_display_name || row.bank_short_code || null,
     balance: toNumber(row.balance),
   };
@@ -64,6 +67,7 @@ function mapTransaction(row) {
     id: Number(row.id),
     financialAccountId: Number(row.financial_account_id),
     financialAccountName: row.financial_account_name,
+    financialAccountType: row.financial_account_type || "bank",
     instrumentMask: row.instrument_mask || row.account_number_masked || null,
     occurredAt: row.occurred_at,
     direction: row.direction,
@@ -81,6 +85,7 @@ function mapTransaction(row) {
     observedBalanceAfter: row.observed_balance_after === null ? null : toNumber(row.observed_balance_after),
     balanceProjectionStatus: row.balance_projection_status,
     bankReconciliation: row.metadata?.bankReconciliation ?? null,
+    cashWithdrawalTransfer: row.metadata?.cashWithdrawalTransfer ?? null,
     note: row.note || null,
     businessKey: row.business_key || null,
     source: row.source,
@@ -90,14 +95,32 @@ function mapTransaction(row) {
 
 async function listPersonalFinancialAccounts() {
   const rows = await db(TABLES.FINANCIAL_ACCOUNTS)
-    .select("id", "label", "account_number", "bank_display_name", "bank_short_code", "balance")
-    .where(A.ACCOUNT_TYPE, "bank")
+    .select("id", "account_type", "label", "account_number", "bank_display_name", "bank_short_code", "balance")
+    .whereIn(A.ACCOUNT_TYPE, PERSONAL_LIQUID_TYPES)
     .where(A.ACCOUNT_SCOPE, "PERSONAL")
     .where(A.IS_ACTIVE, true)
     .where(A.IS_DELETED, false)
     .orderBy(A.IS_DEFAULT, "desc")
     .orderBy(A.ID, "asc");
   return rows.map(mapAccount);
+}
+
+async function resolvePersonalCashAccountInTrx(trx, preferredAccountId = null) {
+  let query = trx(TABLES.FINANCIAL_ACCOUNTS)
+    .where(A.ACCOUNT_TYPE, "cash")
+    .where(A.ACCOUNT_SCOPE, "PERSONAL")
+    .where(A.IS_ACTIVE, true)
+    .where(A.IS_DELETED, false);
+  if (preferredAccountId) {
+    query = query.where(A.ID, asId(preferredAccountId, "cashAccountId"));
+  } else {
+    query = query.orderBy(A.ID, "asc");
+  }
+  const account = await query.first();
+  if (!account) {
+    throw new Error("Chưa có Ví Tiền Mặt cá nhân. Vui lòng tạo Ví Tiền Mặt trong Danh mục Tài khoản trước.");
+  }
+  return account;
 }
 
 async function listCategories({ includeInactive = false } = {}) {
@@ -176,7 +199,8 @@ async function getTransactionById(id, connection = db) {
     .select(
       "t.*",
       "a.label as financial_account_name",
-      connection.raw("CASE WHEN a.account_number IS NULL THEN NULL ELSE '...' || RIGHT(a.account_number, 4) END as account_number_masked"),
+      "a.account_type as financial_account_type",
+      connection.raw("CASE WHEN a.account_type = 'cash' OR a.account_number IS NULL THEN NULL ELSE '...' || RIGHT(a.account_number, 4) END as account_number_masked"),
       "c.code as category_code", "c.name as category_name", "c.icon as category_icon", "c.color as category_color"
     )
     .first();
@@ -198,7 +222,7 @@ async function recordPersonalDebitTransactionInTrx(trx, payload, { verifiedBankM
 
   const account = await trx(TABLES.FINANCIAL_ACCOUNTS)
     .where(A.ID, financialAccountId)
-    .where(A.ACCOUNT_TYPE, "bank")
+    .whereIn(A.ACCOUNT_TYPE, PERSONAL_LIQUID_TYPES)
     .where(A.ACCOUNT_SCOPE, "PERSONAL")
     .where(A.IS_ACTIVE, true)
     .where(A.IS_DELETED, false)
@@ -325,6 +349,75 @@ async function updateTransactionCategory(transactionId, categoryId) {
   });
 }
 
+async function transferPersonalTransactionToCash(transactionId, cashAccountId = null) {
+  const id = asId(transactionId, "transactionId");
+  return withTransaction(async (trx) => {
+    const sourceTx = await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS).where(T.ID, id).forUpdate().first();
+    if (!sourceTx) throw new Error("Log giao dịch cá nhân không tồn tại");
+    if (sourceTx[T.DIRECTION] !== "OUTFLOW") {
+      throw new Error("Chỉ có thể chuyển khoản chi (OUTFLOW) thành rút tiền mặt");
+    }
+    const existingMeta = sourceTx[T.METADATA] && typeof sourceTx[T.METADATA] === "object" ? sourceTx[T.METADATA] : {};
+    if (existingMeta.cashWithdrawalTransfer?.cashTransactionId) {
+      return {
+        alreadyProcessed: true,
+        sourceTransaction: await getTransactionById(id, trx),
+        cashTransaction: await getTransactionById(existingMeta.cashWithdrawalTransfer.cashTransactionId, trx),
+      };
+    }
+
+    const sourceAccount = await trx(TABLES.FINANCIAL_ACCOUNTS).where(A.ID, sourceTx[T.FINANCIAL_ACCOUNT_ID]).first();
+    if (!sourceAccount) throw new Error("Không tìm thấy tài khoản nguồn");
+    if (sourceAccount[A.ACCOUNT_TYPE] === "cash") {
+      throw new Error("Giao dịch này đã nằm trên Ví Tiền Mặt");
+    }
+
+    const cashAccount = await resolvePersonalCashAccountInTrx(trx, cashAccountId);
+    const sourceLabel = sourceAccount[A.LABEL] || sourceAccount[A.BANK_DISPLAY_NAME] || "Thẻ cá nhân";
+    const { transaction: cashTransaction, alreadyProcessed } = await recordPersonalDebitTransactionInTrx(trx, {
+      financialAccountId: cashAccount[A.ID],
+      direction: "INFLOW",
+      amount: toNumber(sourceTx[T.AMOUNT]),
+      merchantNormalized: `Rút tiền mặt từ ${sourceLabel}`,
+      occurredAt: sourceTx[T.OCCURRED_AT],
+      note: sourceTx[T.MERCHANT_NORMALIZED] ? `Từ giao dịch: ${sourceTx[T.MERCHANT_NORMALIZED]}` : `Rút tiền mặt từ log #${id}`,
+      businessKey: `personal_cash_withdrawal:${id}`,
+      source: "CASH_WITHDRAWAL_TRANSFER",
+    });
+
+    const nextMeta = {
+      ...existingMeta,
+      cashWithdrawalTransfer: {
+        cashAccountId: Number(cashAccount[A.ID]),
+        cashAccountName: cashAccount[A.LABEL] || cashAccount[A.BANK_DISPLAY_NAME] || "Ví Tiền Mặt",
+        cashTransactionId: cashTransaction.id,
+        linkedAt: new Date().toISOString(),
+      },
+    };
+    await trx(TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS)
+      .where(T.ID, id)
+      .update({
+        [T.METADATA]: JSON.stringify(nextMeta),
+        [T.UPDATED_AT]: trx.fn.now(),
+      });
+
+    const updatedSource = await getTransactionById(id, trx);
+    await publishEventInTrx(trx, {
+      eventName: EVENTS.FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED,
+      aggregateType: "FINANCE_PERSONAL_DEBIT",
+      aggregateId: updatedSource.id,
+      source: "FINANCE",
+      payload: {
+        financialAccountId: updatedSource.financialAccountId,
+        transactionId: updatedSource.id,
+        action: "CASH_WITHDRAWAL_LINKED",
+        cashAccountId: Number(cashAccount[A.ID]),
+      },
+    });
+    return { alreadyProcessed, sourceTransaction: updatedSource, cashTransaction };
+  });
+}
+
 async function listPersonalDebitTransactions(options = {}) {
   const rows = await db({ t: TABLES.PERSONAL_DEBIT_TRANSACTION_LOGS })
     .leftJoin({ a: TABLES.FINANCIAL_ACCOUNTS }, "a.id", "t.financial_account_id")
@@ -338,7 +431,8 @@ async function listPersonalDebitTransactions(options = {}) {
     .select(
       "t.*",
       "a.label as financial_account_name",
-      db.raw("CASE WHEN a.account_number IS NULL THEN NULL ELSE '...' || RIGHT(a.account_number, 4) END as account_number_masked"),
+      "a.account_type as financial_account_type",
+      db.raw("CASE WHEN a.account_type = 'cash' OR a.account_number IS NULL THEN NULL ELSE '...' || RIGHT(a.account_number, 4) END as account_number_masked"),
       "c.code as category_code", "c.name as category_name", "c.icon as category_icon", "c.color as category_color"
     )
     .orderBy("t.occurred_at", "desc")
@@ -362,6 +456,8 @@ module.exports = {
   getPersonalDebitWorkspace,
   listCategories,
   recordPersonalDebitTransactionInTrx,
+  resolvePersonalCashAccountInTrx,
+  transferPersonalTransactionToCash,
   updateCategory,
   updateTransactionCategory,
 };

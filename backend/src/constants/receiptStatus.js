@@ -29,6 +29,7 @@ const ALLOCATION_TYPE = Object.freeze({
   CREDIT: "CREDIT",                   // Gán vào ví credit hoàn tiền
   REFUND_CREDIT: "REFUND_CREDIT",     // Chi tất toán credit đã phát hành
   OPERATIONAL_EXPENSE: "OPERATIONAL_EXPENSE", // Chi phí đột xuất / tiêu ngoài (không trừ Lợi nhuận ròng Shop)
+  CASH_WITHDRAWAL: "CASH_WITHDRAWAL", // Rút tiền mặt từ ngân hàng về Ví Tiền Mặt cá nhân (không trừ Lợi nhuận ròng Shop)
   OTHER_INCOME: "OTHER_INCOME",       // Thu nhập khác / Khách tip
   OTHER: "OTHER",                     // Khác
 });

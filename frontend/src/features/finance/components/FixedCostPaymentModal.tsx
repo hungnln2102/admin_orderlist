@@ -15,6 +15,7 @@ interface Props {
 
 interface LiquidityAccount {
   id: number;
+  accountType?: "bank" | "cash";
   label: string;
   detail: string;
   balance?: number;
@@ -61,11 +62,13 @@ export const FixedCostPaymentModal: React.FC<Props> = ({
         const banks = (bankData.items || [])
           .filter((a: any) => a.isActive)
           .map((a: any) => {
-            const scopePrefix = a.accountScope === "PERSONAL" ? "💳 [Cá nhân]" : "🏢 [Shop]";
+            const isCashAcc = a.accountType === "cash" || a.bankShortCode === "CASH";
+            const scopePrefix = isCashAcc ? "💵 [Tiền mặt]" : a.accountScope === "PERSONAL" ? "💳 [Cá nhân]" : "🏢 [Shop]";
             return {
               id: Number(a.id),
-              label: `${scopePrefix} ${a.label || a.bankDisplayName || "Ngân hàng"}`,
-              detail: `${a.accountNumber} • ${a.accountHolder}`,
+              accountType: isCashAcc ? "cash" : "bank",
+              label: `${scopePrefix} ${a.label || a.bankDisplayName || (isCashAcc ? "Ví Tiền Mặt" : "Ngân hàng")}`,
+              detail: isCashAcc ? "Ví tiền mặt cá nhân" : `${a.accountNumber} • ${a.accountHolder}`,
               balance: Number(a.balance || 0),
             };
           });
@@ -131,10 +134,13 @@ export const FixedCostPaymentModal: React.FC<Props> = ({
           : note.trim(),
       };
 
+      const defaultCashAccount = accounts.find((a) => a.accountType === "cash");
       if (fundingSource === "RECEIPT") {
         payload.receiptId = Number(selectedReceiptId);
       } else if (fundingSource === "ACCOUNT") {
         payload.financialAccountId = Number(selectedAccountId);
+      } else if (fundingSource === "CASH" && defaultCashAccount) {
+        payload.financialAccountId = Number(defaultCashAccount.id);
       }
 
       const res = await fetch(`/api/finance/fixed-costs/${fixedCost.id}/pay`, {
@@ -272,7 +278,11 @@ export const FixedCostPaymentModal: React.FC<Props> = ({
                 <Banknote className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="text-xs font-bold text-slate-100">Tiền mặt</span>
               </div>
-              <span className="text-[10px] text-slate-400 leading-tight">Không trừ ví/ngân hàng</span>
+              <span className="text-[10px] text-slate-400 leading-tight">
+                {accounts.some((a) => a.accountType === "cash")
+                  ? "Tự trừ vào Ví Tiền Mặt"
+                  : "Không trừ ví/ngân hàng"}
+              </span>
             </button>
           </div>
         </div>

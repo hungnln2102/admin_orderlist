@@ -33,10 +33,13 @@ async function publishAccountEvent(trx, { action, accountType, accountId, before
 
 // --- BANK ACCOUNTS ---
 
+const LIQUID_ACCOUNT_TYPES = ["bank", "cash"];
+
 async function listBankAccounts() {
   const rows = await db(BANK_TABLE)
     .select(
       "id",
+      "account_type as accountType",
       "label",
       "account_number as accountNumber",
       "account_holder as accountHolder",
@@ -54,7 +57,7 @@ async function listBankAccounts() {
       "created_at as createdAt",
       "updated_at as updatedAt"
     )
-    .where("account_type", "bank")
+    .whereIn("account_type", LIQUID_ACCOUNT_TYPES)
     .where("is_deleted", false)
     .orderBy("is_default", "desc")
     .orderBy("is_active", "desc")
@@ -63,6 +66,7 @@ async function listBankAccounts() {
   return rows.map((r) => ({
     ...r,
     id: Number(r.id),
+    accountType: r.accountType || "bank",
     accountScope: r.accountScope || "SHOP",
     totalWithdrawn: toNumber(r.totalWithdrawn),
     totalReceived: toNumber(r.totalReceived),
@@ -124,11 +128,18 @@ async function syncBankInstrumentMappingInTrx(trx, { accountId, accountNumber, c
 
 async function createBankAccount(payload) {
   return withTransaction(async (trx) => {
-    const accountNumber = String(payload.accountNumber || "").trim();
-    const bankShortCode = payload.bankShortCode || null;
-    const bankBin = payload.bankBin || null;
+    const isCash = payload.accountType === "cash" || String(payload.bankShortCode || "").toUpperCase() === "CASH";
+    const accountType = isCash ? "cash" : "bank";
+    const rawAccountNumber = String(payload.accountNumber || "").trim();
+    const accountNumber = isCash
+      ? (rawAccountNumber || `CASH-${Date.now().toString(36).toUpperCase()}`)
+      : rawAccountNumber;
+    const bankShortCode = isCash ? "CASH" : (payload.bankShortCode || null);
+    const bankBin = isCash ? "CASH" : (payload.bankBin || null);
+    const bankDisplayName = isCash ? (payload.bankDisplayName || "Tiền Mặt") : (payload.bankDisplayName || null);
+    const accountScope = isCash ? "PERSONAL" : (payload.accountScope || "SHOP");
 
-    if (accountNumber) {
+    if (!isCash && accountNumber) {
       let query = trx(BANK_TABLE)
         .where("account_type", "bank")
         .where("is_deleted", false)
@@ -147,32 +158,32 @@ async function createBankAccount(payload) {
       }
     }
 
-    if (payload.isDefault) {
+    if (!isCash && payload.isDefault) {
       await trx(BANK_TABLE).where("account_type", "bank").update({ is_default: false });
     }
 
     const [inserted] = await trx(BANK_TABLE)
       .insert({
-        account_type: "bank",
-        label: payload.label || null,
+        account_type: accountType,
+        label: payload.label || (isCash ? "Ví Tiền Mặt" : null),
         account_number: accountNumber,
         account_holder: String(payload.accountHolder || "").trim(),
         bank_bin: bankBin,
         bank_short_code: bankShortCode,
-        bank_display_name: payload.bankDisplayName || null,
-        qr_note_prefix: payload.qrNotePrefix || null,
-        account_scope: payload.accountScope || "SHOP",
-        is_default: Boolean(payload.isDefault),
+        bank_display_name: bankDisplayName,
+        qr_note_prefix: isCash ? null : (payload.qrNotePrefix || null),
+        account_scope: accountScope,
+        is_default: isCash ? false : Boolean(payload.isDefault),
         is_active: payload.isActive !== undefined ? Boolean(payload.isActive) : true,
         total_withdrawn: 0,
         total_received: 0,
         balance: toNumber(payload.balance),
-        card_last_digits: payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null,
+        card_last_digits: isCash ? null : (payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null),
         is_deleted: false,
       })
       .returning("*");
 
-    if (payload.cardLastDigits) {
+    if (!isCash && payload.cardLastDigits) {
       await syncBankInstrumentMappingInTrx(trx, {
         accountId: inserted.id,
         accountNumber: inserted.account_number,
@@ -185,7 +196,7 @@ async function createBankAccount(payload) {
 
     await publishAccountEvent(trx, {
       action: "CREATE",
-      accountType: "bank",
+      accountType,
       accountId: inserted.id,
       afterState: inserted,
     });
@@ -193,7 +204,7 @@ async function createBankAccount(payload) {
       const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
       scheduleMonthlyFinanceDeltaInTrx(trx, {
         personalAssetsDelta: toNumber(inserted.balance),
-        context: `Tạo bank cá nhân #${inserted.id}`,
+        context: isCash ? `Tạo ví tiền mặt #${inserted.id}` : `Tạo bank cá nhân #${inserted.id}`,
       });
     }
     return { id: inserted.id };
@@ -205,7 +216,9 @@ async function updateBankAccount(id, payload) {
   return withTransaction(async (trx) => {
     const beforeState = await trx(BANK_TABLE).where("id", numericId).forUpdate().first();
     if (!beforeState) throw new Error("Không tìm thấy tài khoản ngân hàng");
-    if (payload.accountNumber !== undefined || payload.bankShortCode !== undefined || payload.bankBin !== undefined) {
+    const isCash = beforeState.account_type === "cash" || payload.accountType === "cash" || String(payload.bankShortCode || "").toUpperCase() === "CASH";
+    const resolvedAccountType = isCash ? "cash" : "bank";
+    if (!isCash && (payload.accountNumber !== undefined || payload.bankShortCode !== undefined || payload.bankBin !== undefined)) {
       const currentAcc = await trx(BANK_TABLE).where("id", numericId).first();
       if (currentAcc) {
         const accountNumber = payload.accountNumber !== undefined ? String(payload.accountNumber || "").trim() : currentAcc.account_number;
@@ -234,20 +247,23 @@ async function updateBankAccount(id, payload) {
       }
     }
 
-    if (payload.isDefault) {
+    if (!isCash && payload.isDefault) {
       await trx(BANK_TABLE).where("account_type", "bank").whereNot("id", numericId).update({ is_default: false });
     }
 
-    const updateData = { updated_at: trx.fn.now() };
+    const updateData = { updated_at: trx.fn.now(), account_type: resolvedAccountType };
     if (payload.label !== undefined) updateData.label = payload.label;
-    if (payload.accountNumber !== undefined) updateData.account_number = String(payload.accountNumber).trim();
+    if (payload.accountNumber !== undefined) {
+      const cleanAccNum = String(payload.accountNumber || "").trim();
+      updateData.account_number = isCash ? (cleanAccNum || beforeState.account_number || `CASH-${numericId}`) : cleanAccNum;
+    }
     if (payload.accountHolder !== undefined) updateData.account_holder = String(payload.accountHolder).trim();
-    if (payload.bankBin !== undefined) updateData.bank_bin = payload.bankBin;
-    if (payload.bankShortCode !== undefined) updateData.bank_short_code = payload.bankShortCode;
-    if (payload.bankDisplayName !== undefined) updateData.bank_display_name = payload.bankDisplayName;
-    if (payload.qrNotePrefix !== undefined) updateData.qr_note_prefix = payload.qrNotePrefix;
-    if (payload.accountScope !== undefined) updateData.account_scope = payload.accountScope;
-    if (payload.isDefault !== undefined) updateData.is_default = Boolean(payload.isDefault);
+    if (payload.bankBin !== undefined) updateData.bank_bin = isCash ? "CASH" : payload.bankBin;
+    if (payload.bankShortCode !== undefined) updateData.bank_short_code = isCash ? "CASH" : payload.bankShortCode;
+    if (payload.bankDisplayName !== undefined) updateData.bank_display_name = isCash ? (payload.bankDisplayName || "Tiền Mặt") : payload.bankDisplayName;
+    if (payload.qrNotePrefix !== undefined) updateData.qr_note_prefix = isCash ? null : payload.qrNotePrefix;
+    if (payload.accountScope !== undefined) updateData.account_scope = isCash ? "PERSONAL" : payload.accountScope;
+    if (payload.isDefault !== undefined) updateData.is_default = isCash ? false : Boolean(payload.isDefault);
     if (payload.isActive !== undefined) updateData.is_active = Boolean(payload.isActive);
     if (payload.balance !== undefined
       && toNumber(payload.balance) !== toNumber(beforeState.balance)) {
@@ -257,11 +273,11 @@ async function updateBankAccount(id, payload) {
       }
       updateData.balance = toNumber(payload.balance);
     }
-    if (payload.cardLastDigits !== undefined) updateData.card_last_digits = payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null;
+    if (payload.cardLastDigits !== undefined) updateData.card_last_digits = isCash ? null : (payload.cardLastDigits ? String(payload.cardLastDigits).trim() : null);
 
-    await trx(BANK_TABLE).where("account_type", "bank").where("id", numericId).update(updateData);
+    await trx(BANK_TABLE).whereIn("account_type", LIQUID_ACCOUNT_TYPES).where("id", numericId).update(updateData);
 
-    if (payload.cardLastDigits !== undefined) {
+    if (!isCash && payload.cardLastDigits !== undefined) {
       await syncBankInstrumentMappingInTrx(trx, {
         accountId: numericId,
         accountNumber: updateData.account_number || beforeState.account_number,
@@ -274,14 +290,14 @@ async function updateBankAccount(id, payload) {
     const afterState = await trx(BANK_TABLE).where("id", numericId).first();
     await publishAccountEvent(trx, {
       action: "UPDATE",
-      accountType: "bank",
+      accountType: resolvedAccountType,
       accountId: numericId,
       beforeState,
       afterState,
       payload: { changedFields: updateData },
     });
     const personalContrib = (row) => (
-      row && row.account_type === "bank" && row.account_scope === "PERSONAL" && row.is_active !== false && !row.is_deleted
+      row && LIQUID_ACCOUNT_TYPES.includes(row.account_type) && row.account_scope === "PERSONAL" && row.is_active !== false && !row.is_deleted
         ? toNumber(row.balance)
         : 0
     );
@@ -317,16 +333,16 @@ async function setDefaultBankAccount(id) {
 
 async function deleteBankAccount(id) {
   return withTransaction(async (trx) => {
-    const beforeState = await trx(BANK_TABLE).where("account_type", "bank").where("id", id).first();
-    if (!beforeState) throw new Error("Không tìm thấy tài khoản ngân hàng");
-    await trx(BANK_TABLE).where("account_type", "bank").where("id", id).update({ is_deleted: true, is_active: false, updated_at: trx.fn.now() });
+    const beforeState = await trx(BANK_TABLE).whereIn("account_type", LIQUID_ACCOUNT_TYPES).where("id", id).first();
+    if (!beforeState) throw new Error("Không tìm thấy tài khoản");
+    await trx(BANK_TABLE).whereIn("account_type", LIQUID_ACCOUNT_TYPES).where("id", id).update({ is_deleted: true, is_active: false, updated_at: trx.fn.now() });
     const afterState = await trx(BANK_TABLE).where("id", id).first();
-    await publishAccountEvent(trx, { action: "DELETE", accountType: "bank", accountId: id, beforeState, afterState });
+    await publishAccountEvent(trx, { action: "DELETE", accountType: beforeState.account_type || "bank", accountId: id, beforeState, afterState });
     if (beforeState.account_scope === "PERSONAL" && beforeState.is_active !== false && !beforeState.is_deleted && toNumber(beforeState.balance) !== 0) {
       const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
       scheduleMonthlyFinanceDeltaInTrx(trx, {
         personalAssetsDelta: -toNumber(beforeState.balance),
-        context: `Xóa bank cá nhân #${id}`,
+        context: beforeState.account_type === "cash" ? `Xóa ví tiền mặt #${id}` : `Xóa bank cá nhân #${id}`,
       });
     }
     return { success: true };
@@ -354,14 +370,15 @@ async function recordBankWithdrawal(id, amount, note = "") {
     });
 
     await trx(BANK_LEDGER_TABLE).insert({
-        financial_account_id: id,
-        entry_type: "withdraw",
-        amount: numAmount,
-        signed_amount: -numAmount,
-        balance_after: newBalance,
-        source_kind: "manual_withdraw",
-        note: note || "Rút tiền tài khoản",
-      });
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.FINANCIAL_ACCOUNT_ID]: id,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.ENTRY_TYPE]: "withdraw",
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.AMOUNT]: numAmount,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.BALANCE_AFTER]: newBalance,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.REFERENCE_TYPE]: "manual_withdraw",
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.REFERENCE_ID]: null,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.DESCRIPTION]: note || "Rút tiền tài khoản",
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.METADATA]: JSON.stringify({ signed_amount: -numAmount }),
+    });
     await publishAccountEvent(trx, {
       action: "WITHDRAW",
       accountType: "bank",
@@ -511,7 +528,7 @@ async function recordUsdtWithdrawal(id, amount, note = "") {
   if (numAmount <= 0) throw new Error("Số tiền rút phải lớn hơn 0 USDT");
 
   return withTransaction(async (trx) => {
-    const wallet = await trx(USDT_TABLE).where("account_type", "usdt").where("id", id).first();
+    const wallet = await trx(USDT_TABLE).where("account_type", "usdt").where("id", id).forUpdate().first();
     if (!wallet) throw new Error("Không tìm thấy ví USDT");
 
     const currentBalance = toNumber(wallet.balance);
@@ -529,14 +546,15 @@ async function recordUsdtWithdrawal(id, amount, note = "") {
     });
 
     await trx(USDT_LEDGER_TABLE).insert({
-        financial_account_id: id,
-        entry_type: "withdraw",
-        amount: numAmount,
-        signed_amount: -numAmount,
-        balance_after: newBalance,
-        source_kind: "manual_withdraw",
-        note: note || "Rút tiền ví USDT",
-      });
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.FINANCIAL_ACCOUNT_ID]: id,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.ENTRY_TYPE]: "withdraw",
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.AMOUNT]: numAmount,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.BALANCE_AFTER]: newBalance,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.REFERENCE_TYPE]: "manual_withdraw",
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.REFERENCE_ID]: null,
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.DESCRIPTION]: note || "Rút tiền ví USDT",
+      [COLS.FINANCIAL_ACCOUNT_LEDGER.METADATA]: JSON.stringify({ signed_amount: -numAmount }),
+    });
     await publishAccountEvent(trx, {
       action: "WITHDRAW",
       accountType: "usdt",
@@ -546,11 +564,11 @@ async function recordUsdtWithdrawal(id, amount, note = "") {
       payload: { amount: numAmount, balanceAfter: newBalance, note },
       reason: note || "Manual withdrawal",
     });
-    if (account.account_scope === "PERSONAL" && account.is_active !== false && !account.is_deleted) {
+    if (wallet.account_scope === "PERSONAL" && wallet.is_active !== false && !wallet.is_deleted) {
       const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
       scheduleMonthlyFinanceDeltaInTrx(trx, {
         personalAssetsDelta: -numAmount,
-        context: `Rút tiền bank cá nhân #${id}`,
+        context: `Rút tiền ví USDT cá nhân #${id}`,
       });
     }
 
@@ -686,19 +704,19 @@ async function resolveFinancialAccount(trxContext, {
 
   // Fallback 1: Tài khoản ngân hàng mặc định đang hoạt động
   const defaultAcc = await queryDb(BANK_TABLE)
-    .where({ is_default: true, is_active: true, is_deleted: false })
+    .where({ account_type: "bank", is_default: true, is_active: true, is_deleted: false })
     .first();
   if (defaultAcc) return defaultAcc;
 
   // Fallback 2: Bất kỳ tài khoản ngân hàng nào đang active
   const anyActiveBank = await queryDb(BANK_TABLE)
-    .where({ is_active: true, is_deleted: false })
+    .where({ account_type: "bank", is_active: true, is_deleted: false })
     .first();
   if (anyActiveBank) return anyActiveBank;
 
-  // Fallback 3: Bất kỳ tài khoản nào trong hệ thống
+  // Fallback 3: Bất kỳ tài khoản ngân hàng nào trong hệ thống
   return await queryDb(BANK_TABLE)
-    .where({ is_deleted: false })
+    .where({ account_type: "bank", is_deleted: false })
     .first();
 }
 

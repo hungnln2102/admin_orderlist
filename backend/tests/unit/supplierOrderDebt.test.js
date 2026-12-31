@@ -36,3 +36,10 @@ test("keeps blocking an unpaid supplier cost log even when an allocation exists"
     /Khoản công nợ NCC đã có biên lai tiền ra được gán/,
   );
 });
+
+test("allows modifying or canceling an unpaid supplier cost log with zero allocations", async () => {
+  await assert.doesNotReject(() => assertSupplierCostLogsUnallocated(
+    fakeTrx([{ id: 11, import_cost: 145000, ncc_payment_status: "UNPAID" }], []),
+    { purchase_order_id: 55 },
+  ));
+});
