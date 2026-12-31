@@ -142,7 +142,7 @@ const EVENT_NAME_VI_FALLBACK: Record<string, string> = {
   FINANCE_DEBT_PROFILE_MUTATED: "Cập nhật hồ sơ công nợ cá nhân",
   FINANCE_DEBT_LEDGER_MUTATED: "Cập nhật sổ công nợ cá nhân",
   VPBANK_DEBT_REPAYMENT_REQUESTED: "Đề nghị thanh toán dư nợ VPBank",
-  FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED: "Đồng bộ giao dịch tài khoản cá nhân",
+  FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED: "Đồng bộ giao dịch cá nhân",
   FINANCE_CARD_TRANSACTION_SYNCED: "Đồng bộ giao dịch thẻ tín dụng",
   FINANCE_SAVING_GOAL_MUTATED: "Cập nhật mục tiêu tiết kiệm",
   FINANCE_BALANCE_SNAPSHOT_MUTATED: "Cập nhật ảnh chụp số dư",
