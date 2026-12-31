@@ -113,7 +113,7 @@ router.get("/otp-portal-slots", async (req, res) => {
     return res.json({ success: true, slots });
   } catch (err) {
     console.error("[Public OTP Slots API] Error:", err.message);
-    return res.status(503).json({ success: false, error: err.message, message: "OTP portal configuration is unavailable." });
+    return res.status(503).json({ success: false, error: "OTP portal configuration is unavailable.", message: "OTP portal configuration is unavailable." });
   }
 });
 
@@ -207,7 +207,10 @@ function isRejectedAdobeStatus(details) {
   return details.status_type === "not_found" || details.status_type === "expired";
 }
 
-router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (req, res) => {
+const withRateLimit = (handler) => (req, res) =>
+  sensitiveOperationRateLimiter(req, res, () => handler(req, res));
+
+router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], withRateLimit(async (req, res) => {
   res.set("Cache-Control", "no-store");
   const recovery = req.path.endsWith("/claim") ? "claim" : "check";
   const statusOnly = recovery === "check" && req.body?.statusOnly === true;
@@ -306,9 +309,9 @@ router.post(["/otp/adobe/recovery/check", "/otp/adobe/recovery/claim"], async (r
     const status = Number(err?.status) === 409 ? 409 : 400;
     return res.status(status).json({ success: false, error: status === 409 ? err.message : supportMessage });
   }
-});
+}));
 
-router.post("/otp/adobe/recovery/report", async (req, res) => {
+router.post("/otp/adobe/recovery/report", withRateLimit(async (req, res) => {
   res.set("Cache-Control", "no-store");
   const reason = parseYunaReportReason(req.body?.reason, req.body?.details);
   if (!reason) {
@@ -328,7 +331,7 @@ router.post("/otp/adobe/recovery/report", async (req, res) => {
     console.warn("[Adobe Recovery] Không xác nhận được yêu cầu báo lỗi Yuna.");
     return res.status(400).json({ success: false, error: supportMessage });
   }
-});
+}));
 
 const switchTeamPendingLocks = new Set();
 
@@ -344,7 +347,7 @@ async function resolveSwitchTeamEmail(body) {
   return email;
 }
 
-router.post("/otp/adobe/switch-team", async (req, res) => {
+router.post("/otp/adobe/switch-team", withRateLimit(async (req, res) => {
   res.set("Cache-Control", "no-store");
   const email = await resolveSwitchTeamEmail(req.body).catch(() => null);
   if (!email) {
@@ -367,9 +370,9 @@ router.post("/otp/adobe/switch-team", async (req, res) => {
   } finally {
     switchTeamPendingLocks.delete(email);
   }
-});
+}));
 
-router.post("/otp/adobe/switch-team/status", async (req, res) => {
+router.post("/otp/adobe/switch-team/status", withRateLimit(async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const email = await resolveSwitchTeamEmail(req.body);
@@ -399,9 +402,9 @@ router.post("/otp/adobe/switch-team/status", async (req, res) => {
     console.warn("[Adobe Switch Team] Không đọc được trạng thái.");
     return res.status(400).json({ success: false, error: supportMessage, message: supportMessage });
   }
-});
+}));
 
-router.post("/otp/activate-key", activationKeyController.publicActivateKey);
+router.post("/otp/activate-key", withRateLimit(activationKeyController.publicActivateKey));
 
 router.post("/otp/gpt/account", sensitiveOperationRateLimiter, (req, res) =>
   dispatchSlot(res.set("Cache-Control", "no-store"), "gpt_account", req.body?.key || req.body?.search));

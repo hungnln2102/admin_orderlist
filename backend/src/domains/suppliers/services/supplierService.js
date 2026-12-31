@@ -253,8 +253,18 @@ const getSupplierCostLogs = async ({
 /**
  * Lấy Chi tiết Nhà Cung Cấp theo ID cho Modal V1
  */
+const parsePositiveIntId = (id, label = "ID Nhà cung cấp") => {
+  const parsed = Number(id);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    const err = new Error(`${label} không hợp lệ.`);
+    err.status = 400;
+    throw err;
+  }
+  return parsed;
+};
+
 const getSupplierDetailById = async (id) => {
-  const supplierId = parseInt(id, 10);
+  const supplierId = parsePositiveIntId(id);
   const supplier = await db(TABLES.SUPPLIER).where({ [S_COLS.ID]: supplierId }).first();
   if (!supplier) throw new Error("Không tìm thấy Nhà cung cấp");
 
@@ -502,7 +512,7 @@ const paySupplierDebt = async (id) => {
  * Toggle trạng thái hoạt động NCC (Bật/Tắt Power)
  */
 const toggleSupplierStatus = async (id) => {
-  const supplierId = parseInt(id, 10);
+  const supplierId = parsePositiveIntId(id);
 
   return withTransaction(async (trx) => {
     const existing = await trx(TABLES.SUPPLIER)
@@ -587,7 +597,7 @@ const createSupplier = async (data) => {
   });
 };
 const updateSupplier = async (id, data) => {
-  const supplierId = parseInt(id, 10);
+  const supplierId = parsePositiveIntId(id);
   const updateFields = {};
   if (data.supplier_name !== undefined) updateFields[S_COLS.SUPPLIER_NAME] = data.supplier_name.trim();
   if (data.number_bank !== undefined) updateFields[S_COLS.NUMBER_BANK] = data.number_bank ? data.number_bank.trim() : null;
@@ -648,7 +658,7 @@ const updateSupplier = async (id, data) => {
  * Xóa Nhà cung cấp
  */
 const deleteSupplier = async (id) => {
-  const supplierId = parseInt(id, 10);
+  const supplierId = parsePositiveIntId(id);
 
   return withTransaction(async (trx) => {
     const existing = await trx(TABLES.SUPPLIER)

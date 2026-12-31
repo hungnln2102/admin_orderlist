@@ -1,5 +1,6 @@
 const { db, withTransaction } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
+const { decryptIfEncrypted, encryptForStorage } = require("@/utils/secretCipher");
 const SS = COLS.ACCOUNT_SLOTS;
 const { slotProviderSettings } = require("./slotProviderSettings");
 const { formatVariantTags } = require("../utils/variantTags");
@@ -122,9 +123,9 @@ const addServiceSlotToAccount = async (accountId, payload) => {
         account_id: stockId,
         name_id: nameId,
         slot_index: nextSlotIndex,
-        password: password ? String(password).trim() : null,
+        password: password ? encryptForStorage(String(password).trim()) : null,
         backup_email: backupEmail ? String(backupEmail).trim() : null,
-        two_fa: twoFa ? String(twoFa).trim() : null,
+        two_fa: twoFa ? encryptForStorage(String(twoFa).trim()) : null,
         expired_at: parsedExpiredAt,
         status: "AVAILABLE",
         service_note: note ? String(note).trim() : null,
@@ -150,9 +151,9 @@ const addServiceSlotToAccount = async (accountId, payload) => {
       status_check_enabled: insertedSlot[SS.STATUS_CHECK_ENABLED] ?? null,
       status_provider_key: insertedSlot[SS.STATUS_PROVIDER_KEY] || null,
       profile_name: insertedSlot[SS.PROFILE_NAME] || null,
-      password: insertedSlot.password || "",
+      password: decryptIfEncrypted(insertedSlot.password) || "",
       backup_email: insertedSlot.backup_email || "",
-      two_fa: insertedSlot.two_fa || "",
+      two_fa: decryptIfEncrypted(insertedSlot.two_fa) || "",
       expires_at: formatDateDisplay(insertedSlot.expired_at),
       raw_expires_at: insertedSlot.expired_at ? new Date(insertedSlot.expired_at).toISOString().split("T")[0] : "",
       status: insertedSlot.status || "AVAILABLE",
@@ -250,9 +251,9 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
       updated_at: now,
     };
 
-    if (password !== undefined) updateData.password = password || null;
+    if (password !== undefined) updateData.password = password ? encryptForStorage(password) : null;
     if (backupEmail !== undefined) updateData.backup_email = backupEmail || null;
-    if (twoFa !== undefined) updateData.two_fa = twoFa || null;
+    if (twoFa !== undefined) updateData.two_fa = twoFa ? encryptForStorage(twoFa) : null;
     if (note !== undefined) updateData.service_note = note || null;
     if (variantTag !== undefined && payload.tagIds === undefined) {
       const cleanTag = formatVariantTags(variantTag) || "";
@@ -331,9 +332,9 @@ const updateWarehouseServiceSlot = async (slotId, payload) => {
       status_check_enabled: updatedSlot[SS.STATUS_CHECK_ENABLED] ?? null,
       status_provider_key: updatedSlot[SS.STATUS_PROVIDER_KEY] || null,
       profile_name: updatedSlot[SS.PROFILE_NAME] || null,
-      password: updatedSlot.password || "",
+      password: decryptIfEncrypted(updatedSlot.password) || "",
       backup_email: updatedSlot.backup_email || "",
-      two_fa: updatedSlot.two_fa || "",
+      two_fa: decryptIfEncrypted(updatedSlot.two_fa) || "",
       expires_at: formatDateDisplay(updatedSlot.expires_at),
       raw_expires_at: updatedSlot.expires_at ? new Date(updatedSlot.expires_at).toISOString().split("T")[0] : "",
       status: updatedSlot.status || "AVAILABLE",

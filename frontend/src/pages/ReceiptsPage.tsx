@@ -136,6 +136,37 @@ const allocationTypeLabels: Readonly<Record<string, string>> = {
   OTHER: "Khác",
 };
 
+function resolveCounterpartyInfo(receipt: InvoiceReceipt) {
+  const isOut = receipt.transfer_type === "out";
+  const senderText = String(receipt.sender || "").trim();
+  const receiverText = String(receipt.receiver || "").trim();
+  const stk = String(receipt.sender_number || "").trim();
+
+  // Tránh hiển thị lặp số TK shop (trên tiền ra là sender, trên tiền vào là receiver)
+  const isLikelyShopNumber = (val: string) =>
+    Boolean(val) && /^\d{8,15}$/.test(val.replace(/\s+/g, ""));
+
+  let name = "";
+  if (isOut) {
+    if (receiverText && receiverText !== senderText && !isLikelyShopNumber(receiverText)) {
+      name = receiverText;
+    }
+  } else {
+    if (receipt.order_customer) {
+      name = receipt.order_customer;
+    } else if (senderText && senderText !== receiverText && !isLikelyShopNumber(senderText)) {
+      name = senderText;
+    }
+  }
+
+  return {
+    isOut,
+    directionLabel: isOut ? "Chuyển đến" : "Nhận từ",
+    name,
+    stk,
+  };
+}
+
 function renderAllocationLabel(receipt: InvoiceReceipt) {
   if (receipt.entry_source === "MANUAL_EXPENSE" && receipt.manual_expense) {
     const isExternal = ["external_import", "mavn_import"].includes(
@@ -1053,19 +1084,22 @@ export const ReceiptsPage: React.FC = () => {
                 )}
                 {activeTab === "unlisted" && (
                   <>
-                    <th className="bg-[#0B1324] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.08] min-w-[160px]">
+                    <th className="bg-[#0B1324] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.08] min-w-[150px]">
                       MÃ GIAO DỊCH / REF
                     </th>
-                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[145px]">
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[135px]">
                       SỐ TIỀN CÒN DƯ
                     </th>
-                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[185px]">
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[155px]">
                       PHÂN BỔ NHANH
                     </th>
-                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[210px]">
-                      NGƯỜI GỬI / GHI CHÚ
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[200px]">
+                      GỬI / NHẬN
                     </th>
-                    <th className="bg-[#0B1324] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.08] min-w-[150px] text-right">
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[240px]">
+                      NỘI DUNG CHUYỂN KHOẢN
+                    </th>
+                    <th className="bg-[#0B1324] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.08] min-w-[130px] text-right">
                       NGÀY NHẬN TIỀN
                     </th>
                   </>
@@ -1082,7 +1116,7 @@ export const ReceiptsPage: React.FC = () => {
                       PHÂN BỔ / NGUỒN
                     </th>
                     <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] min-w-[210px]">
-                      NỘI DUNG
+                      NỘI DUNG CHUYỂN KHOẢN
                     </th>
                     <th className="bg-[#0B1324] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.08] min-w-[150px] text-right">
                       NGÀY GIAO DỊCH
@@ -1094,7 +1128,7 @@ export const ReceiptsPage: React.FC = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-16 text-center text-slate-400">
+                  <td colSpan={activeTab === "unlisted" ? 6 : 5} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-3">
                       <div className="w-8 h-8 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
                       <span>Đang tải biên lai thanh toán...</span>
@@ -1103,7 +1137,7 @@ export const ReceiptsPage: React.FC = () => {
                 </tr>
               ) : receipts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-16 text-center text-slate-500">
+                  <td colSpan={activeTab === "unlisted" ? 6 : 5} className="py-16 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Receipt className="w-10 h-10 text-slate-600 stroke-[1.5]" />
                       <span className="text-sm font-medium text-slate-300">
@@ -1180,21 +1214,38 @@ export const ReceiptsPage: React.FC = () => {
                       );
                     }
 
+                    const party = resolveCounterpartyInfo(receipt);
                     return (
-                      <div className="truncate max-w-[290px]">
-                        <div className="font-semibold text-slate-100 truncate">
-                          {receipt.sender || "Giao dịch chuyển khoản"}
+                      <div className="space-y-1 max-w-[230px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
+                              party.isOut
+                                ? "bg-rose-500/12 border-rose-400/28 text-rose-300"
+                                : "bg-emerald-500/12 border-emerald-400/28 text-emerald-300"
+                            }`}
+                          >
+                            {party.directionLabel}
+                          </span>
+                          {party.name && (
+                            <span
+                              className="font-semibold text-slate-100 truncate"
+                              title={party.name}
+                            >
+                              {party.name}
+                            </span>
+                          )}
                         </div>
-                        {receipt.sender_number && (
-                          <div className="text-[11px] text-sky-300/80 font-mono truncate">
-                            STK: {receipt.sender_number}
+                        {party.stk ? (
+                          <div
+                            className="text-[11.5px] text-sky-300 font-mono font-semibold truncate"
+                            title={`STK: ${party.stk}`}
+                          >
+                            STK: {party.stk}
                           </div>
-                        )}
-                        {receipt.note && (
-                          <div className="text-[11px] text-slate-400 font-mono truncate">
-                            {receipt.note}
-                          </div>
-                        )}
+                        ) : !party.name ? (
+                          <div className="text-[11px] text-slate-500">—</div>
+                        ) : null}
                       </div>
                     );
                   };
@@ -1328,7 +1379,19 @@ export const ReceiptsPage: React.FC = () => {
                         {renderColumn4()}
                       </td>
 
-                      {/* Column 5: Payment Date */}
+                      {/* Column 5 (Unlisted only): Nội dung chuyển khoản */}
+                      {activeTab === "unlisted" && (
+                        <td className={`py-3.5 px-4 border-y transition-colors ${cellBase}`}>
+                          <div
+                            className="max-w-[340px] line-clamp-2 break-words font-mono text-[11.5px] text-slate-300 leading-relaxed"
+                            title={receipt.note || ""}
+                          >
+                            {receipt.note || "—"}
+                          </div>
+                        </td>
+                      )}
+
+                      {/* Last Column: Payment Date */}
                       <td
                         className={`py-3.5 px-4 rounded-r-xl border-y border-r text-right font-mono text-slate-400 text-[11px] tabular-nums whitespace-nowrap transition-colors ${cellBase}`}
                       >
@@ -1454,18 +1517,33 @@ export const ReceiptsPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="rounded-xl border border-sky-400/[0.10] bg-[#0B1324] px-3 py-2">
-                  <div className="text-[10.5px] text-slate-400">Người gửi / Đối tác</div>
-                  <div className="mt-0.5 font-semibold text-slate-100 truncate">
-                    {selectedReceipt.order_customer ||
-                      selectedReceipt.sender ||
-                      selectedReceipt.receiver ||
-                      "—"}
-                  </div>
-                  {selectedReceipt.sender_number && (
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-400 truncate">
-                      STK: {selectedReceipt.sender_number}
-                    </div>
-                  )}
+                  {(() => {
+                    const party = resolveCounterpartyInfo(selectedReceipt);
+                    return (
+                      <>
+                        <div className="text-[10.5px] text-slate-400 flex items-center gap-1.5">
+                          <span>Gửi / Nhận</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                              party.isOut
+                                ? "bg-rose-500/12 border-rose-400/25 text-rose-300"
+                                : "bg-emerald-500/12 border-emerald-400/25 text-emerald-300"
+                            }`}
+                          >
+                            {party.directionLabel}
+                          </span>
+                        </div>
+                        {party.name && (
+                          <div className="mt-0.5 font-semibold text-slate-100 truncate">
+                            {party.name}
+                          </div>
+                        )}
+                        <div className="mt-0.5 font-mono text-[11px] text-sky-300 truncate">
+                          {party.stk ? `STK: ${party.stk}` : !party.name ? "—" : ""}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="rounded-xl border border-sky-400/[0.10] bg-[#0B1324] px-3 py-2">
@@ -1584,6 +1662,14 @@ export const ReceiptsPage: React.FC = () => {
                           <span className="rounded-md border border-sky-400/25 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-bold text-sky-200 truncate">
                             {allocationTypeLabels[alloc.allocation_type] || alloc.allocation_type}
                           </span>
+                          {alloc.created_by === "AUTO_STK" && (
+                            <span
+                              className="rounded-md border border-emerald-400/30 bg-emerald-500/12 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-300 shrink-0"
+                              title="Tự động phân bổ theo lịch sử STK đối tác"
+                            >
+                              Tự động STK
+                            </span>
+                          )}
                           {(alloc.supplier_order_code || alloc.target_code) && (
                             <span className="font-mono text-[11px] font-bold text-white truncate">
                               {alloc.supplier_order_code || alloc.target_code}
@@ -1621,7 +1707,7 @@ export const ReceiptsPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-white">
                   <FileText className="h-4 w-4 text-amber-400" />
-                  <span>Nội dung & Ghi chú</span>
+                  <span>Nội dung chuyển khoản</span>
                 </div>
                 {selectedReceipt.note && (
                   <button

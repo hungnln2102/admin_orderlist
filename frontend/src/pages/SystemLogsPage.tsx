@@ -1,21 +1,28 @@
-import { CustomSelect, TablePagination } from "@/shared/components";
+import {
+  CustomSelect,
+  PageHeader,
+  SearchInput,
+  SegmentedControl,
+  SlideOverDrawer,
+  StatCard,
+  TablePagination,
+  TabSwitcher,
+} from "@/shared/components";
 import React, { useEffect, useState } from "react";
-import { 
-  ShieldCheck, 
-  Search, 
-  RefreshCw, 
-  Filter, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Clock, 
-  FileText, 
-  ChevronLeft, 
-  ChevronRight, 
+import {
+  ShieldCheck,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
   Eye,
   Activity,
   Database,
   Settings,
-  Sliders
+  Sliders,
+  Copy,
+  Check,
+  FileJson,
 } from "lucide-react";
 
 interface AuditLog {
@@ -39,6 +46,181 @@ interface Stats {
   todayTotal: number;
   successRate: number;
 }
+
+const AGGREGATE_TYPE_VI_FALLBACK: Record<string, string> = {
+  ORDER: "Đơn hàng",
+  PRODUCT: "Sản phẩm & Bảng giá",
+  PRODUCT_CATALOG: "Danh mục sản phẩm",
+  PRODUCT_PACKAGE: "Gói sản phẩm",
+  SUPPLIER: "Nhà cung cấp",
+  SUPPLIER_COST: "Chi phí nhà cung cấp",
+  BATCH_PAYMENT: "Thanh toán theo lô",
+  BATCH_PAYMENT_REQUEST: "Yêu cầu thanh toán theo lô",
+  PAYMENT_RECEIPT: "Biên lai thanh toán",
+  WEBHOOK: "Giao dịch SePay",
+  SEPAY_WEBHOOK: "Giao dịch SePay",
+  SYSTEM: "Cấu hình hệ thống",
+  SYSTEM_CONFIG: "Cấu hình hệ thống",
+  CRON_JOB: "Tác vụ tự động (Lịch trình)",
+  WAREHOUSE: "Kho hàng",
+  WAREHOUSE_STOCK: "Tài khoản kho hàng",
+  WAREHOUSE_CATALOG: "Danh mục kho hàng",
+  PACKAGE: "Gói dịch vụ",
+  PACKAGE_CATEGORY: "Danh mục gói dịch vụ",
+  PACKAGE_PRODUCT: "Sản phẩm gói dịch vụ",
+  PACKAGE_VARIANT_CONFIG: "Cấu hình gói dịch vụ",
+  FINANCE: "Tài chính & Dòng tiền",
+  FINANCIAL_ACCOUNT: "Tài khoản tài chính",
+  FIXED_COST: "Chi phí cố định",
+  CREDIT_ACCOUNT: "Tín dụng & Thẻ",
+  PERSONAL_DEBT: "Công nợ cá nhân",
+  PERSONAL_DEBT_PROFILE: "Hồ sơ công nợ cá nhân",
+  FINANCE_PERSONAL_DEBIT: "Giao dịch cá nhân",
+  EXTERNAL_IMPORT: "Dữ liệu vận hành ngoài",
+};
+
+const EVENT_NAME_VI_FALLBACK: Record<string, string> = {
+  ORDER_CREATED: "Tạo mới đơn hàng",
+  ORDER_UPDATED: "Cập nhật đơn hàng",
+  ORDER_DELETED: "Xóa đơn hàng",
+  ORDER_PAID: "Xác nhận thanh toán đơn hàng",
+  ORDER_RENEWED: "Gia hạn thời hạn đơn hàng",
+  ORDER_CANCELED_REFUNDED: "Hủy và hoàn tiền đơn hàng",
+  ORDER_PENDING_REFUND: "Đánh dấu chờ hoàn tiền đơn hàng",
+  ORDER_EXPIRED: "Đơn hàng đã hết hạn",
+  ORDER_IMPORT_CREATED: "Tạo phiếu nhập đơn hàng",
+  ORDER_IMPORT_CANCELED: "Hủy phiếu nhập đơn hàng",
+  PRODUCT_CREATED: "Thêm mới sản phẩm",
+  PRODUCT_UPDATED: "Cập nhật thông tin sản phẩm",
+  PRODUCT_DELETED: "Xóa sản phẩm",
+  PRODUCT_MERGED: "Gộp sản phẩm",
+  PRODUCT_SPLIT: "Tách sản phẩm",
+  PRODUCT_CATALOG_CONVERTED: "Chuyển đổi danh mục sản phẩm",
+  PRODUCT_CATALOG_CHANGED: "Cập nhật danh mục sản phẩm",
+  PRODUCT_PACKAGE_CHANGED: "Cập nhật gói sản phẩm",
+  PRODUCT_PACKAGE_DELETED: "Xóa gói sản phẩm",
+  VARIANT_DESCRIPTION_EDITORIAL_CHANGED: "Biên tập mô tả sản phẩm website",
+  SUPPLIER_CREATED: "Thêm mới nhà cung cấp",
+  SUPPLIER_UPDATED: "Cập nhật nhà cung cấp",
+  SUPPLIER_DELETED: "Xóa nhà cung cấp",
+  SUPPLIER_STATUS_TOGGLED: "Bật/tắt trạng thái nhà cung cấp",
+  SUPPLIER_DEBT_PAID: "Thanh toán công nợ nhà cung cấp",
+  SUPPLIER_COST_ADDED: "Thêm chi phí nhà cung cấp",
+  SUPPLIER_COST_UPDATED: "Cập nhật chi phí nhà cung cấp",
+  SUPPLIER_COST_DELETED: "Xóa chi phí nhà cung cấp",
+  BATCH_PAYMENT_COMPLETED: "Hoàn tất thanh toán theo lô",
+  BATCH_PAYMENT_REQUEST_MUTATED: "Cập nhật yêu cầu thanh toán theo lô",
+  PAYMENT_RECEIPT_MUTATED: "Cập nhật biên lai thanh toán",
+  SEPAY_WEBHOOK_REVIEW: "Kiểm duyệt giao dịch ngân hàng SePay",
+  SEPAY_WEBHOOK_EVIDENCE: "Ghi nhận chứng từ giao dịch SePay",
+  WEBHOOK_MONEY_IN: "Nhận tiền chuyển khoản (SePay)",
+  WEBHOOK_MONEY_OUT: "Biến động số dư trừ tiền (SePay)",
+  SYSTEM_CONFIG_UPDATED: "Thay đổi cấu hình hệ thống",
+  CRON_JOB_MUTATED: "Cập nhật lịch tác vụ tự động",
+  CRON_JOB_RUN_REQUESTED: "Thực thi tác vụ tự động (Cron)",
+  EXTERNAL_API_CONFIG_MUTATED: "Cập nhật cấu hình API bên thứ 3",
+  WAREHOUSE_STOCK_CREATED: "Thêm tài khoản vào kho hàng",
+  WAREHOUSE_STOCK_UPDATED: "Cập nhật tài khoản kho hàng",
+  WAREHOUSE_STOCK_DELETED: "Xóa tài khoản kho hàng",
+  WAREHOUSE_CATALOG_CREATED: "Thêm danh mục kho hàng",
+  WAREHOUSE_CATALOG_UPDATED: "Cập nhật danh mục kho hàng",
+  WAREHOUSE_CATALOG_DELETED: "Xóa danh mục kho hàng",
+  PACKAGE_CATEGORY_CREATED: "Thêm danh mục gói dịch vụ",
+  PACKAGE_CATEGORY_UPDATED: "Cập nhật danh mục gói dịch vụ",
+  PACKAGE_CATEGORY_DELETED: "Xóa danh mục gói dịch vụ",
+  PACKAGE_PRODUCT_CREATED: "Thêm sản phẩm gói dịch vụ",
+  PACKAGE_PRODUCT_UPDATED: "Cập nhật sản phẩm gói dịch vụ",
+  PACKAGE_PRODUCT_DELETED: "Xóa sản phẩm gói dịch vụ",
+  PACKAGE_VARIANT_CONFIG_CHANGED: "Cập nhật cấu hình biến thể gói",
+  EXTERNAL_IMPORT_CREATED: "Nhập dữ liệu vận hành ngoài",
+  EXTERNAL_IMPORT_UPDATED: "Cập nhật dữ liệu vận hành ngoài",
+  EXTERNAL_IMPORT_DELETED: "Xóa dữ liệu vận hành ngoài",
+  FINANCE_FIXED_COST_MUTATED: "Cập nhật chi phí cố định",
+  FINANCE_INSTALLMENT_PAID: "Thanh toán kỳ trả góp",
+  FINANCE_INSTALLMENT_MUTATED: "Cập nhật khoản trả góp",
+  FINANCE_ASSET_MUTATED: "Cập nhật tài sản / sổ tiết kiệm",
+  FINANCE_DEBT_PROFILE_MUTATED: "Cập nhật hồ sơ công nợ cá nhân",
+  FINANCE_DEBT_LEDGER_MUTATED: "Cập nhật sổ công nợ cá nhân",
+  VPBANK_DEBT_REPAYMENT_REQUESTED: "Đề nghị thanh toán dư nợ VPBank",
+  FINANCE_PERSONAL_DEBIT_TRANSACTION_SYNCED: "Đồng bộ giao dịch tài khoản cá nhân",
+  FINANCE_CARD_TRANSACTION_SYNCED: "Đồng bộ giao dịch thẻ tín dụng",
+  FINANCE_SAVING_GOAL_MUTATED: "Cập nhật mục tiêu tiết kiệm",
+  FINANCE_BALANCE_SNAPSHOT_MUTATED: "Cập nhật ảnh chụp số dư",
+  FINANCIAL_ACCOUNT_MUTATED: "Cập nhật tài khoản tài chính",
+  FINANCIAL_ACCOUNT_WITHDRAWN: "Rút tiền từ tài khoản tài chính",
+  STORE_PROFIT_EXPENSE_MUTATED: "Cập nhật chi phí lợi nhuận cửa hàng",
+};
+
+const CRON_JOB_NAME_VI: Record<string, string> = {
+  task_order_status_0h: "Cập nhật trạng thái đơn hết hạn (0h)",
+  task_notify_zero_days_7h: "Cảnh báo đơn hết hạn 0 ngày (7h)",
+  task_notify_four_days_7h: "Nhắc gia hạn đơn sắp hết hạn 4 ngày (7h)",
+  task_credit_savings_profit: "Tự động cộng lãi đa sổ tiết kiệm",
+  task_finalize_daily_summary: "Chốt số liệu doanh thu cuối ngày",
+  task_auto_backup_database: "Tự động sao lưu Database lên Google Drive",
+  task_credit_overdraft_accrual: "Tính lãi thấu chi định kỳ",
+  task_credit_overdraft_statement_close: "Chốt kỳ sao kê thấu chi",
+  task_credit_card_due_evaluation: "Đánh giá hạn thanh toán thẻ tín dụng",
+};
+
+const CONFIG_KEY_VI: Record<string, string> = {
+  TELEGRAM_BOT_TOKEN: "Token Bot Telegram",
+  TELEGRAM_CHAT_ID: "ID nhóm chat Telegram",
+  TELEGRAM_ENABLED: "Bật/tắt thông báo Telegram",
+  TELEGRAM_TOPIC_ZERO_DAYS: "Topic Telegram đơn 0 ngày",
+  TELEGRAM_TOPIC_FOUR_DAYS: "Topic Telegram đơn cận hạn",
+  TELEGRAM_TOPIC_NEW_ORDER: "Topic Telegram đơn hàng mới",
+  TELEGRAM_TOPIC_RENEW: "Topic Telegram gia hạn",
+  TELEGRAM_TOPIC_BALANCE: "Topic Telegram biến động số dư",
+  VPBANK_MAILBOX_LAST_SYNC: "Mốc đồng bộ hộp thư VPBank",
+  SEPAY_LAST_SYNC_AT: "Mốc đồng bộ giao dịch SePay",
+  GOOGLE_DRIVE_FOLDER_ID: "Thư mục sao lưu Google Drive",
+  BINANCE_RATE_USDT_VND: "Tỷ giá USDT/VND (Binance)",
+};
+
+const ACTION_VI_MAP: Record<string, string> = {
+  CREATE: "Tạo mới",
+  CREATED: "Tạo mới",
+  UPDATE: "Cập nhật",
+  UPDATED: "Cập nhật",
+  DELETE: "Xóa",
+  DELETED: "Xóa",
+  ALLOCATE: "Phân bổ dòng tiền",
+  ALLOCATED: "Phân bổ dòng tiền",
+  UNALLOCATE: "Hủy phân bổ",
+  APPROVE: "Phê duyệt",
+  REJECT: "Từ chối",
+  EXECUTION_RECORDED: "Ghi nhận lượt chạy",
+  RUN: "Thực thi",
+  TOGGLE: "Bật/tắt",
+};
+
+const resolveAggregateTypeVi = (log: AuditLog): string => {
+  if (log.aggregate_type_vi && log.aggregate_type_vi !== log.aggregate_type) {
+    return log.aggregate_type_vi;
+  }
+  return AGGREGATE_TYPE_VI_FALLBACK[log.aggregate_type] || log.aggregate_type;
+};
+
+const resolveEventNameVi = (log: AuditLog): string => {
+  if (log.event_name_vi && log.event_name_vi !== log.event_name) {
+    return log.event_name_vi;
+  }
+  return EVENT_NAME_VI_FALLBACK[log.event_name] || log.event_name;
+};
+
+const formatCompactValue = (val: any, maxLen = 48): string => {
+  if (val == null || val === "") return "trống";
+  if (val === "[REDACTED]") return "đã ẩn bảo mật";
+  if (typeof val === "boolean") return val ? "Bật" : "Tắt";
+  const str = typeof val === "object" ? JSON.stringify(val) : String(val);
+  return str.length > maxLen ? `${str.slice(0, maxLen)}…` : str;
+};
+
+const formatMoneyVi = (val: any): string | null => {
+  if (val == null || val === "" || isNaN(Number(val))) return null;
+  return `${Number(val).toLocaleString("vi-VN")} ₫`;
+};
 
 const EVENT_CONFIG_META: Record<string, any> = {
   ORDER_CREATED: {
@@ -140,6 +322,34 @@ const EVENT_CONFIG_META: Record<string, any> = {
       { key: "amount", label: "Số tiền" },
     ],
   },
+  SYSTEM_CONFIG_UPDATED: {
+    label: "Thay đổi cấu hình hệ thống",
+    module: "Cấu hình hệ thống",
+    defaultField: "key",
+    availableFields: [
+      { key: "key", label: "Tên cấu hình & Giá trị thay đổi" },
+      { key: "updated_by", label: "Người thực hiện" },
+    ],
+  },
+  CRON_JOB_RUN_REQUESTED: {
+    label: "Thực thi tác vụ tự động (Cron)",
+    module: "Tác vụ tự động",
+    defaultField: "jobId",
+    availableFields: [
+      { key: "jobId", label: "Tên tác vụ & Nguồn kích hoạt" },
+      { key: "triggeredBy", label: "Nguồn kích hoạt" },
+    ],
+  },
+  PAYMENT_RECEIPT_MUTATED: {
+    label: "Cập nhật biên lai thanh toán",
+    module: "Biên lai thanh toán",
+    defaultField: "summary",
+    availableFields: [
+      { key: "summary", label: "Tóm tắt luồng biên lai" },
+      { key: "amount", label: "Số tiền" },
+      { key: "note", label: "Nội dung chuyển khoản" },
+    ],
+  },
 };
 
 export const SystemLogsPage: React.FC = () => {
@@ -183,6 +393,13 @@ export const SystemLogsPage: React.FC = () => {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [copiedPayload, setCopiedPayload] = useState(false);
+
+  const handleCopyPayload = (payload: any) => {
+    void navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+    setCopiedPayload(true);
+    setTimeout(() => setCopiedPayload(false), 1800);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -236,323 +453,592 @@ export const SystemLogsPage: React.FC = () => {
     fetchLogs();
   }, [page, aggregateType, status, debouncedSearch]);
 
+  const ORDER_DIFF_FIELD_LABELS: Record<string, string> = {
+    customer: "Khách hàng",
+    contact: "Liên hệ",
+    information_order: "Thông tin đơn hàng",
+    slot: "Slot / Tài khoản",
+    id_product: "Mã sản phẩm",
+    price: "Giá bán",
+    gross_selling_price: "Giá bán gộp",
+    cost: "Giá nhập",
+    status: "Trạng thái",
+    payment_method: "Thanh toán",
+    note: "Ghi chú",
+    days: "Thời hạn",
+    expired_at: "Ngày hết hạn",
+  };
+
+  const formatDiffVal = (key: string, val: any) => {
+    if (val == null || val === "") return "(trống)";
+    if (["price", "gross_selling_price", "cost"].includes(key) && !isNaN(Number(val))) {
+      return Number(val).toLocaleString("vi-VN") + " ₫";
+    }
+    return String(val);
+  };
+
+  const extractMeaningfulDiffs = (log: AuditLog) => {
+    const p = log.payload || {};
+    if (p.changes && typeof p.changes === "object") {
+      return Object.entries(p.changes)
+        .map(([field, diff]: [string, any]) => ({
+          field,
+          label: ORDER_DIFF_FIELD_LABELS[field] || field,
+          oldStr: formatDiffVal(field, diff?.old),
+          newStr: formatDiffVal(field, diff?.new),
+        }))
+        .filter((item) => item.oldStr !== item.newStr);
+    }
+    if (log.event_name === "SYSTEM_CONFIG_UPDATED" && (p.old_value !== undefined || p.new_value !== undefined)) {
+      const configKey = p.key || p.config_key || "";
+      const label = CONFIG_KEY_VI[configKey] || configKey || "Giá trị cấu hình";
+      const oldStr = formatCompactValue(p.old_value, 120);
+      const newStr = formatCompactValue(p.new_value, 120);
+      if (oldStr !== newStr) {
+        return [{ field: configKey || "config_value", label, oldStr, newStr }];
+      }
+    }
+    return [];
+  };
+
   const renderContentSummary = (log: AuditLog) => {
     const p = log.payload || {};
     const eventName = log.event_name;
-    const selectedField = fieldMappings[eventName] || (eventName === "ORDER_UPDATED" ? "summary" : "id_order");
+    const selectedField = fieldMappings[eventName] || (eventName === "ORDER_UPDATED" ? "summary" : "");
 
-    // Professional structured diff view when summary is selected
-    if (selectedField === "summary" && p.changes && typeof p.changes === "object" && Object.keys(p.changes).length > 0) {
-      const fieldLabels: Record<string, string> = {
-        customer: "Khách hàng",
-        contact: "Liên hệ",
-        information_order: "Thông tin đơn hàng",
-        slot: "Slot / Tài khoản",
-        id_product: "Mã sản phẩm",
-        price: "Giá bán",
-        gross_selling_price: "Giá bán gộp",
-        cost: "Giá nhập",
-        status: "Trạng thái",
-        payment_method: "Thanh toán",
-        note: "Ghi chú",
-        days: "Thời hạn",
-        expired_at: "Ngày hết hạn",
-      };
+    // 1. PA 1: Gọn 2 dòng chuẩn Ledger cho ORDER_UPDATED (lọc bỏ trường không đổi, không hiện chú thích ẩn)
+    if (
+      (selectedField === "summary" || (!selectedField && eventName === "ORDER_UPDATED")) &&
+      p.changes &&
+      typeof p.changes === "object" &&
+      Object.keys(p.changes).length > 0
+    ) {
+      const diffs = extractMeaningfulDiffs(log);
+      const orderCode = p.id_order || log.aggregate_id;
 
-      const formatVal = (key: string, val: any) => {
-        if (val == null || val === "") return "(trống)";
-        if (["price", "gross_selling_price", "cost"].includes(key) && !isNaN(Number(val))) {
-          return Number(val).toLocaleString("vi-VN") + " ₫";
-        }
-        return String(val);
-      };
+      if (diffs.length === 0) {
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {orderCode && (
+              <span className="font-mono text-xs font-semibold text-sky-300 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-400/25">
+                Đơn #{orderCode}
+              </span>
+            )}
+            <span className="text-xs text-slate-400">Lưu cập nhật thông tin đơn</span>
+          </div>
+        );
+      }
+
+      const first = diffs[0];
+      const extraCount = diffs.length - 1;
 
       return (
-        <div className="space-y-1.5 py-1.5 max-w-xl">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">
-            <span>✏️ Chi tiết các trường thay đổi:</span>
+        <div className="space-y-1 max-w-xl">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {orderCode && (
+              <span className="font-mono text-[11.5px] font-bold text-sky-300 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-400/25">
+                Đơn #{orderCode}
+              </span>
+            )}
+            <span className="text-[11px] font-semibold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-400/25">
+              Đổi {diffs.length} trường
+            </span>
           </div>
-          <div className="grid grid-cols-1 gap-1.5">
-            {Object.entries(p.changes).map(([field, diff]: [string, any]) => {
-              const label = fieldLabels[field] || field;
-              const oldStr = formatVal(field, diff?.old);
-              const newStr = formatVal(field, diff?.new);
-              return (
-                <div key={field} className="flex flex-wrap items-center gap-2 text-xs bg-slate-50 dark:bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-2xs">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 min-w-[130px]">{label}:</span>
-                  <span className="line-through text-rose-500 font-mono text-[11px] bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded border border-rose-200/50 dark:border-rose-900/40">{oldStr}</span>
-                  <span className="text-slate-400 font-bold">➔</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-mono font-semibold text-[11px] bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-200/50 dark:border-emerald-900/40">{newStr}</span>
-                </div>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+            <span className="font-semibold text-slate-400">{first.label}:</span>
+            <span
+              className="line-through text-rose-300 font-mono text-[11px] bg-rose-500/10 px-1.5 py-0.5 rounded max-w-[180px] truncate inline-block align-middle"
+              title={first.oldStr}
+            >
+              {first.oldStr}
+            </span>
+            <span className="text-slate-500 font-bold">→</span>
+            <span
+              className="text-emerald-300 font-mono font-semibold text-[11px] bg-emerald-500/10 px-1.5 py-0.5 rounded max-w-[200px] truncate inline-block align-middle"
+              title={first.newStr}
+            >
+              {first.newStr}
+            </span>
+            {extraCount > 0 && (
+              <span className="text-[11px] font-semibold text-slate-300 bg-[#0B1324] px-2 py-0.5 rounded-md border border-sky-400/[0.15]">
+                +{extraCount} trường khác
+              </span>
+            )}
           </div>
         </div>
       );
     }
 
-    if (selectedField === "summary" && p.summary) {
+    // 2. Luồng thay đổi cấu hình hệ thống (SYSTEM_CONFIG_UPDATED)
+    if (eventName === "SYSTEM_CONFIG_UPDATED") {
+      const configKey = p.key || p.config_key || "";
+      const keyLabel = CONFIG_KEY_VI[configKey] || configKey || `Cấu hình #${log.aggregate_id}`;
+      const isRedacted = p.old_value === "[REDACTED]" || p.new_value === "[REDACTED]";
+      const hasDiff = p.old_value !== undefined || p.new_value !== undefined;
       return (
-        <div className="text-xs font-medium text-slate-800 dark:text-slate-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-800/60 px-3 py-2 rounded-xl max-w-xl">
-          ✏️ {p.summary}
+        <div className="space-y-1 max-w-xl">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-sky-200">{keyLabel}</span>
+            {configKey && CONFIG_KEY_VI[configKey] && (
+              <span className="text-[10.5px] font-mono text-slate-400 bg-[#0B1324] px-1.5 py-0.5 rounded border border-sky-400/[0.10]">
+                {configKey}
+              </span>
+            )}
+          </div>
+          {isRedacted ? (
+            <div className="text-[11px] text-amber-300/90">
+              Cập nhật giá trị bảo mật (đã mã hóa){p.updated_by ? ` · Bởi ${p.updated_by}` : ""}
+            </div>
+          ) : hasDiff ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-rose-300/90 line-through font-mono bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
+                {formatCompactValue(p.old_value, 32)}
+              </span>
+              <span className="text-slate-500 font-bold">➔</span>
+              <span className="text-emerald-300 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                {formatCompactValue(p.new_value, 32)}
+              </span>
+              {p.updated_by && (
+                <span className="text-slate-400 ml-1">· {p.updated_by}</span>
+              )}
+            </div>
+          ) : null}
         </div>
       );
     }
 
-    const value = p[selectedField] !== undefined && p[selectedField] !== null && p[selectedField] !== "" 
-      ? p[selectedField] 
-      : (p.id_order || p.supplier_name || log.aggregate_id || "—");
+    // 3. Luồng Tác vụ tự động (CRON_JOB_RUN_REQUESTED / CRON_JOB_MUTATED)
+    if (eventName.startsWith("CRON_JOB_") || log.aggregate_type === "CRON_JOB") {
+      const jobId = p.jobId || p.job_id || log.aggregate_id || "";
+      const jobLabel = CRON_JOB_NAME_VI[jobId] || p.name || jobId || "Tác vụ định kỳ";
+      const triggerRaw = String(p.triggeredBy || p.triggered_by || "").toLowerCase();
+      const triggerLabel =
+        triggerRaw === "manual" || triggerRaw === "admin"
+          ? "Chạy thủ công"
+          : triggerRaw
+            ? "Lịch tự động"
+            : null;
+      const actionLabel = p.action ? ACTION_VI_MAP[String(p.action).toUpperCase()] || p.action : null;
 
-    let displayValue = String(value);
-    if ((selectedField === "price" || selectedField === "amount" || selectedField === "cost") && !isNaN(Number(value))) {
-      displayValue = Number(value).toLocaleString("vi-VN") + " đ";
+      return (
+        <div className="space-y-1 max-w-xl">
+          <div className="font-semibold text-slate-100">{jobLabel}</div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+            {triggerLabel && (
+              <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-300 border border-sky-400/20 font-medium">
+                {triggerLabel}
+              </span>
+            )}
+            {actionLabel && (
+              <span className="px-2 py-0.5 rounded-md bg-[#0B1324] text-slate-300 border border-sky-400/[0.12]">
+                {actionLabel}
+              </span>
+            )}
+            {p.executionId && (
+              <span className="font-mono text-slate-400">Lượt #{p.executionId}</span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // 4. Luồng Biên lai thanh toán (PAYMENT_RECEIPT_MUTATED)
+    if (eventName === "PAYMENT_RECEIPT_MUTATED" || log.aggregate_type === "PAYMENT_RECEIPT") {
+      const actionLabel = p.action ? ACTION_VI_MAP[String(p.action).toUpperCase()] || p.action : "Cập nhật";
+      const money = formatMoneyVi(p.amount ?? p.total_amount);
+      const note = p.note || p.description || p.allocation_type || p.reference_code;
+      return (
+        <div className="space-y-1 max-w-xl">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-sky-200">
+              Biên lai #{p.receiptId || p.receipt_id || log.aggregate_id || "—"}
+            </span>
+            <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#0B1324] text-slate-300 border border-sky-400/[0.12]">
+              {actionLabel}
+            </span>
+            {money && (
+              <span className="text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-400/20">
+                {money}
+              </span>
+            )}
+          </div>
+          {note && (
+            <div className="text-[11px] text-slate-400 truncate max-w-md" title={String(note)}>
+              Ghi chú: {formatCompactValue(note, 70)}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // 5. Luồng Giao dịch Ngân hàng SePay (WEBHOOK_*)
+    if (eventName.startsWith("WEBHOOK_") || eventName.startsWith("SEPAY_WEBHOOK_")) {
+      const money = formatMoneyVi(p.amount ?? p.transferAmount);
+      const isOut = eventName === "WEBHOOK_MONEY_OUT";
+      const desc = p.description || p.content || p.note || p.reference_number;
+      return (
+        <div className="space-y-1 max-w-xl">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {money && (
+              <span
+                className={`font-mono font-bold text-xs px-2 py-0.5 rounded-md border ${
+                  isOut
+                    ? "bg-rose-500/10 text-rose-300 border-rose-400/25"
+                    : "bg-emerald-500/10 text-emerald-300 border-emerald-400/25"
+                }`}
+              >
+                {isOut ? `-${money}` : `+${money}`}
+              </span>
+            )}
+            {p.reference_number && (
+              <span className="text-[10.5px] font-mono text-slate-400">
+                Ref: {p.reference_number}
+              </span>
+            )}
+          </div>
+          {desc && (
+            <div className="text-[11px] text-slate-300 truncate max-w-md" title={String(desc)}>
+              {formatCompactValue(desc, 75)}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // 6. Luồng Đơn hàng (ORDER_*)
+    if (eventName.startsWith("ORDER_") || log.aggregate_type === "ORDER") {
+      if (p.summary) {
+        return (
+          <div className="text-xs font-medium text-amber-200 bg-amber-500/10 border border-amber-400/25 px-3 py-1.5 rounded-lg max-w-xl">
+            {p.summary}
+          </div>
+        );
+      }
+      const orderCode = p.id_order || log.aggregate_id;
+      const money = formatMoneyVi(p.price ?? p.gross_selling_price ?? p.amount);
+      return (
+        <div className="space-y-1 max-w-xl">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {orderCode && (
+              <span className="font-mono text-xs font-semibold text-sky-300 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-400/25">
+                Đơn #{orderCode}
+              </span>
+            )}
+            {p.customer && <span className="text-xs font-medium text-slate-200">{p.customer}</span>}
+            {money && (
+              <span className="font-mono text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-400/20">
+                {money}
+              </span>
+            )}
+          </div>
+          {(p.information_order || p.note) && (
+            <div className="text-[11px] text-slate-400 truncate max-w-md">
+              {formatCompactValue(p.information_order || p.note, 70)}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // 7. Nếu người dùng có cấu hình trường hiển thị cụ thể ở Tab 2
+    if (selectedField && p[selectedField] !== undefined && p[selectedField] !== null && p[selectedField] !== "") {
+      const rawVal = p[selectedField];
+      const formatted =
+        ["price", "amount", "cost"].includes(selectedField) && !isNaN(Number(rawVal))
+          ? `${Number(rawVal).toLocaleString("vi-VN")} ₫`
+          : formatCompactValue(rawVal, 75);
+      return (
+        <span className="font-medium text-xs text-sky-200 bg-sky-500/10 px-2.5 py-1 rounded-lg border border-sky-400/25 inline-block max-w-md truncate">
+          {formatted}
+        </span>
+      );
+    }
+
+    // 8. Fallback thông minh theo ngữ cảnh nghiệp vụ (tránh hiện số ID trơ trọi)
+    const primaryLabel =
+      p.summary ||
+      p.title ||
+      p.name ||
+      p.supplier_name ||
+      p.account_username ||
+      p.email ||
+      p.product_name ||
+      p.variant_name ||
+      p.description ||
+      p.note ||
+      p.key;
+    const actionLabel = p.action ? ACTION_VI_MAP[String(p.action).toUpperCase()] || p.action : null;
+    const money = formatMoneyVi(p.amount ?? p.price ?? p.cost);
+
+    if (primaryLabel || money || actionLabel) {
+      return (
+        <div className="flex flex-wrap items-center gap-1.5 max-w-xl">
+          {actionLabel && (
+            <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#0B1324] text-slate-300 border border-sky-400/[0.12]">
+              {actionLabel}
+            </span>
+          )}
+          {primaryLabel && (
+            <span className="text-xs font-medium text-slate-200 truncate max-w-sm" title={String(primaryLabel)}>
+              {formatCompactValue(primaryLabel, 65)}
+            </span>
+          )}
+          {money && (
+            <span className="font-mono text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-400/20">
+              {money}
+            </span>
+          )}
+        </div>
+      );
     }
 
     return (
-      <div className="flex items-center gap-2">
-        <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg border border-indigo-200/50 dark:border-indigo-800/50">
-          {displayValue}
-        </span>
-      </div>
+      <span className="text-xs text-slate-400 font-mono">
+        {log.aggregate_id ? `Mã bản ghi #${log.aggregate_id}` : "—"}
+      </span>
     );
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-[1600px] mx-auto animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 rounded-2xl shadow-xl border border-indigo-900/40 text-white">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-indigo-400 text-sm font-semibold uppercase tracking-wider">
-            <ShieldCheck className="w-5 h-5" /> Quản trị hệ thống & Kiểm toán
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">Nhật Ký Hoạt Động & Dữ Liệu (Audit Logs)</h1>
-          <p className="text-slate-300 text-sm">
-            Ghi nhận 100% mọi thao tác bấm nút, thay đổi dữ liệu của người dùng trên toàn bộ hệ thống.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 self-start md:self-auto">
-          {/* Tabs */}
-          <div className="flex bg-slate-800/80 p-1 rounded-xl border border-slate-700">
-            <button
-              onClick={() => setActiveTab("logs")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "logs"
-                  ? "bg-indigo-600 text-white shadow-md"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Activity className="w-4 h-4" /> Danh sách Log
-            </button>
-            <button
-              onClick={() => setActiveTab("settings")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "settings"
-                  ? "bg-indigo-600 text-white shadow-md"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Sliders className="w-4 h-4" /> Tùy chỉnh hiển thị log
-            </button>
-          </div>
-
+    <div className="w-full space-y-5 animate-fade-in">
+      {/* Flush PageHeader (G1) */}
+      <PageHeader
+        icon={ShieldCheck}
+        iconAccent="sky"
+        title="Nhật Ký Hoạt Động"
+        subtitle="Ghi nhận 100% mọi thao tác và thay đổi dữ liệu trên toàn bộ hệ thống theo thời gian thực."
+        actions={
           <button
-            onClick={() => { fetchStats(); fetchLogs(); }}
-            className="flex items-center gap-2 px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-xl transition-all shadow-lg shadow-indigo-600/30 active:scale-95 cursor-pointer"
-            title="Làm mới"
+            type="button"
+            onClick={() => {
+              fetchStats();
+              fetchLogs();
+            }}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#111C31] hover:bg-[#162440] text-slate-200 border border-sky-400/20 hover:border-sky-400/40 transition-all cursor-pointer disabled:opacity-50"
+            title="Làm mới nhật ký"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${loading ? "animate-spin" : ""}`} />
+            <span>Làm mới</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
-      {/* Stats Cards */}
+      {/* 4 StatCards (C3) */}
       {stats && activeTab === "logs" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Tổng sự kiện ghi nhận</p>
-              <h3 className="text-2xl font-bold text-slate-900 dark:text-white">{stats.total.toLocaleString()}</h3>
-            </div>
-            <div className="w-12 h-12 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 rounded-xl flex items-center justify-center">
-              <Database className="w-6 h-6" />
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Hoạt động hôm nay</p>
-              <h3 className="text-2xl font-bold text-slate-900 dark:text-white">{stats.todayTotal.toLocaleString()}</h3>
-            </div>
-            <div className="w-12 h-12 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 rounded-xl flex items-center justify-center">
-              <Activity className="w-6 h-6" />
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Tỷ lệ thành công</p>
-              <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{stats.successRate}%</h3>
-            </div>
-            <div className="w-12 h-12 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 rounded-xl flex items-center justify-center">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Sự kiện lỗi (Errors)</p>
-              <h3 className={`text-2xl font-bold ${stats.errors > 0 ? "text-rose-600" : "text-slate-900 dark:text-white"}`}>
-                {stats.errors.toLocaleString()}
-              </h3>
-            </div>
-            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${stats.errors > 0 ? "bg-rose-50 text-rose-600" : "bg-slate-100 text-slate-600"}`}>
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <StatCard
+            title="Tổng sự kiện"
+            value={stats.total.toLocaleString("vi-VN")}
+            subtitle="Bản ghi toàn hệ thống"
+            icon={Database}
+            accent="cyan"
+          />
+          <StatCard
+            title="Hoạt động hôm nay"
+            value={stats.todayTotal.toLocaleString("vi-VN")}
+            subtitle="Thao tác ghi nhận trong ngày"
+            icon={Activity}
+            accent="purple"
+          />
+          <StatCard
+            title="Tỷ lệ thành công"
+            value={`${stats.successRate}%`}
+            subtitle="Sự kiện xử lý hoàn tất"
+            icon={CheckCircle2}
+            accent="emerald"
+          />
+          <StatCard
+            title="Sự kiện lỗi"
+            value={stats.errors.toLocaleString("vi-VN")}
+            subtitle={stats.errors > 0 ? "Cần kiểm tra chi tiết" : "Hệ thống vận hành ổn định"}
+            icon={AlertTriangle}
+            accent={stats.errors > 0 ? "rose" : "amber"}
+          />
         </div>
       )}
 
-      {/* TAB 1: LOGS TABLE */}
-      {activeTab === "logs" && (
-        <>
-          {/* Filters Toolbar */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              <div className="relative min-w-[280px] flex-1 md:flex-initial">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Tìm theo mã ID, sự kiện..."
+      {/* Main G1 Outer Shell */}
+      <div className="outer-shell-3d rounded-3xl p-4 sm:p-5 space-y-5">
+        {/* SSOT TabSwitcher */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <TabSwitcher
+            tabs={[
+              { key: "logs", label: "Danh sách Log", icon: Activity },
+              { key: "settings", label: "Tùy chỉnh hiển thị log", icon: Sliders },
+            ]}
+            activeTab={activeTab}
+            onChange={(key) => setActiveTab(key)}
+          />
+
+          {activeTab === "logs" && (
+            <div className="text-xs text-slate-400 whitespace-nowrap">
+              Trang <span className="font-semibold text-slate-100">{page}</span> /{" "}
+              <span className="font-semibold text-slate-100">{totalPages}</span>
+            </div>
+          )}
+        </div>
+
+        {/* TAB 1: LOGS TABLE */}
+        {activeTab === "logs" && (
+          <div className="space-y-4">
+            {/* Filters Toolbar (sub-block-3d) */}
+            <div className="sub-block-3d rounded-2xl p-3.5 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1">
+                <SearchInput
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  onChange={setSearch}
+                  placeholder="Tìm theo mã ID, sự kiện..."
+                  className="min-w-[240px] flex-1 sm:max-w-xs"
                 />
+
+                <div className="min-w-[210px]">
+                  <CustomSelect
+                    value={aggregateType}
+                    onChange={(val) => {
+                      setAggregateType(val);
+                      setPage(1);
+                    }}
+                    size="sm"
+                    accent="cyan"
+                    ariaLabel="Lọc theo phân hệ"
+                    options={[
+                      { value: "", label: "Tất cả phân hệ nghiệp vụ" },
+                      { value: "ORDER", label: "Đơn hàng" },
+                      { value: "PAYMENT_RECEIPT", label: "Biên lai thanh toán" },
+                      { value: "WEBHOOK", label: "Giao dịch SePay" },
+                      { value: "PRODUCT", label: "Sản phẩm & Bảng giá" },
+                      { value: "SUPPLIER", label: "Nhà cung cấp" },
+                      { value: "WAREHOUSE", label: "Kho hàng" },
+                      { value: "FINANCE", label: "Tài chính & Dòng tiền" },
+                      { value: "SYSTEM_CONFIG", label: "Cấu hình hệ thống" },
+                      { value: "CRON_JOB", label: "Tác vụ tự động (Lịch trình)" },
+                    ]}
+                  />
+                </div>
               </div>
 
-              <div className="min-w-[205px]">
-                <CustomSelect
-                  value={aggregateType}
-                  onChange={(val) => {
-                    setAggregateType(val);
-                    setPage(1);
-                  }}
-                  size="sm"
-                  accent="indigo"
-                  ariaLabel="Lọc theo phân hệ"
-                  className="bg-slate-800/60 border-slate-700"
-                  options={[
-                    { value: "", label: "Tất cả phân hệ" },
-                    { value: "ORDER", label: "Quản lý Đơn hàng" },
-                    { value: "PRODUCT", label: "Quản lý Sản phẩm" },
-                    { value: "SUPPLIER", label: "Nhà cung cấp" },
-                    { value: "FINANCE", label: "Tài chính & Dòng tiền" },
-                    { value: "WAREHOUSE", label: "Kho hàng & Tự động hóa" },
-                    { value: "SYSTEM", label: "Cấu hình hệ thống" },
-                    { value: "WEBHOOK", label: "Giao dịch SePay" },
-                  ]}
-                />
-              </div>
-
-              <div className="min-w-[165px]">
-                <CustomSelect
-                  value={status}
-                  onChange={(val) => {
-                    setStatus(val);
-                    setPage(1);
-                  }}
-                  size="sm"
-                  accent="indigo"
-                  searchable={false}
-                  ariaLabel="Lọc theo trạng thái log"
-                  className="bg-slate-800/60 border-slate-700"
-                  options={[
-                    { value: "", label: "Tất cả trạng thái" },
-                    { value: "SUCCESS", label: "Thành công" },
-                    { value: "PENDING", label: "Chờ xử lý" },
-                    { value: "RETRY", label: "Chờ thử lại" },
-                    { value: "ERROR", label: "Lỗi hệ thống" },
-                  ]}
-                />
-              </div>
+              <SegmentedControl
+                value={status}
+                onChange={(val) => {
+                  setStatus(val);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "", label: "Tất cả", accent: "sky" },
+                  { value: "SUCCESS", label: "Thành công", accent: "emerald" },
+                  { value: "PENDING", label: "Chờ xử lý", accent: "amber" },
+                  { value: "ERROR", label: "Lỗi", accent: "rose" },
+                ]}
+              />
             </div>
 
-            <div className="text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              Hiển thị trang <span className="font-semibold text-slate-900 dark:text-white">{page}</span> / <span className="font-semibold text-slate-900 dark:text-white">{totalPages}</span>
-            </div>
-          </div>
-
-          {/* Logs Table */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            {/* T2 Floating Row Cards Table */}
+            <div className="rounded-2xl bg-[#070C17] border border-sky-400/[0.10] px-3 py-2 overflow-x-auto custom-scrollbar">
+              <table className="w-full min-w-[860px] text-left border-separate border-spacing-y-2 text-xs">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                    <th className="py-3.5 px-4">Thời gian</th>
-                    <th className="py-3.5 px-4">Phân hệ</th>
-                    <th className="py-3.5 px-4">Hành động nghiệp vụ (Tiếng Việt)</th>
-                    <th className="py-3.5 px-4">Nội dung tóm tắt (1 trường / Diff)</th>
-                    <th className="py-3.5 px-4">Trạng thái</th>
-                    <th className="py-3.5 px-4 text-right">Chi tiết</th>
+                  <tr>
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-l rounded-l-xl border-sky-400/[0.08] text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] w-44">
+                      Thời gian
+                    </th>
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] w-72">
+                      Phân hệ &amp; Nghiệp vụ
+                    </th>
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em]">
+                      Nội dung tóm tắt (Luồng &amp; Ghi chú)
+                    </th>
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] w-32">
+                      Trạng thái
+                    </th>
+                    <th className="bg-[#0B1324] py-3 px-4 border-y border-r rounded-r-xl border-sky-400/[0.08] text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] text-right w-32">
+                      Chi tiết
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                      <td
+                        colSpan={5}
+                        className="bg-[#111C31] rounded-xl border border-sky-400/[0.12] py-12 text-center text-slate-400"
+                      >
                         <div className="flex items-center justify-center gap-2">
-                          <RefreshCw className="w-5 h-5 animate-spin text-indigo-600" /> Đang tải dữ liệu nhật ký...
+                          <RefreshCw className="w-4 h-4 animate-spin text-sky-400" />
+                          <span>Đang tải dữ liệu nhật ký...</span>
                         </div>
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                      <td
+                        colSpan={5}
+                        className="bg-[#111C31] rounded-xl border border-sky-400/[0.12] py-12 text-center text-slate-400"
+                      >
                         Không có bản ghi nhật ký nào phù hợp.
                       </td>
                     </tr>
                   ) : (
                     logs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">
-                          <div className="flex items-center gap-1.5">
-                            <Clock className="w-4 h-4 text-slate-400" />
+                      <tr
+                        key={log.id}
+                        onClick={() => setSelectedLog(log)}
+                        className="group cursor-pointer transition-colors"
+                      >
+                        <td className="bg-[#111C31] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35 whitespace-nowrap text-slate-300">
+                          <div className="flex items-center gap-1.5 font-mono text-[11.5px]">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             {new Date(log.created_at).toLocaleString("vi-VN")}
                           </div>
                         </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            {log.aggregate_type_vi || log.aggregate_type}
-                          </span>
+                        <td className="bg-[#111C31] py-3 px-4 border-y border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35">
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[#0B1324] text-sky-300 border border-sky-400/20">
+                              {resolveAggregateTypeVi(log)}
+                            </span>
+                            <div className="font-semibold text-slate-100 leading-snug">
+                              {resolveEventNameVi(log)}
+                            </div>
+                          </div>
                         </td>
-                        <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
-                          {log.event_name_vi || log.event_name}
-                          <span className="block text-xs font-normal text-slate-400 font-mono mt-0.5">{log.event_name}</span>
-                        </td>
-                        <td className="py-3 px-4">
+                        <td className="bg-[#111C31] py-3 px-4 border-y border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35">
                           {renderContentSummary(log)}
                         </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td className="bg-[#111C31] py-3 px-4 border-y border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35 whitespace-nowrap">
                           {log.status_category === "SUCCESS" ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
                               <CheckCircle2 className="w-3.5 h-3.5" /> Thành công
                             </span>
                           ) : log.status_category === "ERROR" ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/60" title={log.error_message || ""}>
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-400/30"
+                              title={log.error_message || ""}
+                            >
                               <AlertTriangle className="w-3.5 h-3.5" /> Lỗi
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 text-amber-300 border border-slate-700" title={log.error_message || log.status}>
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30"
+                              title={log.error_message || log.status}
+                            >
                               <Clock className="w-3.5 h-3.5" />
-                              {log.status_category === "PENDING" ? "Chờ xử lý" : log.status_category === "RETRY" ? "Chờ thử lại" : "Chưa xác định"}
+                              {log.status_category === "PENDING"
+                                ? "Chờ xử lý"
+                                : log.status_category === "RETRY"
+                                  ? "Chờ thử lại"
+                                  : "Chưa xác định"}
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="bg-[#111C31] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35 text-right whitespace-nowrap">
                           <button
-                            onClick={() => setSelectedLog(log)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/60 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedLog(log);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B1324] hover:bg-sky-500/15 text-slate-300 hover:text-sky-200 border border-sky-400/20 hover:border-sky-400/40 rounded-lg text-[11.5px] font-semibold transition-all cursor-pointer"
                           >
-                            <Eye className="w-3.5 h-3.5" /> Xem Payload
+                            <Eye className="w-3.5 h-3.5" /> Xem luồng
                           </button>
                         </td>
                       </tr>
@@ -563,7 +1049,7 @@ export const SystemLogsPage: React.FC = () => {
             </div>
 
             {/* Pagination Chuẩn Master */}
-            <div className="p-4 bg-slate-900/90 border-t border-slate-800">
+            <div className="sub-block-3d rounded-2xl px-4 py-3">
               <TablePagination
                 currentPage={page}
                 totalPages={totalPages}
@@ -578,125 +1064,188 @@ export const SystemLogsPage: React.FC = () => {
               />
             </div>
           </div>
-        </>
-      )}
+        )}
 
-      {/* TAB 2: LOG CUSTOMIZATION SETTINGS (RECTANGULAR CARDS / TICKETS) */}
-      {activeTab === "settings" && (
-        <div className="space-y-6 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-2">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Settings className="w-5 h-5 text-indigo-600" /> Tùy chỉnh trường hiển thị ngắn gọn cho từng loại sự kiện
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Chọn trường dữ liệu từ payload mà bạn muốn hiển thị ngắn gọn ra cột tóm tắt ở danh sách nhật ký hệ thống.
-            </p>
-          </div>
+        {/* TAB 2: LOG CUSTOMIZATION SETTINGS */}
+        {activeTab === "settings" && (
+          <div className="space-y-5 animate-fade-in">
+            <div className="sub-block-3d rounded-2xl p-4 sm:p-5 space-y-1.5">
+              <h2 className="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
+                <Settings className="w-4 h-4 text-sky-400" />
+                Tùy chỉnh trường hiển thị ngắn gọn cho từng loại sự kiện
+              </h2>
+              <p className="text-xs text-slate-400">
+                Chọn trường dữ liệu từ payload mà bạn muốn hiển thị ngắn gọn ra cột tóm tắt ở danh sách nhật ký hệ thống.
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {Object.entries(EVENT_CONFIG_META).map(([eventName, meta]: [string, any]) => {
-              const currentField = fieldMappings[eventName] || meta.defaultField || "id_order";
-              return (
-                <div key={eventName} className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-4 hover:shadow-md transition-shadow">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-mono">
-                        {eventName}
-                      </span>
-                      <span className="text-xs text-slate-400">{meta.module}</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {Object.entries(EVENT_CONFIG_META).map(([eventName, meta]: [string, any]) => {
+                const currentField = fieldMappings[eventName] || meta.defaultField || "id_order";
+                return (
+                  <div
+                    key={eventName}
+                    className="sub-block-3d rounded-2xl p-4 flex flex-col justify-between space-y-4 hover:border-sky-400/30 transition-all"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-400/25 font-mono">
+                          {eventName}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-400">{meta.module}</span>
+                      </div>
+                      <h3 className="font-bold text-slate-100 text-sm">{meta.label}</h3>
                     </div>
-                    <h3 className="font-bold text-slate-900 dark:text-white text-base">{meta.label}</h3>
-                  </div>
 
-                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-                      Chọn trường / kiểu hiển thị trong bảng:
-                    </label>
-                    <CustomSelect
-                      value={currentField}
-                      onChange={(val) => saveFieldMapping(eventName, val)}
-                      size="sm"
-                      accent="indigo"
-                      ariaLabel={`Chọn trường hiển thị cho ${eventName}`}
-                      className="bg-slate-800 border-slate-700 font-medium"
-                      options={meta.availableFields.map((f: { key: string; label: string }) => ({
-                        value: f.key,
-                        label: `${f.label} (${f.key})`,
-                      }))}
-                    />
-                  </div>
+                    <div className="space-y-2 pt-3 border-t border-sky-400/[0.10]">
+                      <label className="block text-[11px] font-semibold text-slate-400">
+                        Trường hiển thị trong bảng:
+                      </label>
+                      <CustomSelect
+                        value={currentField}
+                        onChange={(val) => saveFieldMapping(eventName, val)}
+                        size="sm"
+                        accent="cyan"
+                        ariaLabel={`Chọn trường hiển thị cho ${eventName}`}
+                        options={meta.availableFields.map((f: { key: string; label: string }) => ({
+                          value: f.key,
+                          label: `${f.label} (${f.key})`,
+                        }))}
+                      />
+                    </div>
 
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-700/50 flex items-center justify-between">
-                    <span>Đang chọn: <strong className="text-indigo-600 dark:text-indigo-400">{currentField}</strong></span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <div className="text-[11px] text-slate-400 bg-[#070C17] px-3 py-2 rounded-xl border border-sky-400/[0.10] flex items-center justify-between">
+                      <span>
+                        Đang chọn:{" "}
+                        <strong className="text-sky-300 font-mono">{currentField}</strong>
+                      </span>
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* L-YT4 Slide-Over Drawer xem chi tiết Payload */}
+      <SlideOverDrawer
+        isOpen={Boolean(selectedLog)}
+        onClose={() => {
+          setSelectedLog(null);
+          setCopiedPayload(false);
+        }}
+        size="lg"
+        icon={<ShieldCheck className="w-5 h-5 text-sky-400" />}
+        title={selectedLog ? resolveEventNameVi(selectedLog) : "Chi tiết sự kiện"}
+        subtitle={selectedLog ? `${resolveAggregateTypeVi(selectedLog)} • ${selectedLog.event_name}` : ""}
+        footer={
+          selectedLog ? (
+            <div className="flex items-center justify-between gap-3 w-full">
+              <button
+                type="button"
+                onClick={() => handleCopyPayload(selectedLog.payload)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-all cursor-pointer"
+              >
+                {copiedPayload ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Đã sao chép JSON</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Sao chép JSON</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedLog(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#111C31] hover:bg-[#162440] text-slate-200 border border-sky-400/20 transition-all cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedLog && (
+          <div className="space-y-4">
+            {/* Metadata cards */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="sub-block-3d rounded-xl p-3 space-y-1">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Mã đối tượng (Aggregate ID)
+                </span>
+                <strong className="text-xs text-slate-100 font-mono break-all">
+                  {selectedLog.aggregate_id || "—"}
+                </strong>
+              </div>
+              <div className="sub-block-3d rounded-xl p-3 space-y-1">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Thời điểm thực hiện
+                </span>
+                <strong className="text-xs text-slate-100 font-mono">
+                  {new Date(selectedLog.created_at).toLocaleString("vi-VN")}
+                </strong>
+              </div>
+            </div>
+
+            {selectedLog.error_message && (
+              <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-200 text-xs leading-relaxed">
+                <div className="font-bold text-rose-300 mb-1 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Chi tiết lỗi hệ thống
+                </div>
+                <div className="font-mono break-words">{selectedLog.error_message}</div>
+              </div>
+            )}
+
+            {/* Bảng đối chiếu thay đổi Trước / Sau (nếu có) */}
+            {(() => {
+              const drawerDiffs = extractMeaningfulDiffs(selectedLog);
+              if (drawerDiffs.length === 0) return null;
+              return (
+                <div className="rounded-xl border border-sky-400/[0.16] bg-[#0B1324] overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-sky-500/10 border-b border-sky-400/[0.12] text-xs font-bold text-sky-300">
+                    Bảng đối chiếu thay đổi ({drawerDiffs.length} trường)
+                  </div>
+                  <div className="divide-y divide-sky-400/[0.08]">
+                    {drawerDiffs.map((item) => (
+                      <div key={item.field} className="p-3 space-y-1.5">
+                        <div className="text-[11.5px] font-bold text-slate-200">{item.label}</div>
+                        <div className="space-y-1">
+                          <div className="font-mono text-[11.5px] px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20 line-through break-all">
+                            Trước: {item.oldStr}
+                          </div>
+                          <div className="font-mono text-[11.5px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 break-all">
+                            Sau: {item.newStr}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               );
-            })}
-          </div>
-        </div>
-      )}
+            })()}
 
-      {/* Payload Modal */}
-      {selectedLog && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
-              <div className="space-y-0.5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                  {selectedLog.aggregate_type_vi}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  <FileJson className="w-3.5 h-3.5 text-sky-400" />
+                  Dữ liệu thao tác chi tiết (JSON Payload)
                 </span>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {selectedLog.event_name_vi}
-                </h3>
+                <span className="text-[10.5px] font-mono text-slate-500">ID #{selectedLog.id}</span>
               </div>
-              <button
-                onClick={() => setSelectedLog(null)}
-                className="w-8 h-8 rounded-lg bg-slate-200/60 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-300 transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-4 flex-1">
-              <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl">
-                <div>
-                  <span className="text-slate-500 dark:text-slate-400 block text-xs">Mã đối tượng (Aggregate ID):</span>
-                  <strong className="text-slate-900 dark:text-white font-mono">{selectedLog.aggregate_id || "—"}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 dark:text-slate-400 block text-xs">Thời điểm thực hiện:</span>
-                  <strong className="text-slate-900 dark:text-white">{new Date(selectedLog.created_at).toLocaleString("vi-VN")}</strong>
-                </div>
-              </div>
-
-              {selectedLog.error_message && (
-                <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 rounded-xl text-rose-700 dark:text-rose-300 text-sm">
-                  <strong>Chi tiết lỗi:</strong> {selectedLog.error_message}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                  Dữ liệu thao tác chi tiết (JSON Payload):
-                </label>
-                <pre className="p-4 bg-slate-950 text-emerald-400 rounded-xl font-mono text-xs overflow-x-auto shadow-inner">
-                  {JSON.stringify(selectedLog.payload, null, 2)}
-                </pre>
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex justify-end">
-              <button
-                onClick={() => setSelectedLog(null)}
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-medium transition-colors shadow-lg shadow-indigo-600/30 cursor-pointer"
-              >
-                Đóng lại
-              </button>
+              <pre className="p-4 bg-[#070C17] border border-sky-400/[0.14] text-emerald-300 rounded-xl font-mono text-[11.5px] leading-relaxed overflow-x-auto custom-scrollbar max-h-[55vh]">
+                {JSON.stringify(selectedLog.payload, null, 2)}
+              </pre>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
     </div>
   );
 };

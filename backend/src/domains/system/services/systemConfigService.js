@@ -6,6 +6,13 @@
 const { db, TABLES, withTransaction } = require("@/db");
 const { COLS } = require("@/db/tables");
 const { publishEventInTrx, EVENTS } = require("@/events");
+const { decryptIfEncrypted, encryptForStorage } = require("@/utils/secretCipher");
+
+const ENCRYPTED_CONFIG_KEYS = new Set([
+  "GOOGLE_DRIVE_OAUTH_CLIENT_SECRET",
+  "GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN",
+]);
+const isEncryptedConfigKey = (key) => ENCRYPTED_CONFIG_KEYS.has(String(key || "").trim());
 
 const PROVIDER_DISPLAY_NAMES_KEY = "OTP_PROVIDER_DISPLAY_NAMES";
 const ADOBE_TOPIC_KEY = "TELEGRAM_ADOBE_MISSING_SUBSCRIPTION_TOPIC_ID";
@@ -81,8 +88,11 @@ const initCache = async () => {
     const rows = await db(TABLES.SYSTEM_CONFIGS).select('*');
     const newCache = {};
     rows.forEach(row => {
+      const effectiveRaw = isEncryptedConfigKey(row.config_key)
+        ? decryptIfEncrypted(row.config_value)
+        : row.config_value;
       newCache[row.config_key] = {
-        value: parseValue(row.config_value, row.data_type),
+        value: parseValue(effectiveRaw, row.data_type),
         dataType: row.data_type,
         group: row.group_name
       };
@@ -130,12 +140,13 @@ const writeConfig = async (key, resolveValue, updatedBy) => withTransaction(asyn
     const isJson = isObject || (typeof stringValue === 'string' && (stringValue.startsWith('{') || stringValue.startsWith('[')));
     const dataType = isJson ? 'JSON' : 'STRING';
     const normalizedValue = typeof stringValue === 'string' ? stringValue : JSON.stringify(stringValue);
+    const storedValue = isEncryptedConfigKey(key) ? encryptForStorage(normalizedValue) : normalizedValue;
     const isAdobeTopic = key === ADOBE_TOPIC_KEY;
     const group = isAdobeTopic ? ADOBE_TOPIC_DEFAULT.group_name : 'OTP_PORTAL';
     const [inserted] = await trx(TABLES.SYSTEM_CONFIGS)
       .insert({
         config_key: key,
-        config_value: normalizedValue,
+        config_value: storedValue,
         data_type: dataType,
         group_name: group,
         description: isAdobeTopic ? ADOBE_TOPIC_DEFAULT.description : 'Cấu hình tự động khởi tạo: ' + key,
@@ -151,16 +162,19 @@ const writeConfig = async (key, resolveValue, updatedBy) => withTransaction(asyn
   }
 
   const normalizedValue = validateValue(key, stringValue, existing.data_type);
-  const oldValueParsed = parseValue(existing.config_value, existing.data_type);
+  const encryptedKey = isEncryptedConfigKey(key);
+  const storedValue = encryptedKey ? encryptForStorage(normalizedValue) : normalizedValue;
+  const oldPlainRaw = encryptedKey ? decryptIfEncrypted(existing.config_value) : existing.config_value;
+  const oldValueParsed = parseValue(oldPlainRaw, existing.data_type);
   const newValueParsed = parseValue(normalizedValue, existing.data_type);
   const changes = {
-    config_value: { old: oldValueParsed, new: newValueParsed },
+    config_value: encryptedKey ? { old: "[REDACTED]", new: "[REDACTED]" } : { old: oldValueParsed, new: newValueParsed },
     updated_by: { old: existing.updated_by, new: updatedBy },
   };
 
   const [updated] = await trx(TABLES.SYSTEM_CONFIGS)
     .where({ config_key: key })
-    .update({ config_value: normalizedValue, updated_at: trx.fn.now(), updated_by: updatedBy })
+    .update({ config_value: storedValue, updated_at: trx.fn.now(), updated_by: updatedBy })
     .returning("*");
 
   await publishEventInTrx(trx, {
@@ -168,13 +182,18 @@ const writeConfig = async (key, resolveValue, updatedBy) => withTransaction(asyn
     aggregateType: "SYSTEM_CONFIG",
     aggregateId: updated.id || key,
     action: "UPDATE",
-    beforeState: existing,
-    afterState: updated,
+    beforeState: encryptedKey ? { ...existing, config_value: "[REDACTED]" } : existing,
+    afterState: encryptedKey ? { ...updated, config_value: "[REDACTED]" } : updated,
     changedFields: changes,
     actorType: "ADMIN",
     actorId: updatedBy,
     source: "SYSTEM_CONFIG",
-    payload: { key, old_value: oldValueParsed, new_value: newValueParsed, updated_by: updatedBy },
+    payload: {
+      key,
+      old_value: encryptedKey ? "[REDACTED]" : oldValueParsed,
+      new_value: encryptedKey ? "[REDACTED]" : newValueParsed,
+      updated_by: updatedBy,
+    },
   });
 
   trx.afterCommit(() => {
@@ -282,17 +301,22 @@ const getAllConfigs = async () => {
   if (!rows.some((row) => row.config_key === ADOBE_TOPIC_KEY)) {
     rows.push(ADOBE_TOPIC_DEFAULT);
   }
-  return rows.map(r => ({
-    id: r.id,
-    config_key: r.config_key,
-    config_value: parseValue(r.config_value, r.data_type),
-    raw_value: r.config_value,
-    data_type: r.data_type,
-    description: r.description,
-    group_name: r.group_name,
-    updated_at: r.updated_at,
-    updated_by: r.updated_by
-  }));
+  return rows.map(r => {
+    const effectiveRaw = isEncryptedConfigKey(r.config_key)
+      ? decryptIfEncrypted(r.config_value)
+      : r.config_value;
+    return {
+      id: r.id,
+      config_key: r.config_key,
+      config_value: parseValue(effectiveRaw, r.data_type),
+      raw_value: effectiveRaw,
+      data_type: r.data_type,
+      description: r.description,
+      group_name: r.group_name,
+      updated_at: r.updated_at,
+      updated_by: r.updated_by
+    };
+  });
 };
 
 /**

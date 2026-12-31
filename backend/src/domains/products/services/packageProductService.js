@@ -1,5 +1,6 @@
 const { excludeLegacyPurchases } = require("@/domains/orders/services/orderStorage");
 const { db, TABLES, COLS, withTransaction } = require("@/db");
+const { decryptIfEncrypted } = require("@/utils/secretCipher");
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
 const { getVietnamDateString } = require("@/utils/time");
@@ -513,12 +514,12 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
           variantTags: r.variant_tags,
           tagIds: sourceTags.map((t) => t.id),
           resources: sourceResources,
-          password: r.password || null,
-          twoFa: r.two_fa || null,
+          password: decryptIfEncrypted(r.password) || null,
+          twoFa: decryptIfEncrypted(r.two_fa) || null,
           backupEmail: r.backup_email || null,
           storageAccountInfo: r.storage_account_info || null,
-          storagePassword: r.storage_password || null,
-          storageTwoFa: r.storage_two_fa || null,
+          storagePassword: decryptIfEncrypted(r.storage_password) || null,
+          storageTwoFa: decryptIfEncrypted(r.storage_two_fa) || null,
           storageBackupEmail: r.storage_backup_email || null,
           storageTotal: resourceState ? (capacityLimit == null ? null : String(capacityLimit)) : r.storage_total || null,
           capacityLimit: capacityLimit || null,

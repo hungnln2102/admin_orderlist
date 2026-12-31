@@ -1,11 +1,14 @@
 const activationKeyService = require("../services/activationKeyService");
+const { getClientErrorMessage } = require("@/utils/clientError");
 
 const getActivationKeys = async (req, res) => {
   try {
     const result = await activationKeyService.listActivationKeys(req.query);
     return res.json({ success: true, ...result });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message, message: "Lỗi tải danh sách mã kích hoạt" });
+    console.error("[ActivationKey] listActivationKeys failed:", err);
+    const message = getClientErrorMessage(err, "Lỗi tải danh sách mã kích hoạt.");
+    return res.status(500).json({ success: false, error: message, message });
   }
 };
 
@@ -14,7 +17,8 @@ const getEligibleOrders = async (req, res) => {
     const data = await activationKeyService.listEligibleOrders(req.query);
     return res.set("Cache-Control", "no-store").json({ data });
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể tải danh sách đơn đủ điều kiện.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 
@@ -28,7 +32,8 @@ const createActivationKeys = async (req, res) => {
       message: `Đã tạo thành công ${items.length} mã kích hoạt!`,
     });
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể tạo mã kích hoạt.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 
@@ -43,7 +48,8 @@ const revokeActivationKey = async (req, res) => {
       message: `Đã thu hồi mã key #${id} thành công!`,
     });
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể thu hồi mã key.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 
@@ -53,7 +59,8 @@ const deleteActivationKey = async (req, res) => {
     const result = await activationKeyService.deleteActivationKey(id);
     return res.json(result);
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể xóa mã key.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 
@@ -64,10 +71,11 @@ const publicActivateKey = async (req, res) => {
     const result = await activationKeyService.activateKeyWithTransaction({ keyCode, customerInfo });
     return res.json(result);
   } catch (err) {
+    const message = getClientErrorMessage(err, "Lỗi khi kích hoạt mã key.");
     return res.status(400).json({
       success: false,
-      error: err.message,
-      message: err.message || "Lỗi khi kích hoạt mã key.",
+      error: message,
+      message,
     });
   }
 };
@@ -77,7 +85,9 @@ const getActivationKeyRules = async (_req, res) => {
     const rules = await activationKeyService.listActivationKeyRules();
     return res.json({ success: true, data: rules });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message, message: "Lỗi tải danh sách cấu hình cấp key" });
+    console.error("[ActivationKey] listActivationKeyRules failed:", err);
+    const message = getClientErrorMessage(err, "Lỗi tải danh sách cấu hình cấp key.");
+    return res.status(500).json({ success: false, error: message, message });
   }
 };
 
@@ -86,7 +96,8 @@ const saveActivationKeyRule = async (req, res) => {
     const rule = await activationKeyService.saveActivationKeyRule(req.body, req.params.id);
     return res.status(201).json({ success: true, data: rule, message: "Đã lưu cấu hình cấp key thành công!" });
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể lưu cấu hình cấp key.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 
@@ -96,7 +107,8 @@ const toggleActivationKeyRule = async (req, res) => {
     const rule = await activationKeyService.toggleActivationKeyRule(id);
     return res.json({ success: true, data: rule, message: "Đã đổi trạng thái cấu hình!" });
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể đổi trạng thái cấu hình.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 
@@ -106,7 +118,8 @@ const deleteActivationKeyRule = async (req, res) => {
     const result = await activationKeyService.deleteActivationKeyRule(id);
     return res.json(result);
   } catch (err) {
-    return res.status(400).json({ success: false, error: err.message, message: err.message });
+    const message = getClientErrorMessage(err, "Không thể xóa cấu hình cấp key.");
+    return res.status(400).json({ success: false, error: message, message });
   }
 };
 

@@ -9,10 +9,8 @@ import {
   Eye,
   EyeOff,
   Coins,
-  Activity,
   Zap,
   Save,
-  Radio,
 } from "lucide-react";
 import { ToggleSwitch, CustomSelect, CurrencyInputVN } from "@/shared/components";
 
@@ -236,298 +234,328 @@ export const BinanceProviderTab: React.FC<BinanceProviderTabProps> = ({ onShowTo
   const fmtVnd = (v?: number) =>
     new Intl.NumberFormat("vi-VN").format(Math.round(Number(v || 0))) + " ₫";
 
-  const statusBadge =
-    workerState === "IDLE" || workerState === "POLLING"
-      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-      : workerState === "ERROR"
-      ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
-      : "bg-slate-800 text-slate-400 border-slate-700";
+  const isOnline = workerState === "IDLE" || workerState === "POLLING";
 
   return (
-    <div className="p-6 bg-slate-900/70 rounded-2xl border border-amber-500/25 space-y-5 shadow-xl">
+    <div className="rounded-2xl bg-[#111C31] border border-sky-400/[0.16] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-amber-500/15 text-amber-400 rounded-xl border border-amber-500/30">
-            <Coins className="w-5 h-5" />
+      <div className="px-4 py-3.5 bg-[#0B1324] border-b border-sky-400/[0.12] flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+            <Coins className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-white tracking-wide font-mono">
-                binance_Provider
-              </h3>
-              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${statusBadge}`}>
-                <Radio className="w-3 h-3" />
-                <span>{workerState}</span>
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Provider riêng cho nạp/rút USDT On-chain Binance (biến động ra vào như VPBank), quy đổi tỷ giá online và tự động khớp đơn hàng.
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-white truncate">
+              Binance Pay / API Provider
+            </h3>
+            <p className="text-[11px] text-slate-400 truncate">
+              Đồng bộ nạp/rút USDT On-chain (API Read-Only)
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end md:self-center">
-          <button
-            type="button"
-            onClick={() => fetchConfig()}
-            disabled={loading}
-            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Tải lại</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleSyncNow}
-            disabled={syncing || (!hasApiKey && !apiKey.trim())}
-            className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {syncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-            <span>Quét nạp/rút ngay</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Live Online Rate + Worker Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-semibold text-slate-400">
-              Tỷ giá quy đổi online ({rateInfo?.source || rateSource})
-            </div>
-            <div className="text-lg font-extrabold text-amber-300 font-mono mt-0.5">
-              {rateInfo ? `1 USDT = ${fmtVnd(rateInfo.effectiveRate)}` : "Đang tải tỷ giá..."}
-            </div>
-            {rateInfo && (
-              <div className="text-[10.5px] text-slate-500 mt-0.5">
-                Giá gốc: {fmtVnd(rateInfo.baseRate)} {rateInfo.spreadVnd !== 0 ? `(${rateInfo.spreadVnd > 0 ? "+" : ""}${fmtVnd(rateInfo.spreadVnd)} spread)` : ""}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => fetchRate(true)}
-            disabled={loadingRate}
-            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingRate ? "animate-spin" : ""}`} />
-            <span>Cập nhật giá</span>
-          </button>
-        </div>
-
-        <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-col justify-center gap-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
-            <Activity className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Trạng thái đồng bộ gần nhất</span>
-          </div>
-          <div className="text-xs text-slate-400">
-            {lastSuccessAt
-              ? `Thành công lúc ${new Date(lastSuccessAt).toLocaleString("vi-VN")}`
-              : "Chưa có lượt đồng bộ nào."}
-          </div>
-          {lastSyncedSummary && (
-            <div className="text-[11px] text-cyan-300/90 font-mono">
-              Vào: +{lastSyncedSummary.inboundApplied || 0} ({lastSyncedSummary.inboundMatched || 0} khớp đơn) · Ra: -{lastSyncedSummary.outboundApplied || 0}
-            </div>
-          )}
-          {lastErrorMessage && (
-            <div className="text-[11px] text-rose-400 truncate" title={lastErrorMessage}>
-              Lỗi gần nhất: {lastErrorMessage}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Credentials Form */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-            <span>Binance API Key (Read-Only)</span>
-            {hasApiKey && (
-              <span className="text-[10px] font-mono text-emerald-400">Đã lưu: {apiKeyMasked}</span>
-            )}
-          </label>
-          <div className="relative">
-            <Key className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={hasApiKey ? "Để trống để giữ nguyên API Key cũ" : "Nhập API Key Binance"}
-              className="w-full pl-9 pr-10 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-amber-500"
-            />
+        <div className="flex items-center gap-2 shrink-0">
+          {rateInfo && (
             <button
               type="button"
-              onClick={() => setShowKey((v) => !v)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+              onClick={() => fetchRate(true)}
+              disabled={loadingRate}
+              title={`Tỷ giá online (${rateInfo.source}) — Bấm để làm mới`}
+              className="px-2 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/30 text-[10.5px] font-bold font-mono inline-flex items-center gap-1 cursor-pointer"
             >
-              {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <span>{fmtVnd(rateInfo.effectiveRate)}</span>
+              <RefreshCw className={`w-2.5 h-2.5 ${loadingRate ? "animate-spin" : ""}`} />
             </button>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-            <span>Binance Secret Key</span>
-            {hasApiSecret && (
-              <span className="text-[10px] font-mono text-emerald-400">Đã mã hóa AES-256-GCM</span>
-            )}
-          </label>
-          <div className="relative">
-            <ShieldCheck className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type={showSecret ? "text" : "password"}
-              value={apiSecret}
-              onChange={(e) => setApiSecret(e.target.value)}
-              placeholder={hasApiSecret ? "Để trống để giữ nguyên Secret Key cũ" : "Nhập Secret Key Binance"}
-              className="w-full pl-9 pr-10 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-amber-500"
+          )}
+          <span
+            className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1.5 ${
+              isOnline
+                ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                : workerState === "ERROR"
+                  ? "bg-rose-500/15 text-rose-300 border-rose-400/30"
+                  : "bg-slate-800/80 text-slate-400 border-slate-700"
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isOnline
+                  ? "bg-emerald-400 animate-pulse"
+                  : workerState === "ERROR"
+                    ? "bg-rose-400"
+                    : "bg-slate-500"
+              }`}
             />
-            <button
-              type="button"
-              onClick={() => setShowSecret((v) => !v)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-            >
-              {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Rate & Polling Settings */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 block">Nguồn tỷ giá online</label>
-          <CustomSelect
-            value={rateSource}
-            onChange={(val) => setRateSource(val as RateSource)}
-            size="sm"
-            accent="amber"
-            searchable={false}
-            options={[
-              { value: "BINANCE_P2P", label: "Binance P2P (Khuyên dùng)" },
-              { value: "COINGECKO", label: "CoinGecko Online" },
-              { value: "FIXED", label: "Tỷ giá cố định (Hệ thống)" },
-            ]}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 block">Biên độ cộng thêm (VNĐ)</label>
-          <CurrencyInputVN
-            value={rateSpreadVnd}
-            onChange={setRateSpreadVnd}
-            accentColor="amber"
-            suffix="VNĐ"
-            placeholder="0"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 block">Lọc mạng On-chain</label>
-          <CustomSelect
-            value={networkFilter}
-            onChange={setNetworkFilter}
-            size="sm"
-            accent="amber"
-            searchable={false}
-            options={[
-              { value: "", label: "Tất cả mạng" },
-              { value: "TRX", label: "TRX (TRC20)" },
-              { value: "BSC", label: "BSC (BEP20)" },
-              { value: "ETH", label: "ETH (ERC20)" },
-              { value: "APT", label: "APT (Aptos)" },
-              { value: "SOL", label: "SOL (Solana)" },
-            ]}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 block">Chu kỳ quét (giây)</label>
-          <input
-            type="number"
-            min={10}
-            max={300}
-            value={pollIntervalSeconds}
-            onChange={(e) => setPollIntervalSeconds(Math.max(10, Math.min(300, Number(e.target.value) || 20)))}
-            className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-amber-500"
-          />
-        </div>
-      </div>
-
-      {/* Toggles */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-        <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3">
+            {workerState || "STOPPED"}
+          </span>
           <ToggleSwitch
             checked={isActive}
             onChange={setIsActive}
             variant="emerald"
-            size="md"
-            label="Kích hoạt binance_Provider"
-            description="Tự động quét nạp/rút USDT và khớp đơn thanh toán"
+            size="sm"
           />
-        </div>
-        <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3">
-          <ToggleSwitch
-            checked={recordOutbound}
-            onChange={setRecordOutbound}
-            variant="amber"
-            size="md"
-            label="Ghi nhận biến động tiền ra (OUT)"
-            description="Lưu biên lai & trừ ví USDT khi có lệnh rút khỏi Binance"
-          />
+          <button
+            type="button"
+            onClick={() => fetchConfig()}
+            disabled={loading}
+            title="Tải lại cấu hình"
+            className="p-1.5 rounded-lg bg-[#111C31] hover:bg-[#162440] text-slate-300 border border-sky-400/20 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-sky-400" : ""}`} />
+          </button>
         </div>
       </div>
 
-      {/* Test Result Banner */}
-      {testResult && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
-            testResult.isReadOnlySafe
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
-              : "bg-amber-500/10 border-amber-500/30 text-amber-200"
-          }`}
-        >
-          {testResult.isReadOnlySafe ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          ) : (
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          )}
+      {/* Body */}
+      <div className="p-4 space-y-3.5 flex-1">
+        {/* Hàng 1: API Key & Secret */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="space-y-1">
-            <div className="font-bold">
-              Kết nối Binance thành công ({testResult.latencyMs}ms) · Read-Only:{" "}
-              {testResult.enableReading ? "Có" : "Không"} · Khóa IP:{" "}
-              {testResult.ipRestrict ? "Đã bật" : "Chưa giới hạn IP"}
+            <label className="text-[11px] font-bold text-slate-300 flex items-center justify-between gap-1">
+              <span>Binance API Key</span>
+              {hasApiKey && (
+                <span className="text-[10px] font-mono text-emerald-300 truncate max-w-[110px]">
+                  {apiKeyMasked || "Đã lưu"}
+                </span>
+              )}
+            </label>
+            <div className="relative">
+              <Key className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type={showKey ? "text" : "password"}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={hasApiKey ? "Giữ nguyên Key cũ" : "Nhập API Key"}
+                className="input-m2 w-full pl-9 pr-8 py-2 rounded-xl text-xs font-mono text-slate-100 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                tabIndex={-1}
+              >
+                {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
             </div>
-            {testResult.riskyPermissions.length > 0 && (
-              <div className="text-amber-300">
-                Cảnh báo: Key đang bật quyền nhạy cảm ({testResult.riskyPermissions.join(", ")}). Bạn nên tắt các quyền này trên Binance, chỉ giữ Enable Reading!
-              </div>
-            )}
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-slate-300 flex items-center justify-between gap-1">
+              <span>Binance Secret Key</span>
+              {hasApiSecret && (
+                <span className="text-[10px] font-semibold text-emerald-300">✓ Đã mã hóa</span>
+              )}
+            </label>
+            <div className="relative">
+              <ShieldCheck className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type={showSecret ? "text" : "password"}
+                value={apiSecret}
+                onChange={(e) => setApiSecret(e.target.value)}
+                placeholder={hasApiSecret ? "Giữ nguyên Secret cũ" : "Nhập Secret Key"}
+                className="input-m2 w-full pl-9 pr-8 py-2 rounded-xl text-xs font-mono text-slate-100 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowSecret((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                tabIndex={-1}
+              >
+                {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
-      )}
 
-      {/* Actions Footer */}
-      <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-800/80">
-        <button
-          type="button"
-          onClick={handleTestConnection}
-          disabled={testing}
-          className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold border border-slate-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-        >
-          {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-          <span>Kiểm tra kết nối API</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold shadow-lg shadow-amber-950/40 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          <span>Lưu Cấu Hình binance_Provider</span>
-        </button>
+        {/* Hàng 2: Nguồn tỷ giá & Spread */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-slate-300 block">Nguồn tỷ giá USDT</label>
+            <CustomSelect
+              value={rateSource}
+              onChange={(val) => setRateSource(val as RateSource)}
+              size="sm"
+              accent="amber"
+              searchable={false}
+              options={[
+                { value: "BINANCE_P2P", label: "Binance P2P (Khuyên dùng)" },
+                { value: "COINGECKO", label: "CoinGecko Online" },
+                { value: "FIXED", label: "Tỷ giá cố định (Hệ thống)" },
+              ]}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-slate-300 block">
+              Biên độ cộng thêm (Spread VNĐ)
+            </label>
+            <CurrencyInputVN
+              value={rateSpreadVnd}
+              onChange={setRateSpreadVnd}
+              accentColor="amber"
+              suffix="VNĐ"
+              placeholder="0"
+            />
+          </div>
+        </div>
+
+        {/* Hàng 3: Chu kỳ quét, Lọc mạng, Ghi tiền ra */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div className="sm:col-span-3 space-y-1">
+            <label className="text-[11px] font-bold text-slate-300 block">Quét (giây)</label>
+            <input
+              type="number"
+              min={10}
+              max={300}
+              value={pollIntervalSeconds}
+              onChange={(e) =>
+                setPollIntervalSeconds(Math.max(10, Math.min(300, Number(e.target.value) || 20)))
+              }
+              className="input-m2 w-full px-2.5 py-2 rounded-xl text-xs font-mono text-slate-100"
+            />
+          </div>
+
+          <div className="sm:col-span-5 space-y-1">
+            <label className="text-[11px] font-bold text-slate-300 block">Lọc mạng On-chain</label>
+            <CustomSelect
+              value={networkFilter}
+              onChange={setNetworkFilter}
+              size="sm"
+              accent="amber"
+              searchable={false}
+              options={[
+                { value: "", label: "Tất cả mạng" },
+                { value: "TRX", label: "TRX (TRC20)" },
+                { value: "BSC", label: "BSC (BEP20)" },
+                { value: "ETH", label: "ETH (ERC20)" },
+                { value: "APT", label: "APT (Aptos)" },
+                { value: "SOL", label: "SOL (Solana)" },
+              ]}
+            />
+          </div>
+
+          <div className="sm:col-span-4 space-y-1">
+            <label className="text-[11px] font-bold text-slate-300 block">Ghi tiền ra (OUT)</label>
+            <div className="h-[34px] px-2.5 rounded-xl bg-[#070C17] border border-sky-400/20 flex items-center justify-between">
+              <span className="text-[11.5px] font-semibold text-slate-300">
+                {recordOutbound ? "Bật" : "Tắt"}
+              </span>
+              <ToggleSwitch
+                checked={recordOutbound}
+                onChange={setRecordOutbound}
+                variant="amber"
+                size="sm"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Lưu ý bảo mật gọn */}
+        <div className="rounded-xl bg-[#070C17]/80 border border-sky-400/[0.12] px-3 py-2 text-[11px] text-slate-400">
+          Chỉ cấp quyền <strong className="text-emerald-300">Enable Reading</strong> cho API Key trên Binance, tuyệt đối không bật quyền rút tiền.
+        </div>
+
+        {/* Test Result & Error */}
+        {testResult && (
+          <div
+            className={`p-2.5 rounded-xl border text-[11.5px] flex items-start gap-2 ${
+              testResult.isReadOnlySafe
+                ? "bg-emerald-500/10 border-emerald-400/30 text-emerald-200"
+                : "bg-amber-500/10 border-amber-400/30 text-amber-200"
+            }`}
+          >
+            {testResult.isReadOnlySafe ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-semibold">
+                Kết nối OK ({testResult.latencyMs}ms) · Read-Only:{" "}
+                {testResult.enableReading ? "Có" : "Không"} · Khóa IP:{" "}
+                {testResult.ipRestrict ? "Bật" : "Chưa bật"}
+              </div>
+              {testResult.riskyPermissions.length > 0 && (
+                <div className="text-amber-300 text-[10.5px]">
+                  Cảnh báo quyền nhạy cảm: {testResult.riskyPermissions.join(", ")}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {lastErrorMessage && (
+          <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/25 text-[11px] text-rose-300 flex items-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="truncate" title={lastErrorMessage}>
+              Lỗi gần nhất: <strong>{lastErrorMessage}</strong>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="px-4 py-3 bg-[#0B1324] border-t border-sky-400/[0.10] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="text-[11px] text-slate-400 min-w-0">
+          {lastSuccessAt ? (
+            <span>
+              Đồng bộ:{" "}
+              <strong className="text-slate-200 font-mono">
+                {new Date(lastSuccessAt).toLocaleString("vi-VN")}
+              </strong>
+              {lastSyncedSummary && (
+                <span className="text-sky-300 font-mono ml-1.5">
+                  (+{lastSyncedSummary.inboundApplied || 0} / -{lastSyncedSummary.outboundApplied || 0})
+                </span>
+              )}
+            </span>
+          ) : (
+            <span>Chưa có lượt đồng bộ</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleTestConnection}
+            disabled={testing}
+            className="px-3 py-1.5 rounded-xl bg-[#111C31] hover:bg-[#162440] text-slate-200 border border-sky-400/20 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {testing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+            )}
+            <span>Kiểm tra</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSyncNow}
+            disabled={syncing || (!hasApiKey && !apiKey.trim())}
+            className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {syncing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Zap className="w-3.5 h-3.5" />
+            )}
+            <span>Đồng bộ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="btn-3d-primary px-4 py-1.5 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {saving ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>Lưu cấu hình</span>
+          </button>
+        </div>
       </div>
     </div>
   );

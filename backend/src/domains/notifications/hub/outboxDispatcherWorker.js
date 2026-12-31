@@ -154,7 +154,7 @@ async function processOutboxItem(item) {
     if (errMsg.includes("429") || errMsg.includes("Too Many Requests")) {
       const match = errMsg.match(/retry after (\d+)/i) || errMsg.match(/"retry_after":\s*(\d+)/i);
       if (match && match[1]) {
-        retryDelaySec = Number(match[1]);
+        retryDelaySec = Math.min(3600, Math.max(1, Number(match[1]) || 30));
       }
     } else {
       // Exponential Backoff: 15s, 30s, 60s, 120s, 240s
@@ -175,15 +175,16 @@ async function processOutboxItem(item) {
           updated_at: db.fn.now(),
         });
     } else {
+      const safeDelaySec = Math.min(3600, Math.max(1, Math.trunc(Number(retryDelaySec)) || 15));
       await db.raw(`
         UPDATE ${TABLES.NOTIFICATIONS_OUTBOX}
         SET status = 'PENDING',
             retry_count = ?,
-            next_retry_at = NOW() + INTERVAL '${retryDelaySec} seconds',
+            next_retry_at = NOW() + make_interval(secs => ?),
             last_error = ?,
             updated_at = NOW()
         WHERE id = ?
-      `, [newRetryCount, errMsg, item.id]);
+      `, [newRetryCount, safeDelaySec, errMsg, item.id]);
     }
 
     return { success: false, error: errMsg, retryAfterSec: retryDelaySec };
@@ -200,7 +201,7 @@ let lastRecoveryTime = 0;
  * @returns {Promise<number>} Số lượng bản ghi được phục hồi
  */
 async function recoverStaleProcessing(staleTimeoutMinutes = 5) {
-  const safeMinutes = Math.max(1, Number(staleTimeoutMinutes) || 5);
+  const safeMinutes = Math.min(1440, Math.max(1, Math.trunc(Number(staleTimeoutMinutes)) || 5));
   const result = await db.raw(`
     UPDATE ${TABLES.NOTIFICATIONS_OUTBOX}
     SET status = 'PENDING',
@@ -209,9 +210,9 @@ async function recoverStaleProcessing(staleTimeoutMinutes = 5) {
         last_error = 'RECOVERED_FROM_STALE_PROCESSING',
         updated_at = NOW()
     WHERE status = 'PROCESSING'
-      AND updated_at < NOW() - INTERVAL '${safeMinutes} minutes'
+      AND updated_at < NOW() - make_interval(mins => ?)
     RETURNING id
-  `);
+  `, [safeMinutes]);
   const count = result?.rowCount || result?.rows?.length || 0;
   if (count > 0) {
     console.warn(`[OutboxDispatcherWorker] ⚠️ Đã phục hồi ${count} bản ghi PROCESSING bị kẹt về PENDING.`);

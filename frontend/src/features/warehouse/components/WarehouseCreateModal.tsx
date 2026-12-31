@@ -1,10 +1,6 @@
-import { WarehouseTagEditor } from "./WarehouseTagEditor";
-import { SlotProviderControls } from "./SlotProviderControls";
-import { CustomSelect, DateInputVN, ToggleSwitch } from "@/shared/components";
 import React, { useState } from "react";
 import {
   Archive,
-  X,
   RefreshCw,
   CheckCircle2,
   Boxes,
@@ -18,11 +14,22 @@ import {
   Calendar,
 } from "lucide-react";
 import {
+  BaseModal,
+  CustomSelect,
+  DateInputVN,
+  FormSection,
+  IconPedestal,
+  QuickDateAddButtons,
+  ToggleSwitch,
+} from "@/shared/components";
+import {
   WarehouseAccountFormData,
   ServiceNameCategoryItem,
   WarehouseAccountItem,
 } from "../types";
 import { useNotification } from "@/shared/context/NotificationContext";
+import { WarehouseTagEditor } from "./WarehouseTagEditor";
+import { SlotProviderControls } from "./SlotProviderControls";
 
 interface WarehouseCreateModalProps {
   open: boolean;
@@ -47,12 +54,19 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [syncInfo, setSyncInfo] = useState<string | null>(null);
 
-  if (!open) return null;
-
   const productNames = [...new Set(catalogItems.map((item) => item.name))];
 
+  const handleAddDays = (days: number) => {
+    const baseDate = formData.expiresAt ? new Date(formData.expiresAt) : new Date();
+    const d = isNaN(baseDate.getTime()) ? new Date() : baseDate;
+    d.setDate(d.getDate() + days);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    onFormChange({ ...formData, expiresAt: `${yyyy}-${mm}-${dd}` });
+  };
 
-  // 1. Đồng bộ ngày hết hạn từ đơn nhập MAVN theo email (TUYỆT ĐỐI KHÔNG LƯU id_order)
+  // Đồng bộ ngày hết hạn từ đơn nhập MAVN theo email (TUYỆT ĐỐI KHÔNG LƯU id_order)
   const handleSyncOrderDate = async () => {
     const emailToSearch = String(formData.account || "").trim();
     if (!emailToSearch) {
@@ -63,22 +77,29 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
     try {
       setSyncing(true);
       setSyncInfo(null);
-      const res = await fetch(`/api/warehouse/sync-order-date?email=${encodeURIComponent(emailToSearch)}`);
+      const res = await fetch(
+        `/api/warehouse/sync-order-date?email=${encodeURIComponent(emailToSearch)}`
+      );
       const json = await res.json();
 
       if (!res.ok || !json.found) {
-        notify.warning(json.message || "Không tìm thấy đơn hàng nhập MAVN nào chứa email này.", "Chưa Khớp Đơn");
+        notify.warning(
+          json.message || "Không tìm thấy đơn hàng nhập MAVN nào chứa email này.",
+          "Chưa Khớp Đơn"
+        );
         return;
       }
 
-      // Tự động điền ngày hết hạn
       if (json.expiredAt) {
         onFormChange({
           ...formData,
           expiresAt: json.expiredAt,
         });
-        setSyncInfo(`Đã tìm thấy đơn nhập #${json.orderCode} (Hạn: ${json.expiredAt})`);
-        notify.success(`Đã tự động điền ngày hết hạn: ${json.expiredAt}`, "Đồng Bộ Thành Công");
+        setSyncInfo(`Đơn nhập #${json.orderCode} (Hạn: ${json.expiredAt})`);
+        notify.success(
+          `Đã tự động điền ngày hết hạn: ${json.expiredAt}`,
+          "Đồng Bộ Thành Công"
+        );
       }
     } catch (err: any) {
       console.error("[WarehouseCreateModal] Lỗi đồng bộ ngày:", err);
@@ -88,391 +109,367 @@ export const WarehouseCreateModal: React.FC<WarehouseCreateModalProps> = ({
     }
   };
 
+  const isSubmitDisabled =
+    !formData.serviceName ||
+    (productNames.length > 0 && !productNames.includes(formData.serviceName));
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
-      <div className="w-full max-w-5xl xl:max-w-6xl max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-900/95 border border-cyan-500/30 shadow-2xl shadow-cyan-500/10 p-5 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150 text-slate-200">
-        {/* MODAL HEADER */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 shadow-inner shrink-0">
-              <Archive className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
-                <span>Thêm Tài Khoản Kho Mới</span>
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Nhập thông tin tài khoản kho, cấu hình cổng giải OTP và thiết lập gói liên kết tự động
-              </p>
-            </div>
-          </div>
+    <BaseModal
+      isOpen={open}
+      onClose={onClose}
+      size="5xl"
+      title="Thêm Tài Khoản Kho Mới"
+      subtitle="Nhập thông tin tài khoản kho, cấu hình cổng giải OTP và thiết lập gói liên kết tự động"
+      icon={<IconPedestal icon={Archive} accent="sky" size="md" />}
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.045] hover:bg-white/[0.09] border border-white/10 text-slate-300 transition cursor-pointer"
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* MODAL BODY - BỐ CỤC NGANG 2 CỘT */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs sm:text-sm">
-          {/* CỘT TRÁI (6/12): THÔNG TIN ĐĂNG NHẬP & BẢO MẬT OTP */}
-          <div className="lg:col-span-6 space-y-4">
-            {/* KHỐI 1: THÔNG TIN ĐĂNG NHẬP CƠ BẢN */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-3.5 shadow-inner">
-              <div className="flex items-center gap-2 border-b border-white/5 pb-2.5">
-                <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400 border border-indigo-500/20">
-                  <Mail className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-bold text-indigo-200 tracking-wide uppercase">
-                  Thông Tin Tài Khoản Kho
-                </span>
-              </div>
-
-              {/* Ô Email Tài Khoản Kho & Nút Đồng Bộ Đơn Nhập */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Email Tài Khoản Kho (*)</span>
-                  </label>
-                  {syncInfo && (
-                    <span className="text-[11px] text-emerald-400 font-mono font-medium flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>{syncInfo}</span>
-                    </span>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Ví dụ: fs.context.5381@colegiomontealto.us"
-                    value={formData.account}
-                    onChange={(e) => {
-                      onFormChange({ ...formData, account: e.target.value });
-                      if (syncInfo) setSyncInfo(null);
-                    }}
-                    className="flex-1 px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-blue-500 font-mono text-xs transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSyncOrderDate}
-                    disabled={syncing || !String(formData.account || "").trim()}
-                    className="px-3.5 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 whitespace-nowrap shadow-md shadow-amber-900/30 active:scale-95 disabled:opacity-50 cursor-pointer transition-all shrink-0"
-                    title="Dò tìm đơn hàng nhập MAVN trong hệ thống để tự động điền ngày hết hạn"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 text-white ${syncing ? "animate-spin" : ""}`} />
-                    <span>{syncing ? "Đang dò..." : "Đồng Bộ Đơn Nhập"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Mật khẩu & Mã 2FA */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Mật Khẩu</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Nhập mật khẩu..."
-                    value={formData.password}
-                    onChange={(e) => onFormChange({ ...formData, password: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-blue-500 text-xs font-mono transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Mã 2FA Secret Key</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Mã 2FA (nếu có)..."
-                    value={formData.twoFa}
-                    onChange={(e) => onFormChange({ ...formData, twoFa: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-blue-500 text-xs font-mono transition-colors"
-                  />
-                </div>
-              </div>
-
-              {/* Email Backup & Ngày Hết Hạn */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Email Backup</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Email khôi phục..."
-                    value={formData.backupEmail}
-                    onChange={(e) => onFormChange({ ...formData, backupEmail: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-blue-500 text-xs font-mono transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Ngày Hết Hạn</span>
-                  </label>
-                  <DateInputVN
-                    placeholder="dd/mm/yyyy"
-                    value={formData.expiresAt}
-                    onChange={(expiresAt) => onFormChange({ ...formData, expiresAt })}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* KHỐI 2: BẢO MẬT 2FA & CỔNG ĐIỀU PHỐI OTP */}
-            <div className="rounded-2xl border border-cyan-500/25 bg-slate-950/60 p-4 space-y-3.5 shadow-inner">
-              <div className="flex items-center gap-2 border-b border-white/5 pb-2.5">
-                <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-400 border border-cyan-500/20">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-bold text-cyan-200 tracking-wide uppercase">
-                  Bảo Mật & Cổng Điều Phối OTP
-                </span>
-              </div>
-
-              {/* Cổng Giải Mã OTP & Kiểm Tra Trạng Thái (2 Switch Trượt On/Off Song Song) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <SlotProviderControls
-                  label="Lấy OTP"
-                  enabled={formData.otpEnabled ?? false}
-                  provider={formData.providerKey || ""}
-                  onToggle={(enabled) => onFormChange({ ...formData, otpEnabled: enabled })}
-                  onProviderChange={(key) => onFormChange({ ...formData, providerKey: key })}
-                />
-                <SlotProviderControls
-                  label="Kiểm tra trạng thái"
-                  enabled={formData.statusCheckEnabled ?? false}
-                  provider={formData.statusProviderKey || ""}
-                  status
-                  onToggle={(enabled) => onFormChange({ ...formData, statusCheckEnabled: enabled })}
-                  onProviderChange={(key) => onFormChange({ ...formData, statusProviderKey: key })}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* CỘT PHẢI (6/12): SẢN PHẨM, TAG & TẠO GÓI KHO LIÊN KẾT */}
-          <div className="lg:col-span-6 space-y-4">
-            {/* KHỐI 3: PHÂN LOẠI SẢN PHẨM & TAG */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-3.5 shadow-inner">
-              <div className="flex items-center gap-2 border-b border-white/5 pb-2.5">
-                <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-400 border border-cyan-500/20">
-                  <PackageCheck className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-bold text-cyan-200 tracking-wide uppercase">
-                  Phân Loại Sản Phẩm & Gói Dịch Vụ
-                </span>
-              </div>
-
-              {/* Dropdown Sản Phẩm */}
-              <div>
-                <label htmlFor="warehouse-create-product" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Sản phẩm (*)
-                </label>
-                <CustomSelect
-                  ariaLabel="Sản phẩm"
-                  value={formData.serviceName}
-                  placeholder="Chọn sản phẩm"
-                  accent="cyan"
-                  size="sm"
-                  onChange={(selectedName) => {
-                    onFormChange({
-                      ...formData,
-                      serviceName: selectedName,
-                      category: selectedName,
-                      variantTag: "",
-                    });
-                  }}
-                  options={
-                    productNames.map((name) => ({ value: name, label: name }))
-                  }
-                />
-              </div>
-
-              {/* Danh Sách Tag */}
-              <WarehouseTagEditor key={formData.serviceName} productId={catalogItems.find((c) => c.name === formData.serviceName)?.productId} onChange={(tagIds) => onFormChange({ ...formData, tagIds })} />
-            </div>
-
-            {/* KHỐI 4: KHU VỰC TẠO GÓI KHO & TÀI KHOẢN LIÊN KẾT */}
-            <div className="rounded-2xl border border-cyan-500/25 bg-slate-950/60 p-4 space-y-3 shadow-inner">
-              {/* Toggle 1-Click: Tạo Gói Kho Cho Tài Khoản Này */}
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/90 border border-slate-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/20">
-                    <Boxes className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Tạo Gói Kho Cho Tài Khoản Này</span>
-                    <span className="text-[10px] text-slate-400 block">
-                      Tự động đưa tài khoản vào Kho Gói Sản Phẩm với các slot tương ứng
-                    </span>
-                  </div>
-                </div>
-
-                <ToggleSwitch
-                  checked={!!formData.createPackage}
-                  onChange={(checked) => onFormChange({ ...formData, createPackage: checked })}
-                  variant="cyan"
-                  size="lg"
-                />
-
-              </div>
-
-              {/* Nếu bật Tạo Gói Kho: Cho phép cấu hình tài khoản liên kết */}
-              {formData.createPackage && (
-                <div className="p-4 rounded-2xl bg-slate-900/90 border border-cyan-500/30 space-y-3.5 animate-in fade-in duration-200">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Link2 className="w-4 h-4 text-cyan-400" />
-                      <div>
-                        <span className="text-xs font-bold text-cyan-300 block">
-                          Cần tài khoản liên kết cùng gói này không?
-                        </span>
-                        <span className="text-[10px] text-slate-400 block">
-                          Áp dụng cho gói cần gắn thêm tài khoản dung lượng hoặc tài khoản chính
-                        </span>
-                      </div>
-                    </div>
-
-                    <ToggleSwitch
-                      checked={!!formData.hasLinkedAccount}
-                      onChange={(checked) =>
-                        onFormChange({
-                          ...formData,
-                          hasLinkedAccount: checked,
-                          linkedAccountRole: formData.linkedAccountRole || "storage",
-                        })
-                      }
-                      variant="cyan"
-                      size="md"
-                    />
-                  </div>
-
-                  {/* Nếu chọn CÓ tài khoản liên kết */}
-                  {formData.hasLinkedAccount && (
-                    <div className="space-y-3 pt-3 border-t border-slate-800/80">
-                      {/* BƯỚC 1: Chọn VAI TRÒ của tài khoản liên kết */}
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                          Vai Trò Của Tài Khoản Liên Kết (*)
-                        </label>
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => onFormChange({ ...formData, linkedAccountRole: "storage" })}
-                            className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                              formData.linkedAccountRole !== "main"
-                                ? "bg-cyan-500/15 border-cyan-500/50 text-cyan-300 shadow-sm shadow-cyan-500/20"
-                                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 mb-0.5">
-                              <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
-                              <span className="font-bold">TK Dung Lượng</span>
-                            </div>
-                            <span className="text-[10px] text-slate-400 block leading-tight">
-                              Tài khoản mới tạo là TK chính; TK liên kết là dung lượng
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => onFormChange({ ...formData, linkedAccountRole: "main" })}
-                            className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                              formData.linkedAccountRole === "main"
-                                ? "bg-cyan-500/15 border-cyan-500/50 text-cyan-300 shadow-sm shadow-cyan-500/20"
-                                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 mb-0.5">
-                              <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
-                              <span className="font-bold">TK Chính</span>
-                            </div>
-                            <span className="text-[10px] text-slate-400 block leading-tight">
-                              TK liên kết từ kho là TK chính; TK mới tạo là dung lượng/phụ
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* BƯỚC 2: Dropdown chọn tài khoản từ kho tồn */}
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                          Chọn Tài Khoản Từ Kho Tồn (*)
-                        </label>
-                        <CustomSelect
-                          ariaLabel="Chọn Tài Khoản Từ Kho Tồn"
-                          value={formData.linkedAccountId ? String(formData.linkedAccountId) : ""}
-                          placeholder="-- Bấm để chọn tài khoản tồn kho --"
-                          accent="cyan"
-                          size="sm"
-                          searchable
-                          onChange={(val) =>
-                            onFormChange({
-                              ...formData,
-                              linkedAccountId: val ? Number(val) : null,
-                            })
-                          }
-                          options={[
-                            { value: "", label: "-- Bấm để chọn tài khoản tồn kho --" },
-                            ...existingAccounts
-                              .filter(
-                                (acc) =>
-                                  acc.account.toLowerCase() !==
-                                  String(formData.account || "").toLowerCase().trim()
-                              )
-                              .map((acc) => ({
-                                value: String(acc.id),
-                                label: `${acc.account} (${acc.services.map((s) => s.display_name).join(", ") || "Chưa có DV"})`,
-                              })),
-                          ]}
-                        />
-                      </div>
-
-                      {/* BƯỚC 3: Dung lượng (Tùy chọn) */}
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                          Dung Lượng / Thông Tin Bổ Sung
-                        </label>
-                        <p className="text-xs text-slate-400">Tự nhận từ tag tài nguyên trên dịch vụ nguồn đã chọn. Không nhập lại tại gói kho.</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* FOOTER ACTIONS */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95"
-          >
-            Hủy Bỏ
+            Hủy bỏ
           </button>
           <button
             type="button"
             onClick={onSubmit}
-            disabled={!formData.serviceName || (productNames.length > 0 && !productNames.includes(formData.serviceName))}
-            className="px-5 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white shadow-lg shadow-blue-600/25 transition-all cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={isSubmitDisabled}
+            className="btn-3d-primary px-5 py-2 rounded-xl text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Lưu Tài Khoản
+            Lưu tài khoản
           </button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs">
+        {/* CỘT TRÁI (6/12): THÔNG TIN ĐĂNG NHẬP & BẢO MẬT OTP */}
+        <div className="lg:col-span-6 space-y-4">
+          <FormSection
+            title="1. Thông tin tài khoản kho"
+            icon={<Mail className="w-3.5 h-3.5 text-sky-400" />}
+            badge={
+              syncInfo && (
+                <span className="text-[11px] text-emerald-300 font-mono font-medium inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>{syncInfo}</span>
+                </span>
+              )
+            }
+          >
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5">
+                Email Tài Khoản Kho (*)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Ví dụ: fs.context.5381@colegiomontealto.us"
+                  value={formData.account}
+                  onChange={(e) => {
+                    onFormChange({ ...formData, account: e.target.value });
+                    if (syncInfo) setSyncInfo(null);
+                  }}
+                  className="input-m2 flex-1 px-3.5 py-2.5 rounded-xl font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleSyncOrderDate}
+                  disabled={syncing || !String(formData.account || "").trim()}
+                  className="px-3.5 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 cursor-pointer transition shrink-0"
+                  title="Dò tìm đơn hàng nhập MAVN trong hệ thống để tự động điền ngày hết hạn"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+                  <span>{syncing ? "Đang dò..." : "Đồng bộ MAVN"}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Mật khẩu</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Nhập mật khẩu..."
+                  value={formData.password}
+                  onChange={(e) => onFormChange({ ...formData, password: e.target.value })}
+                  className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Mã 2FA Secret Key</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Mã 2FA (nếu có)..."
+                  value={formData.twoFa}
+                  onChange={(e) => onFormChange({ ...formData, twoFa: e.target.value })}
+                  className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Email Backup</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Email khôi phục..."
+                  value={formData.backupEmail}
+                  onChange={(e) =>
+                    onFormChange({ ...formData, backupEmail: e.target.value })
+                  }
+                  className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1.5">
+                  <label className="font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Ngày hết hạn</span>
+                  </label>
+                  <QuickDateAddButtons
+                    onAddDays={handleAddDays}
+                    onClear={() => onFormChange({ ...formData, expiresAt: "" })}
+                    hasValue={Boolean(formData.expiresAt)}
+                  />
+                </div>
+                <DateInputVN
+                  placeholder="dd/mm/yyyy"
+                  value={formData.expiresAt}
+                  onChange={(expiresAt) => onFormChange({ ...formData, expiresAt })}
+                />
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="2. Bảo mật & Cổng điều phối OTP"
+            icon={<ShieldCheck className="w-3.5 h-3.5 text-sky-400" />}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <SlotProviderControls
+                label="Lấy OTP"
+                enabled={formData.otpEnabled ?? false}
+                provider={formData.providerKey || ""}
+                onToggle={(enabled) => onFormChange({ ...formData, otpEnabled: enabled })}
+                onProviderChange={(key) => onFormChange({ ...formData, providerKey: key })}
+              />
+              <SlotProviderControls
+                label="Kiểm tra trạng thái"
+                enabled={formData.statusCheckEnabled ?? false}
+                provider={formData.statusProviderKey || ""}
+                status
+                onToggle={(enabled) =>
+                  onFormChange({ ...formData, statusCheckEnabled: enabled })
+                }
+                onProviderChange={(key) =>
+                  onFormChange({ ...formData, statusProviderKey: key })
+                }
+              />
+            </div>
+          </FormSection>
+        </div>
+
+        {/* CỘT PHẢI (6/12): SẢN PHẨM, TAG & TẠO GÓI KHO LIÊN KẾT */}
+        <div className="lg:col-span-6 space-y-4">
+          <FormSection
+            title="3. Phân loại sản phẩm & Tag"
+            icon={<PackageCheck className="w-3.5 h-3.5 text-emerald-400" />}
+          >
+            <div>
+              <label
+                htmlFor="warehouse-create-product"
+                className="block font-semibold text-slate-300 mb-1.5"
+              >
+                Sản phẩm (*)
+              </label>
+              <CustomSelect
+                ariaLabel="Sản phẩm"
+                value={formData.serviceName}
+                placeholder="Chọn sản phẩm"
+                accent="cyan"
+                size="sm"
+                onChange={(selectedName) => {
+                  onFormChange({
+                    ...formData,
+                    serviceName: selectedName,
+                    category: selectedName,
+                    variantTag: "",
+                  });
+                }}
+                options={productNames.map((name) => ({ value: name, label: name }))}
+              />
+            </div>
+
+            <WarehouseTagEditor
+              key={formData.serviceName}
+              productId={
+                catalogItems.find((c) => c.name === formData.serviceName)?.productId
+              }
+              onChange={(tagIds) => onFormChange({ ...formData, tagIds })}
+            />
+          </FormSection>
+
+          <FormSection
+            title="4. Gói kho & Tài khoản liên kết"
+            icon={<Boxes className="w-3.5 h-3.5 text-sky-400" />}
+          >
+            <div className="flex items-center justify-between p-3 rounded-xl bg-[#091120]/80 border border-white/[0.06]">
+              <div>
+                <span className="text-xs font-bold text-white block">
+                  Tạo Gói Kho Cho Tài Khoản Này
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-0.5">
+                  Tự động đưa tài khoản vào Kho Gói Sản Phẩm với các slot tương ứng
+                </span>
+              </div>
+
+              <ToggleSwitch
+                checked={!!formData.createPackage}
+                onChange={(checked) =>
+                  onFormChange({ ...formData, createPackage: checked })
+                }
+                variant="cyan"
+                size="lg"
+              />
+            </div>
+
+            {formData.createPackage && (
+              <div className="p-3.5 rounded-xl bg-[#091120]/85 border border-sky-400/25 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Link2 className="w-4 h-4 text-sky-400 shrink-0" />
+                    <div>
+                      <span className="text-xs font-bold text-sky-200 block">
+                        Cần tài khoản liên kết cùng gói này không?
+                      </span>
+                      <span className="text-[10px] text-slate-400 block">
+                        Áp dụng cho gói cần gắn thêm tài khoản dung lượng hoặc tài khoản chính
+                      </span>
+                    </div>
+                  </div>
+
+                  <ToggleSwitch
+                    checked={!!formData.hasLinkedAccount}
+                    onChange={(checked) =>
+                      onFormChange({
+                        ...formData,
+                        hasLinkedAccount: checked,
+                        linkedAccountRole: formData.linkedAccountRole || "storage",
+                      })
+                    }
+                    variant="cyan"
+                    size="md"
+                  />
+                </div>
+
+                {formData.hasLinkedAccount && (
+                  <div className="space-y-3 pt-3 border-t border-white/[0.07]">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                        Vai trò của tài khoản liên kết (*)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onFormChange({ ...formData, linkedAccountRole: "storage" })
+                          }
+                          className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
+                            formData.linkedAccountRole !== "main"
+                              ? "bg-sky-500/15 border-sky-400/45 text-sky-200"
+                              : "bg-slate-900/70 border-white/10 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <HardDrive className="w-3.5 h-3.5 text-sky-400" />
+                            <span className="font-bold">TK Dung Lượng</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 block leading-tight">
+                            Tài khoản mới tạo là TK chính; TK liên kết là dung lượng
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onFormChange({ ...formData, linkedAccountRole: "main" })
+                          }
+                          className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
+                            formData.linkedAccountRole === "main"
+                              ? "bg-sky-500/15 border-sky-400/45 text-sky-200"
+                              : "bg-slate-900/70 border-white/10 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <UserCheck className="w-3.5 h-3.5 text-sky-400" />
+                            <span className="font-bold">TK Chính</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 block leading-tight">
+                            TK liên kết từ kho là TK chính; TK mới tạo là dung lượng/phụ
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+                        Chọn tài khoản từ kho tồn (*)
+                      </label>
+                      <CustomSelect
+                        ariaLabel="Chọn Tài Khoản Từ Kho Tồn"
+                        value={
+                          formData.linkedAccountId ? String(formData.linkedAccountId) : ""
+                        }
+                        placeholder="-- Bấm để chọn tài khoản tồn kho --"
+                        accent="cyan"
+                        size="sm"
+                        searchable
+                        onChange={(val) =>
+                          onFormChange({
+                            ...formData,
+                            linkedAccountId: val ? Number(val) : null,
+                          })
+                        }
+                        options={[
+                          { value: "", label: "-- Bấm để chọn tài khoản tồn kho --" },
+                          ...existingAccounts
+                            .filter(
+                              (acc) =>
+                                acc.account.toLowerCase() !==
+                                String(formData.account || "").toLowerCase().trim()
+                            )
+                            .map((acc) => ({
+                              value: String(acc.id),
+                              label: `${acc.account} (${
+                                acc.services.map((s) => s.display_name).join(", ") ||
+                                "Chưa có DV"
+                              })`,
+                            })),
+                        ]}
+                      />
+                    </div>
+
+                    <p className="text-[11px] text-slate-400">
+                      Dung lượng tự nhận từ tag tài nguyên trên dịch vụ nguồn đã chọn.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </FormSection>
         </div>
       </div>
-    </div>
+    </BaseModal>
   );
 };

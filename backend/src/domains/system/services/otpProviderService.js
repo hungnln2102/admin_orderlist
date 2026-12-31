@@ -83,7 +83,8 @@ async function fetch2FaFromWarehouse(queryInput, warehouseSlotId) {
     }
 
     // 3. Trích xuất Secret Key 2FA
-    let secretKey = matched.two_fa;
+    const { decryptIfEncrypted } = require("@/utils/secretCipher");
+    let secretKey = decryptIfEncrypted(matched.two_fa);
     if (!secretKey && matched.acc_note) {
       const m = matched.acc_note.match(/(?:2fa|totp|secret)[:\s]+([a-z2-7\s]{16,64})/i);
       if (m) secretKey = m[1];

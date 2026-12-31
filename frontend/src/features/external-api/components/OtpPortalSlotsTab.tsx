@@ -4,9 +4,7 @@ import {
   ShieldAlert,
   Layers,
   Sparkles,
-  Search,
   Trash2,
-  Power,
   Tv,
   KeyRound,
   Mail,
@@ -14,7 +12,6 @@ import {
   LayoutGrid,
   List,
   AlertCircle,
-  Tag,
   Clock,
   MousePointer,
   Terminal,
@@ -23,12 +20,10 @@ import {
   Copy,
   Check,
   Cpu,
-  ShieldCheck,
-  ChevronRight,
 } from "lucide-react";
 import type { PortalSlotItem } from "@/features/external-api/types";
 import type { Provider, TestState } from "@/features/external-api/hooks/useExternalApiConfig";
-import { CustomSelect } from "@/shared/components";
+import { CustomSelect, SearchInput, ToggleSwitch } from "@/shared/components";
 
 interface OtpPortalSlotsTabProps {
   slots: PortalSlotItem[];
@@ -227,16 +222,16 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
   }, [filteredSlots]);
 
   return (
-    <div className="space-y-6">
-      {/* ── Top Hero Context Banner ── */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-900/90 via-slate-900/70 to-cyan-950/30 border border-slate-800/90 backdrop-blur-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* ── Top Context Banner (sub-block-3d) ── */}
+      <div className="sub-block-3d p-4 sm:p-5 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <Layers className="w-4 h-4 text-cyan-400 animate-pulse" />
-            <h2 className="text-base font-bold text-white">
+            <Layers className="w-4 h-4 text-sky-400" />
+            <h2 className="text-sm sm:text-base font-bold text-slate-100">
               Cổng Dịch Vụ & Ô Input OTP Khách Hàng (Multi-Provider Routing)
             </h2>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-300 border border-sky-400/25">
               system.portal_slots_config
             </span>
           </div>
@@ -247,23 +242,23 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
         </div>
 
         {/* Thống kê nhanh */}
-        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-          <div className="px-3.5 py-2 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center gap-2.5">
-            <span className="w-2 h-2 rounded-full bg-cyan-400" />
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="px-3 py-1.5 rounded-xl bg-[#070C17] border border-sky-400/[0.12] flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-sky-400" />
             <div className="text-xs">
               <span className="text-slate-400">Tổng ô input: </span>
-              <strong className="text-white font-bold">{totalSlots}</strong>
+              <strong className="text-slate-100 font-bold">{totalSlots}</strong>
             </div>
           </div>
-          <div className="px-3.5 py-2 rounded-xl bg-emerald-950/30 border border-emerald-500/30 flex items-center gap-2.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/25 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
             <div className="text-xs">
               <span className="text-emerald-300/80">Đang bật: </span>
               <strong className="text-emerald-300 font-bold">{enabledSlotsCount}</strong>
             </div>
           </div>
           {disabledSlotsCount > 0 && (
-            <div className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 flex items-center gap-2.5">
+            <div className="px-3 py-1.5 rounded-xl bg-[#070C17] border border-slate-700/60 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-slate-500" />
               <div className="text-xs">
                 <span className="text-slate-400">Tạm tắt: </span>
@@ -272,36 +267,23 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             </div>
           )}
           {updatingSlot && (
-            <span role="status" className="inline-flex items-center gap-2 text-xs text-cyan-300">
-              <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-              <span>Đang lưu cấu hình cổng…</span>
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs text-sky-300">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+              <span>Đang lưu…</span>
             </span>
           )}
         </div>
       </div>
 
       {/* ── Toolbar: Search, Group Selector & Status Filter ── */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800 backdrop-blur-xl">
-        {/* Ô Tìm kiếm */}
-        <div className="relative flex-1 max-w-lg">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên dịch vụ, slot key, nhà cung cấp hoặc mô tả..."
-            className="w-full pl-10 pr-12 py-2 text-sm bg-slate-950/70 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800 cursor-pointer"
-            >
-              Xóa
-            </button>
-          )}
-        </div>
+      <div className="sub-block-3d flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 p-3.5 rounded-2xl">
+        {/* Ô Tìm kiếm SSOT */}
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Tìm theo tên dịch vụ, slot key, nhà cung cấp hoặc mô tả..."
+          className="flex-1 max-w-lg"
+        />
 
         <div className="flex items-center justify-between sm:justify-end gap-2.5 flex-wrap">
           {/* Phân nhóm (Group Filter Chips) */}
@@ -309,10 +291,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setSelectedGroupFilter("ALL")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 selectedGroupFilter === "ALL"
-                  ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/25"
-                  : "bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700/50"
+                  ? "bg-sky-500/20 text-sky-100 border-sky-400/40"
+                  : "bg-[#070C17] hover:bg-[#111C31] text-slate-300 border-sky-400/[0.10]"
               }`}
             >
               Tất cả nhóm
@@ -320,10 +302,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setSelectedGroupFilter("adobe")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 selectedGroupFilter === "adobe"
-                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/25"
-                  : "bg-slate-800/80 hover:bg-slate-800 text-purple-300 border border-purple-500/30"
+                  ? "bg-purple-500/25 text-purple-100 border-purple-400/45"
+                  : "bg-[#070C17] hover:bg-[#111C31] text-purple-300 border-purple-500/20"
               }`}
             >
               Nhóm Adobe
@@ -331,10 +313,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setSelectedGroupFilter("netflix")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 selectedGroupFilter === "netflix"
-                  ? "bg-rose-600 text-white shadow-md shadow-rose-600/25"
-                  : "bg-slate-800/80 hover:bg-slate-800 text-rose-300 border border-rose-500/30"
+                  ? "bg-rose-500/25 text-rose-100 border-rose-400/45"
+                  : "bg-[#070C17] hover:bg-[#111C31] text-rose-300 border-rose-500/20"
               }`}
             >
               Nhóm Netflix
@@ -342,10 +324,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setSelectedGroupFilter("gpt")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 selectedGroupFilter === "gpt"
-                  ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/25"
-                  : "bg-slate-800/80 hover:bg-slate-800 text-emerald-300 border border-emerald-500/30"
+                  ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/45"
+                  : "bg-[#070C17] hover:bg-[#111C31] text-emerald-300 border-emerald-500/20"
               }`}
             >
               Nhóm GPT
@@ -353,27 +335,27 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setSelectedGroupFilter("other")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 selectedGroupFilter === "other"
-                  ? "bg-amber-600 text-slate-950 shadow-md shadow-amber-600/25"
-                  : "bg-slate-800/80 hover:bg-slate-800 text-amber-300 border border-amber-500/30"
+                  ? "bg-amber-500/25 text-amber-100 border-amber-400/45"
+                  : "bg-[#070C17] hover:bg-[#111C31] text-amber-300 border-amber-500/20"
               }`}
             >
               2FA / Khác
             </button>
           </div>
 
-          <div className="hidden xl:block w-px h-6 bg-slate-800" />
+          <div className="hidden xl:block w-px h-6 bg-sky-400/[0.12]" />
 
           {/* Status Filter Chips */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-xl bg-[#070C17] border border-sky-400/[0.12] p-1">
             <button
               type="button"
               onClick={() => setStatusFilter("ALL")}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 statusFilter === "ALL"
-                  ? "bg-slate-700 text-white border border-slate-600"
-                  : "bg-slate-950/60 hover:bg-slate-800 text-slate-400 border border-slate-800"
+                  ? "bg-sky-500/20 text-sky-100 border-sky-400/35"
+                  : "border-transparent text-slate-400 hover:text-slate-200"
               }`}
             >
               Tất cả ({totalSlots})
@@ -381,10 +363,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter("ENABLED")}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
                 statusFilter === "ENABLED"
-                  ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/40"
-                  : "bg-slate-950/60 hover:bg-slate-800 text-slate-400 border border-slate-800"
+                  ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/35"
+                  : "border-transparent text-slate-400 hover:text-slate-200"
               }`}
             >
               Đang bật ({enabledSlotsCount})
@@ -392,14 +374,14 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
           </div>
 
           {/* View Mode Toggle */}
-          <div className="flex items-center p-1 rounded-xl bg-slate-950/90 border border-slate-800 text-slate-400">
+          <div className="flex items-center p-1 rounded-xl bg-[#070C17] border border-sky-400/[0.12] text-slate-400">
             <button
               type="button"
               onClick={() => setViewMode("grid")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                 viewMode === "grid"
-                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                  : "hover:text-slate-200"
+                  ? "bg-sky-500/20 text-sky-200 border-sky-400/35"
+                  : "border-transparent hover:text-slate-200"
               }`}
               title="Chế độ Lưới"
             >
@@ -409,10 +391,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                 viewMode === "list"
-                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                  : "hover:text-slate-200"
+                  ? "bg-sky-500/20 text-sky-200 border-sky-400/35"
+                  : "border-transparent hover:text-slate-200"
               }`}
               title="Chế độ Danh sách"
             >
@@ -425,12 +407,12 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
 
       {/* ── Danh Sách Thẻ Gom Theo Nhóm (Adobe, Netflix, GPT, Other) ── */}
       {filteredSlots.length === 0 ? (
-        <div className="p-12 text-center text-slate-400 rounded-2xl border border-slate-800/80 bg-slate-900/60 backdrop-blur-xl">
+        <div className="sub-block-3d p-12 text-center text-slate-400 rounded-2xl">
           <AlertCircle className="w-8 h-8 text-slate-500 mx-auto mb-2" />
           <p className="text-sm font-medium">Không tìm thấy ô input cổng OTP nào phù hợp.</p>
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {SERVICE_GROUPS.map((group) => {
             const groupSlots = groupedSlots[group.key];
             if (groupSlots.length === 0) return null;
@@ -440,15 +422,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
             return (
               <div
                 key={group.key}
-                className={`relative overflow-hidden p-4 sm:p-5.5 rounded-3xl border bg-slate-900/60 backdrop-blur-xl space-y-4.5 shadow-xl transition-all ${group.headerBorder}`}
+                className="relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-sky-400/[0.12] bg-[#070C17] space-y-4 transition-all"
               >
-                {/* ── Group Background Glow ── */}
-                <div
-                  className={`pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b ${group.gradientGlow}`}
-                />
-
-                {/* ── Group Header (Tích hợp phía trên của khối) ── */}
-                <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3.5">
+                {/* ── Group Header ── */}
+                <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-sky-400/[0.10] pb-3.5">
                   <div className="flex items-center gap-3">
                     <div
                       className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${group.badgeClass}`}
@@ -456,8 +433,8 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                       <GroupIcon className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-bold text-white text-sm sm:text-base tracking-wide">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-bold text-slate-100 text-sm sm:text-base tracking-wide">
                           {group.title}
                         </h3>
                         <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${group.badgeClass}`}>
@@ -504,14 +481,9 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                     return (
                       <div
                         key={slot.slot_key}
-                        className={`relative overflow-hidden p-4 sm:p-5 rounded-2xl border bg-slate-950/80 backdrop-blur-md transition-all flex flex-col justify-between gap-4 border-slate-800/90 hover:border-slate-700/90 shadow-md shadow-slate-950/60`}
+                        className="relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-sky-400/[0.14] bg-[#111C31] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] hover:border-sky-400/35 transition-all flex flex-col justify-between gap-4"
                       >
-                        {/* Subtle Glow */}
-                        <div
-                          className={`pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b ${group.gradientGlow}`}
-                        />
-
-                        {/* ── TẦNG 1: Tiêu Đề, Slot Key & Nút Bật/Tắt ── */}
+                        {/* ── TẦNG 1: Tiêu Đề, Slot Key & Công tắc SSOT ── */}
                         <div className="relative flex items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0 flex-1">
                             <div
@@ -522,46 +494,48 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
 
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="font-bold text-slate-100 text-base leading-tight">
+                                <h4 className="font-bold text-slate-100 text-sm sm:text-base leading-tight">
                                   {slot.name}
                                 </h4>
-                                <span className="text-[11px] font-mono text-cyan-300 bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/40 shrink-0">
+                                <span className="text-[11px] font-mono text-sky-300 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-400/25 shrink-0">
                                   {slot.slot_key}
                                 </span>
                               </div>
                             </div>
                           </div>
 
-                          {/* Nút công tắc Bật/Tắt */}
-                          <button
-                            type="button"
-                            disabled={slotControlsDisabled}
-                            onClick={() => onToggleEnabled(slot.slot_key, !isEnabled)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                              isEnabled
-                                ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25"
-                                : "bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200"
-                            }`}
-                            title={isEnabled ? "Tạm tắt ô input này" : "Kích hoạt lại ô input này"}
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                            <span>{isEnabled ? "Đang Bật" : "Tạm Tắt"}</span>
-                          </button>
+                          {/* Công tắc Bật/Tắt chuẩn SSOT */}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                isEnabled ? "text-emerald-300" : "text-slate-500"
+                              }`}
+                            >
+                              {isEnabled ? "Đang bật" : "Tạm tắt"}
+                            </span>
+                            <ToggleSwitch
+                              checked={isEnabled}
+                              disabled={slotControlsDisabled}
+                              onChange={(checked) => onToggleEnabled(slot.slot_key, checked)}
+                              variant="cyan"
+                              size="sm"
+                            />
+                          </div>
                         </div>
 
                         {/* ── TẦNG 2: Horizontal Tag Ribbon ── */}
                         <div className="relative flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5 text-xs whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-400/25 shrink-0">
                             <Layers className="w-3 h-3" />
                             {assignedServices.length} Cổng NCC
                           </span>
 
                           {slot.cooldown_seconds !== undefined && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px] text-slate-300 shrink-0">
-                              <Clock className="w-3 h-3 text-cyan-400" />
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1324] border border-sky-400/[0.10] text-[11px] text-slate-300 shrink-0">
+                              <Clock className="w-3 h-3 text-sky-400" />
                               <span>
                                 Cooldown:{" "}
-                                <strong className="text-white font-semibold">
+                                <strong className="text-slate-100 font-semibold">
                                   {slot.cooldown_seconds}s
                                 </strong>
                               </span>
@@ -569,17 +543,17 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                           )}
 
                           {slot.btn_text && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px] text-slate-300 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1324] border border-sky-400/[0.10] text-[11px] text-slate-300 shrink-0">
                               <MousePointer className="w-3 h-3 text-purple-400" />
                               <span>
-                                Nút: <strong className="text-white font-semibold">{slot.btn_text}</strong>
+                                Nút: <strong className="text-slate-100 font-semibold">{slot.btn_text}</strong>
                               </span>
                             </span>
                           )}
 
                           {slot.input_placeholder && (
                             <span
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/60 border border-slate-800/80 text-[11px] text-slate-400 shrink-0"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1324] border border-sky-400/[0.10] text-[11px] text-slate-400 shrink-0"
                               title={slot.input_placeholder}
                             >
                               <span>
@@ -593,10 +567,10 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                         </div>
 
                         {/* ── TẦNG 3: Danh Sách Provider Gắn Vào Thẻ (Kèm Mô Tả & Dropdown Thêm) ── */}
-                        <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+                        <div className="pt-3 border-t border-sky-400/[0.10] space-y-2.5">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                             <span className="font-semibold text-slate-300 flex items-center gap-1.5 text-xs">
-                              <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                              <Cpu className="w-3.5 h-3.5 text-sky-400" />
                               Nhà Cung Cấp / Cổng OTP Đang Gán
                             </span>
 
@@ -616,7 +590,6 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                 }}
                                 size="sm"
                                 accent="cyan"
-                                className="bg-slate-950 font-semibold"
                                 placeholder={
                                   availableToAdd.length === 0
                                     ? "Đã gán đủ cổng"
@@ -651,8 +624,8 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                     key={serviceKey}
                                     className={`p-3 rounded-xl border transition-all space-y-2 ${
                                       isSelectedForTest
-                                        ? "bg-slate-950/90 border-cyan-500/50 shadow-sm shadow-cyan-950/30"
-                                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700/80"
+                                        ? "bg-[#0B1324] border-sky-400/45 shadow-sm"
+                                        : "bg-[#0B1324]/70 border-sky-400/[0.10] hover:border-sky-400/25"
                                     }`}
                                   >
                                     {/* Dòng tiêu đề Provider + Nút Xóa */}
@@ -667,32 +640,32 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                             }))
                                           }
                                           className={`font-bold text-xs hover:underline cursor-pointer flex items-center gap-1.5 ${
-                                            isSelectedForTest ? "text-cyan-300" : "text-slate-200"
+                                            isSelectedForTest ? "text-sky-300" : "text-slate-200"
                                           }`}
                                           title="Bấm để chọn provider này vào Console thử nghiệm bên dưới"
                                         >
                                           <span>{provider?.name || serviceKey}</span>
                                           {isSelectedForTest && (
-                                            <span className="text-[10px] text-cyan-400 font-normal">
+                                            <span className="text-[10px] text-sky-400 font-normal">
                                               (Đang chọn test)
                                             </span>
                                           )}
                                         </button>
-                                        <span className="text-[10px] font-mono text-slate-400 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
+                                        <span className="text-[10px] font-mono text-slate-400 bg-[#070C17] px-1.5 py-0.5 rounded border border-sky-400/[0.10]">
                                           {serviceKey}
                                         </span>
                                         {provider?.category && (
-                                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-400/20">
                                             {provider.category}
                                           </span>
                                         )}
                                         {isConfigured ? (
-                                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/20">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-400/25">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                                             Sẵn sàng
                                           </span>
                                         ) : (
-                                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-400 bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/20">
+                                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-400/25">
                                             <ShieldAlert className="w-2.5 h-2.5" />
                                             Chưa cấu hình
                                           </span>
@@ -710,7 +683,7 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                             ? "Đang gỡ provider"
                                             : `Gỡ provider ${provider?.name || serviceKey}`
                                         }
-                                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-950/50 border border-transparent hover:border-rose-500/30 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 transition-all cursor-pointer disabled:opacity-50 shrink-0"
                                       >
                                         {isRemoving ? (
                                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -720,9 +693,9 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                       </button>
                                     </div>
 
-                                    {/* Mô tả tính năng Provider (như khoanh đỏ ở Ảnh 2) */}
+                                    {/* Mô tả tính năng Provider */}
                                     {provider?.description && (
-                                      <p className="text-[11px] text-slate-400 leading-relaxed bg-slate-900/40 p-2 rounded-lg border border-slate-800/50">
+                                      <p className="text-[11px] text-slate-400 leading-relaxed bg-[#070C17]/70 p-2 rounded-lg border border-sky-400/[0.08]">
                                         {provider.description}
                                       </p>
                                     )}
@@ -734,12 +707,12 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                         </div>
 
                         {/* ── TẦNG 4: Console Thử Nghiệm Cổng Kết Nối Trực Tiếp ── */}
-                        <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+                        <div className="pt-3 border-t border-sky-400/[0.10] space-y-2.5">
                           <div className="flex items-center justify-between text-[11px] text-slate-400">
                             <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-                              <Terminal className="w-3.5 h-3.5 text-cyan-400" />
+                              <Terminal className="w-3.5 h-3.5 text-sky-400" />
                               Console Thử Nghiệm Cổng:{" "}
-                              <span className="text-cyan-300 font-mono">
+                              <span className="text-sky-300 font-mono">
                                 {activeTestingProvider?.name || activeTestKey || "Chưa có cổng"}
                               </span>
                             </span>
@@ -750,7 +723,7 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
 
                           {assignedServices.length === 0 ? (
                             <p className="text-[11px] text-slate-500 italic">
-                              💡 Hãy gán ít nhất một cổng Provider ở trên để kích hoạt Console thử nghiệm.
+                              Hãy gán ít nhất một cổng Provider ở trên để kích hoạt Console thử nghiệm.
                             </p>
                           ) : (
                             <>
@@ -771,7 +744,7 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                       }
                                     }}
                                     placeholder={inputMeta.placeholder}
-                                    className="w-full pl-9 pr-3 py-2 text-xs font-mono bg-slate-950/80 border border-slate-700/80 rounded-xl text-slate-200 placeholder-slate-500 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+                                    className="input-m2 w-full pl-9 pr-3 py-2 text-xs font-mono rounded-xl text-slate-200 placeholder:text-slate-500"
                                   />
                                 </div>
 
@@ -783,7 +756,7 @@ export const OtpPortalSlotsTab: React.FC<OtpPortalSlotsTabProps> = ({
                                     }
                                   }}
                                   disabled={test.loading || !activeTestingProvider}
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition-all shadow-md shadow-cyan-500/20 active:scale-95 disabled:opacity-50 whitespace-nowrap cursor-pointer shrink-0"
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition-all shadow-md shadow-sky-500/20 active:scale-95 disabled:opacity-50 whitespace-nowrap cursor-pointer shrink-0"
                                 >
                                   {test.loading ? (
                                     <>

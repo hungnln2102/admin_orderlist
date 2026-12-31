@@ -619,7 +619,7 @@ test("public Adobe report and status-only lookup require proof and omit credenti
       status(value) { this.statusCode = value; return this; },
       json(payload) { this.payload = payload; return this; },
     };
-    await route.stack[0].handle({ path, body }, response);
+    await route.stack[0].handle({ path, body, ip: `10.0.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, response);
     return { status: response.statusCode, payload: response.payload };
   }
 
@@ -758,6 +758,7 @@ test("public Adobe switch status verifies the new team only after completion", a
     };
     await route.stack[0].handle({
       body: { code: "fixture-code", contact: "fixture-contact", email, ...overrides },
+      ip: `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`,
     }, response);
     return response;
   }

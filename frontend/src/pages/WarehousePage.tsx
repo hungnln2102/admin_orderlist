@@ -1,5 +1,5 @@
 import { WarehouseProviderCatalog } from "@/features/warehouse/components/WarehouseProviderCatalog";
-import React, { useState, lazy, Suspense } from "react";
+import React, { useState, useMemo, lazy, Suspense } from "react";
 import {
   RefreshCw,
   Plus,
@@ -7,11 +7,7 @@ import {
   Package,
   AlertTriangle,
   ShieldCheck,
-  Sparkles,
-  ExternalLink,
-  Info,
   Archive,
-  CheckCircle2,
 } from "lucide-react";
 import { StatCard } from "@/shared/components";
 import { useNotification } from "@/shared/context/NotificationContext";
@@ -23,6 +19,7 @@ import {
   CatalogFormData,
   WarehouseFilterBar,
   WarehouseAccountsTable,
+  WarehouseAccountDetailDrawer,
 } from "@/features/warehouse";
 import {
   useWarehouseData,
@@ -90,7 +87,6 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
     setCategoryFilter,
     statusFilter,
     setStatusFilter,
-    expandedAccountIds,
     showPasswordMap,
     copiedKeyMap,
     openingSlotId,
@@ -101,7 +97,6 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
     loadWarehouseData,
     ensureSystemProducts,
     invalidateAndReload,
-    toggleExpand,
     toggleShowPassword,
     copyToClipboard,
     createAccount,
@@ -120,6 +115,12 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
   } = useWarehouseData();
 
   const [activeTab, setActiveTab] = useState<"accounts" | "catalog">("accounts");
+  const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
+
+  const selectedAccount = useMemo(() => {
+    if (selectedAccountId === null) return null;
+    return accounts.find((a) => Number(a.id) === Number(selectedAccountId)) || null;
+  }, [accounts, selectedAccountId]);
 
   // Modal open states
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
@@ -164,36 +165,74 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
 
   return (
     <WarehouseProviderCatalog><div className={embedded ? "space-y-6 animate-fadeIn" : "p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto animate-fadeIn"}>
-      {/* STATISTICS CARDS (C3 Compact Executive 3D) */}
+      {/* STATISTICS CARDS (C3 Compact Executive 3D — Clickable Quick Filter) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <StatCard
-          title="TỔNG TÀI KHOẢN GỐC"
-          value={stats.totalAccounts}
-          subtitle="Đang lưu trữ an toàn"
-          icon={Archive}
-          accent="cyan"
-        />
-        <StatCard
-          title="SLOT SẴN SÀNG (TỒN KHO)"
-          value={stats.totalAvailableSlots}
-          subtitle="Sẵn sàng gán cho khách"
-          icon={ShieldCheck}
-          accent="emerald"
-        />
-        <StatCard
-          title="SLOT ĐANG SỬ DỤNG"
-          value={stats.totalReservedSlots}
-          subtitle="Đang gắn vào đơn mua"
-          icon={Package}
-          accent="purple"
-        />
-        <StatCard
-          title="CẢNH BÁO HẾT HẠN"
-          value={stats.totalExpiredSlots}
-          subtitle="Cần gia hạn / thay thế key"
-          icon={AlertTriangle}
-          accent="amber"
-        />
+        <div
+          onClick={() => setStatusFilter("all")}
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "all" ? "ring-2 ring-sky-400/50" : ""
+          }`}
+          title="Xem toàn bộ tài khoản kho"
+        >
+          <StatCard
+            title="TỔNG TÀI KHOẢN GỐC"
+            value={stats.totalAccounts}
+            subtitle="Bấm để xem toàn bộ"
+            icon={Archive}
+            accent="cyan"
+          />
+        </div>
+        <div
+          onClick={() =>
+            setStatusFilter(statusFilter === "AVAILABLE" ? "all" : "AVAILABLE")
+          }
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "AVAILABLE" ? "ring-2 ring-emerald-400/55" : ""
+          }`}
+          title="Lọc tài khoản có slot tồn kho"
+        >
+          <StatCard
+            title="SLOT SẴN SÀNG (TỒN KHO)"
+            value={stats.totalAvailableSlots}
+            subtitle="Sẵn sàng gán cho khách"
+            icon={ShieldCheck}
+            accent="emerald"
+          />
+        </div>
+        <div
+          onClick={() =>
+            setStatusFilter(statusFilter === "RESERVED" ? "all" : "RESERVED")
+          }
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "RESERVED" ? "ring-2 ring-purple-400/55" : ""
+          }`}
+          title="Lọc tài khoản có slot đang sử dụng"
+        >
+          <StatCard
+            title="SLOT ĐANG SỬ DỤNG"
+            value={stats.totalReservedSlots}
+            subtitle="Đang gắn vào đơn mua"
+            icon={Package}
+            accent="purple"
+          />
+        </div>
+        <div
+          onClick={() =>
+            setStatusFilter(statusFilter === "EXPIRED" ? "all" : "EXPIRED")
+          }
+          className={`cursor-pointer rounded-2xl transition ${
+            statusFilter === "EXPIRED" ? "ring-2 ring-amber-400/55" : ""
+          }`}
+          title="Lọc tài khoản sắp hết / hết hạn"
+        >
+          <StatCard
+            title="CẢNH BÁO HẾT HẠN"
+            value={stats.totalExpiredSlots}
+            subtitle="Cần gia hạn / thay thế key"
+            icon={AlertTriangle}
+            accent="amber"
+          />
+        </div>
       </div>
 
       {/* KHỐI VỎ 3D LỚN: KHO TÀI KHOẢN & BẢNG DỮ LIỆU */}
@@ -267,35 +306,21 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
         {activeTab === "accounts" && (
           <WarehouseAccountsTable
             accounts={filteredAccounts}
-            expandedAccountIds={expandedAccountIds}
-            showPasswordMap={showPasswordMap}
-            copiedKeyMap={copiedKeyMap}
-            onToggleExpand={toggleExpand}
-            onToggleShowPassword={toggleShowPassword}
+            selectedAccountId={selectedAccount?.id ?? null}
+            onSelectAccount={(acc) => setSelectedAccountId(Number(acc.id))}
             onCopy={copyToClipboard}
-            onAddService={(acc) => setAddingServiceAccount(acc)}
             onEditAccount={(acc) => setEditingAccount(acc)}
-            onEditSlot={handleOpenEditSlot}
-            onDeleteSlot={(acc, srv) =>
-              notification.confirm({
-                title: "Xóa dịch vụ kho?",
-                message: `Bạn có chắc muốn xóa dịch vụ "${srv.display_name || srv.category}" khỏi tài khoản ${acc.account}?`,
-                onConfirm: async () => {
-                  try {
-                    await deleteSlot(srv);
-                  } catch (err: any) {
-                    notification.error(err.message || "Không thể xóa dịch vụ kho");
-                  }
-                },
-              })
-            }
             onDeleteAccount={(acc) =>
               notification.confirm({
                 title: "Xóa tài khoản kho?",
-                message: `Bạn có chắc muốn xóa tài khoản ${acc.account}? các slot bên trong sẽ bị gỡ bỏ!`,
+                message: `Bạn có chắc muốn xóa tài khoản ${acc.account}? Các slot bên trong sẽ bị gỡ bỏ!`,
+                danger: true,
                 onConfirm: async () => {
                   try {
                     await deleteAccount(acc);
+                    if (Number(selectedAccountId) === Number(acc.id)) {
+                      setSelectedAccountId(null);
+                    }
                   } catch (err: any) {
                     notification.error(err.message || "Không thể xóa tài khoản");
                   }
@@ -304,11 +329,62 @@ export const WarehousePage: React.FC<WarehousePageProps> = ({ embedded = false }
             }
             onOpenBrowser={openBrowserForSlot}
             openingSlotId={openingSlotId}
-            onUpdateSlotSessionState={(_, srv, nextState) => updateSlotSessionState(srv, nextState)}
+            onUpdateSlotSessionState={(_, srv, nextState) =>
+              updateSlotSessionState(srv, nextState)
+            }
             updatingSessionSlotIds={updatingSessionSlotIds}
           />
         )}
       </section>
+
+      {/* SLIDE-OVER DETAIL DRAWER (L-YT4) */}
+      <WarehouseAccountDetailDrawer
+        isOpen={Boolean(selectedAccount)}
+        account={selectedAccount}
+        showPasswordMap={showPasswordMap}
+        copiedKeyMap={copiedKeyMap}
+        onClose={() => setSelectedAccountId(null)}
+        onToggleShowPassword={toggleShowPassword}
+        onCopy={copyToClipboard}
+        onAddService={(acc) => setAddingServiceAccount(acc)}
+        onEditAccount={(acc) => setEditingAccount(acc)}
+        onDeleteAccount={(acc) =>
+          notification.confirm({
+            title: "Xóa tài khoản kho?",
+            message: `Bạn có chắc muốn xóa tài khoản ${acc.account}? Các slot bên trong sẽ bị gỡ bỏ!`,
+            danger: true,
+            onConfirm: async () => {
+              try {
+                await deleteAccount(acc);
+                setSelectedAccountId(null);
+              } catch (err: any) {
+                notification.error(err.message || "Không thể xóa tài khoản");
+              }
+            },
+          })
+        }
+        onEditSlot={handleOpenEditSlot}
+        onDeleteSlot={(acc, srv) =>
+          notification.confirm({
+            title: "Xóa dịch vụ kho?",
+            message: `Bạn có chắc muốn xóa dịch vụ "${srv.display_name || srv.category}" khỏi tài khoản ${acc.account}?`,
+            danger: true,
+            onConfirm: async () => {
+              try {
+                await deleteSlot(srv);
+              } catch (err: any) {
+                notification.error(err.message || "Không thể xóa dịch vụ kho");
+              }
+            },
+          })
+        }
+        onOpenBrowser={openBrowserForSlot}
+        openingSlotId={openingSlotId}
+        onUpdateSlotSessionState={(_, srv, nextState) =>
+          updateSlotSessionState(srv, nextState)
+        }
+        updatingSessionSlotIds={updatingSessionSlotIds}
+      />
 
       {/* TAB 2 & MODALS (Lazy-loaded) */}
       <Suspense fallback={null}>

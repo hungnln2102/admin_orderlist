@@ -79,9 +79,10 @@ async function resolveNetflixPortalAccess({ orderCode, account, includePassword 
   if (matchingPackages.length !== 1) return null;
   const [pkg] = matchingPackages;
   if (normalize(pkg[ACC.ACCOUNT_USERNAME]) !== username) return null;
+  const { decryptIfEncrypted } = require("@/utils/secretCipher");
   return {
     username: pkg[ACC.ACCOUNT_USERNAME],
-    password: pkg[ACC.PASSWORD],
+    password: decryptIfEncrypted(pkg[ACC.PASSWORD]),
     slot: order[ORD.SLOT],
     providerBySlot: pkg[PKG.PROVIDER_BY_SLOT],
   };

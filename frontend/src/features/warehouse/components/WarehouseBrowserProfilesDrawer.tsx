@@ -88,7 +88,7 @@ export function useBrowserSessionsOverview(pollFast: boolean) {
         activeCount: Number(data.activeCount || 0),
         idleTimeoutMinutes: Number(data.idleTimeoutMinutes ?? 30),
         items: Array.isArray(data.items) ? data.items : [],
-        unavailable: false,
+        unavailable: Boolean(data.unavailable),
       });
     } catch {
       setOverview((prev) => ({ ...prev, unavailable: true }));

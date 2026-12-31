@@ -1,13 +1,6 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowUpDown, Loader2, LogIn, Pencil, Trash2 } from "lucide-react";
 import { CopyButton, TablePagination, TriStateSwitch } from "@/shared/components";
-import React, { useState, useEffect, useMemo } from "react";
-import {
-  Pencil,
-  Trash2,
-  ChevronDown,
-  ArrowUpDown,
-  CheckCircle2,
-  Clock,
-} from "lucide-react";
 import {
   WarehouseAccountItem,
   WarehouseServiceSlot,
@@ -15,25 +8,20 @@ import {
 } from "../types";
 import {
   getServiceBrandStyle,
+  getSlotStatusMeta,
+  parseVariantTags,
   resolveSlotSessionState,
   WAREHOUSE_SESSION_STATE_OPTIONS,
 } from "./warehouseRowUtils";
-import { WarehouseSlotSubTable } from "./WarehouseSlotSubTable";
 import { WarehouseMobileAccountCard } from "./WarehouseMobileAccountCard";
-import { WarehouseBrowserState } from './WarehouseBrowserState';
+import { WarehouseBrowserState } from "./WarehouseBrowserState";
 
 export interface WarehouseAccountsTableProps {
   accounts: WarehouseAccountItem[];
-  expandedAccountIds: number[];
-  showPasswordMap: Record<number, boolean>;
-  copiedKeyMap: Record<string, boolean>;
-  onToggleExpand: (id: number) => void;
-  onToggleShowPassword: (serviceId: number) => void;
+  selectedAccountId: number | null;
+  onSelectAccount: (acc: WarehouseAccountItem) => void;
   onCopy: (text: string, label: string, keyId: string) => void;
-  onAddService?: (acc: WarehouseAccountItem) => void;
   onEditAccount: (acc: WarehouseAccountItem) => void;
-  onEditSlot?: (account: WarehouseAccountItem, slot: WarehouseServiceSlot) => void;
-  onDeleteSlot?: (account: WarehouseAccountItem, slot: WarehouseServiceSlot) => void;
   onDeleteAccount: (acc: WarehouseAccountItem) => void;
   onOpenBrowser?: (account: WarehouseAccountItem, service: WarehouseServiceSlot) => void;
   openingSlotId?: number | null;
@@ -45,18 +33,14 @@ export interface WarehouseAccountsTableProps {
   updatingSessionSlotIds?: Record<number, boolean>;
 }
 
+const MAX_VISIBLE_DESKTOP_CHIPS = 3;
+
 export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
   accounts,
-  expandedAccountIds,
-  showPasswordMap,
-  copiedKeyMap,
-  onToggleExpand,
-  onToggleShowPassword,
+  selectedAccountId,
+  onSelectAccount,
   onCopy,
-  onAddService,
   onEditAccount,
-  onEditSlot,
-  onDeleteSlot,
   onDeleteAccount,
   onOpenBrowser,
   openingSlotId,
@@ -67,7 +51,6 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Sorted accounts by primary service name, then variant tag, then secondary by account email
   const sortedAccounts = useMemo(() => {
     return [...accounts].sort((a, b) => {
       const getServiceInfo = (item: WarehouseAccountItem) => {
@@ -100,7 +83,6 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
         return sortOrder === "asc" ? cmpTag : -cmpTag;
       }
 
-      // Secondary sort: by account email A-Z
       const emailA = (a.account || "").toLowerCase();
       const emailB = (b.account || "").toLowerCase();
       return emailA.localeCompare(emailB);
@@ -109,7 +91,6 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
 
   const totalPages = Math.max(1, Math.ceil(sortedAccounts.length / pageSize));
 
-  // Reset to page 1 if current page is out of bounds
   useEffect(() => {
     if (currentPage > totalPages) {
       setCurrentPage(1);
@@ -117,12 +98,11 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
   }, [sortedAccounts.length, totalPages, currentPage]);
 
   const startIndex = (currentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, sortedAccounts.length);
-  const displayedAccounts = sortedAccounts.slice(startIndex, endIndex);
+  const displayedAccounts = sortedAccounts.slice(startIndex, startIndex + pageSize);
 
   if (accounts.length === 0) {
     return (
-      <div className="rounded-2xl bg-slate-900/60 border border-slate-800/80 p-12 text-center text-slate-400 shadow-xl backdrop-blur-xl">
+      <div className="sub-block-3d rounded-2xl p-12 text-center text-slate-400">
         Không có tài khoản kho nào phù hợp với bộ lọc hiện tại.
       </div>
     );
@@ -130,121 +110,74 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
 
   return (
     <div className="w-full min-w-0 space-y-4">
-      {/* 1. Desktop & Tablet View */}
-      <div className="hidden sm:block overflow-x-auto w-full">
-        <table className="w-full table-fixed border-separate border-spacing-y-3.5 text-white">
-          <colgroup>
-            <col className="w-[40%]" />
-            <col className="w-[38%]" />
-            <col className="w-[22%]" />
-          </colgroup>
+      {/* 1. Desktop & Tablet 3D Floating Row Cards Table (>= 640px, T2) */}
+      <div className="hidden sm:block rounded-2xl bg-[#070C17] border border-sky-400/[0.10] px-3 py-2 overflow-x-auto custom-scrollbar">
+        <table className="w-full min-w-[820px] text-left border-separate border-spacing-y-2 text-xs">
           <thead>
-            <tr className="[&>th]:px-4 [&>th]:pb-2 [&>th]:text-[11px] [&>th]:font-bold [&>th]:uppercase [&>th]:tracking-wider [&>th]:text-indigo-300/80">
-              <th className="text-center">
+            <tr className="text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] select-none whitespace-nowrap">
+              <th className="bg-[#0B1324] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.08] w-[32%]">
+                TÀI KHOẢN EMAIL
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] w-[38%]">
                 <button
                   type="button"
-                  onClick={() => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))}
-                  className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer group/th select-none"
-                  title={`Sắp xếp theo tên sản phẩm: ${
-                    sortOrder === "asc" ? "A → Z (bấm để đảo Z → A)" : "Z → A (bấm để đảo A → Z)"
+                  onClick={() =>
+                    setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))
+                  }
+                  className="inline-flex items-center gap-1.5 uppercase hover:text-white transition-colors cursor-pointer select-none"
+                  title={`Sắp xếp theo tên dịch vụ: ${
+                    sortOrder === "asc" ? "A → Z" : "Z → A"
                   }`}
                 >
-                  <span>Sản phẩm & Dịch vụ</span>
-                  <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400 group-hover/th:text-white transition-colors" />
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">
+                  <span>DỊCH VỤ & TRẠNG THÁI SLOT</span>
+                  <ArrowUpDown className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono">
                     {sortOrder === "asc" ? "A-Z" : "Z-A"}
                   </span>
                 </button>
               </th>
-              <th className="text-center">Tài khoản Email</th>
-              <th className="text-right pr-6">Chi tiết</th>
+              <th className="bg-[#0B1324] py-3 px-4 border-y border-sky-400/[0.08] w-[16%]">
+                ĐĂNG NHẬP
+              </th>
+              <th className="bg-[#0B1324] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.08] w-[14%] text-right">
+                THAO TÁC
+              </th>
             </tr>
           </thead>
+
           <tbody>
             {displayedAccounts.map((account) => {
-              const isExpanded = expandedAccountIds
-                .map(Number)
-                .includes(Number(account.id));
+              const isSelected = Number(selectedAccountId) === Number(account.id);
               const services = account.services || [];
+              const visibleServices = services.slice(0, MAX_VISIBLE_DESKTOP_CHIPS);
+              const extraServices = services.slice(MAX_VISIBLE_DESKTOP_CHIPS);
+              const availCount = services.filter((s) => s.status === "AVAILABLE").length;
+              const authCount = services.filter(
+                (s) => resolveSlotSessionState(s) === "AUTHENTICATED"
+              ).length;
+              const verifyingCount = services.filter(
+                (s) => resolveSlotSessionState(s) === "VERIFYING"
+              ).length;
+
+              const cellBase = isSelected
+                ? "bg-[#162440] border-sky-400/45 shadow-[inset_0_1px_0_rgba(148,184,242,0.18)]"
+                : "bg-[#111C31] border-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(148,184,242,0.12)] group-hover:bg-[#162440] group-hover:border-sky-400/35";
 
               return (
-                <React.Fragment key={account.id}>
-                  {/* MASTER ROW */}
-                  <tr
-                    onClick={() => onToggleExpand(Number(account.id))}
-                    className={`group/row cursor-pointer transition-all duration-200 select-none ${
-                      isExpanded
-                        ? "shadow-lg shadow-indigo-500/5 ring-1 ring-indigo-500/30"
-                        : "hover:shadow-md hover:border-slate-700/60"
-                    }`}
+                <tr
+                  key={account.id}
+                  onClick={() => onSelectAccount(account)}
+                  className="group cursor-pointer transition-colors"
+                >
+                  {/* COL 1: ACCOUNT EMAIL + BROWSER STATE */}
+                  <td
+                    className={`py-3.5 px-4 rounded-l-xl border-y border-l align-middle transition-colors ${cellBase}`}
                   >
-                    {/* COL 1: PRODUCT SERVICES PILLS */}
-                    <td
-                      className={`px-4 py-3.5 border-y border-l first:rounded-l-2xl transition-colors ${
-                        isExpanded
-                          ? "bg-gradient-to-r from-indigo-950/60 to-slate-900/90 border-indigo-500/30"
-                          : "bg-slate-900/80 border-white/5 group-hover/row:bg-slate-800/60"
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        {services.length > 0 ? (
-                          services.map((srv, idx) => {
-                            const isAvailable = srv.status === "AVAILABLE";
-                            const brand = getServiceBrandStyle(
-                              srv.display_name || srv.category,
-                              isAvailable
-                            );
-                            const tag = srv.variant_tag;
-                            const sessionState = resolveSlotSessionState(srv);
-                            const sessionLabel =
-                              sessionState === "AUTHENTICATED"
-                                ? "Đã đăng nhập"
-                                : sessionState === "VERIFYING"
-                                ? "Đang verify"
-                                : "Chưa làm gì";
-                            return (
-                              <span
-                                key={srv.id || idx}
-                                className={`inline-flex items-center gap-1.5 text-center text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border transition-all ${brand.badgeClass}`}
-                                title={`${srv.display_name || srv.category}${tag ? ` [${tag}]` : ""} - ${
-                                  isAvailable ? "Tồn kho" : "Đang sử dụng"
-                                } · ${sessionLabel}`}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full ${brand.dotClass}`} />
-                                <span>{srv.display_name || srv.category}</span>
-                                {tag && (
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white/15 text-white border border-white/15 tracking-normal">
-                                    {tag}
-                                  </span>
-                                )}
-                                {sessionState === "AUTHENTICATED" && (
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                                )}
-                                {sessionState === "VERIFYING" && (
-                                  <Clock className="w-3 h-3 text-amber-400 shrink-0 animate-pulse" />
-                                )}
-                              </span>
-                            );
-                          })
-                        ) : (
-                          <span className="text-xs text-slate-500">—</span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* COL 2: ACCOUNT EMAIL WITH 1-CLICK COPY */}
-                    <td
-                      className={`px-4 py-3.5 border-y transition-colors text-center ${
-                        isExpanded
-                          ? "bg-slate-900/90 border-indigo-500/30"
-                          : "bg-slate-900/80 border-white/5 group-hover/row:bg-slate-800/60"
-                      }`}
-                    >
-                      <div className="inline-flex items-center gap-2 max-w-full">
-                        <span className="font-mono text-xs sm:text-[13px] tracking-wide text-slate-200 group-hover/row:text-white transition-colors truncate">
-                          {account.account}
-                          <WarehouseBrowserState state={account.browser_state} />
-                        </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono text-[13px] font-semibold text-slate-100 group-hover:text-white truncate">
+                        {account.account}
+                      </span>
+                      <span onClick={(e) => e.stopPropagation()} className="shrink-0">
                         <CopyButton
                           text={account.account}
                           copiedLabel=""
@@ -260,121 +193,188 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
                             )
                           }
                         />
-                      </div>
-                    </td>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
+                      {account.browser_state && (
+                        <WarehouseBrowserState state={account.browser_state} inline />
+                      )}
+                      {account.browser_state && services.length > 1 && (
+                        <span className="text-slate-600">•</span>
+                      )}
+                      {services.length > 1 && (
+                        <span className="tabular-nums text-slate-400">
+                          {services.length} dịch vụ ({availCount} tồn)
+                        </span>
+                      )}
+                    </div>
+                  </td>
 
-                    {/* COL 3: ACTIONS & EXPAND */}
-                    <td
-                      className={`px-4 py-3.5 border-y border-r last:rounded-r-2xl pr-5 text-right transition-colors ${
-                        isExpanded
-                          ? "bg-slate-900/90 border-indigo-500/30"
-                          : "bg-slate-900/80 border-white/5 group-hover/row:bg-slate-800/60"
-                      }`}
-                    >
-                      <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-                        {onUpdateSlotSessionState && services.length === 1 && (
-                          <TriStateSwitch
-                            size="sm"
-                            value={resolveSlotSessionState(services[0])}
-                            options={WAREHOUSE_SESSION_STATE_OPTIONS}
-                            disabled={Boolean(updatingSessionSlotIds?.[services[0].id])}
-                            onChange={(nextState) =>
-                              onUpdateSlotSessionState(account, services[0], nextState)
+                  {/* COL 2: COMPACT 1-LINE SERVICE CHIPS (KIỂU A: MAX 3 + "+N") */}
+                  <td
+                    className={`py-3.5 px-4 border-y align-middle transition-colors ${cellBase}`}
+                  >
+                    <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
+                      {visibleServices.length > 0 ? (
+                        <>
+                          {visibleServices.map((srv) => {
+                            const brand = getServiceBrandStyle(
+                              srv.display_name || srv.category,
+                              srv.status === "AVAILABLE"
+                            );
+                            const meta = getSlotStatusMeta(srv);
+                            const tags = parseVariantTags(srv.variant_tag);
+                            const tooltip = `${srv.display_name || srv.category}${
+                              tags.length ? ` [${tags.join(", ")}]` : ""
+                            } · ${meta.fullLabel}`;
+
+                            return (
+                              <span
+                                key={srv.id}
+                                title={tooltip}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 ${meta.chipClass}`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${brand.dotClass}`}
+                                />
+                                <span>{srv.display_name || srv.category}</span>
+                                <span className="text-slate-600">·</span>
+                                <span className={`text-[11px] font-bold ${meta.shortStatClass}`}>
+                                  {meta.shortStat}
+                                </span>
+                              </span>
+                            );
+                          })}
+                          {extraServices.length > 0 && (
+                            <span
+                              title={extraServices
+                                .map((s) => s.display_name || s.category)
+                                .join(", ")}
+                              className="inline-flex items-center px-2 py-1 rounded-lg text-[11px] font-mono font-bold tabular-nums bg-sky-500/15 text-sky-200 border border-sky-400/30 whitespace-nowrap shrink-0"
+                            >
+                              +{extraServices.length}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-xs text-slate-500">Chưa có dịch vụ</span>
+                      )}
+                    </div>
+                  </td>
+
+                  {/* COL 3: LOGIN STATE (SINGLE SWITCH OR MULTI PROGRESS) */}
+                  <td
+                    className={`py-3.5 px-4 border-y align-middle transition-colors ${cellBase}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {services.length === 1 && onUpdateSlotSessionState ? (
+                      (() => {
+                        const state = resolveSlotSessionState(services[0]);
+                        const label =
+                          state === "AUTHENTICATED"
+                            ? "Đã login"
+                            : state === "VERIFYING"
+                              ? "Verify"
+                              : "Chưa login";
+                        const textCls =
+                          state === "AUTHENTICATED"
+                            ? "text-emerald-300"
+                            : state === "VERIFYING"
+                              ? "text-amber-300"
+                              : "text-slate-400";
+                        return (
+                          <div className="flex items-center gap-2">
+                            <TriStateSwitch
+                              size="sm"
+                              value={state}
+                              options={WAREHOUSE_SESSION_STATE_OPTIONS}
+                              disabled={Boolean(updatingSessionSlotIds?.[services[0].id])}
+                              onChange={(nextState) =>
+                                onUpdateSlotSessionState(account, services[0], nextState)
+                              }
+                              ariaLabel={`Trạng thái đăng nhập ${account.account}`}
+                            />
+                            <span className={`text-[11px] font-semibold whitespace-nowrap ${textCls}`}>
+                              {label}
+                            </span>
+                          </div>
+                        );
+                      })()
+                    ) : services.length > 1 ? (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+                          <span
+                            className={
+                              authCount > 0 ? "text-emerald-300" : "text-slate-400"
                             }
-                            ariaLabel={`Trạng thái đăng nhập ${account.account}`}
+                          >
+                            {authCount}/{services.length} đã login
+                          </span>
+                          {verifyingCount > 0 && (
+                            <span className="text-[10px] text-amber-300">
+                              ({verifyingCount} verify)
+                            </span>
+                          )}
+                        </div>
+                        <div className="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-emerald-400 transition-all"
+                            style={{
+                              width: `${Math.round((authCount / services.length) * 100)}%`,
+                            }}
                           />
-                        )}
-                        {services.length > 1 && (() => {
-                          const authCount = services.filter(
-                            (s) => resolveSlotSessionState(s) === "AUTHENTICATED"
-                          ).length;
-                          const verifyingCount = services.filter(
-                            (s) => resolveSlotSessionState(s) === "VERIFYING"
-                          ).length;
-                          return (
-                            <div className="flex items-center gap-1">
-                              {authCount > 0 && (
-                                <span
-                                  className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap"
-                                  title="Số dịch vụ đã đăng nhập"
-                                >
-                                  {authCount}/{services.length} Login
-                                </span>
-                              )}
-                              {verifyingCount > 0 && (
-                                <span
-                                  className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap"
-                                  title="Số dịch vụ đang verify"
-                                >
-                                  {verifyingCount} Verify
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })()}
-                        {/* NÚT SỬA TÀI KHOẢN GỐC */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEditAccount(account);
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-400 hover:bg-amber-500/25 hover:border-amber-500/40 hover:text-amber-300 transition-all active:scale-95 cursor-pointer shadow-sm shadow-amber-950/30"
-                          title="Chỉnh sửa tài khoản gốc"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-
-                        {/* NÚT XÓA TÀI KHOẢN GỐC */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteAccount(account);
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:bg-rose-500/25 hover:border-rose-500/40 hover:text-rose-300 transition-all active:scale-95 cursor-pointer shadow-sm shadow-rose-950/30"
-                          title="Xóa tài khoản gốc khỏi kho"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-
-                        {/* CHEVRON TOGGLE */}
-                        <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-xl border border-white/5 bg-white/5 text-slate-400 transition-transform duration-200 ${
-                            isExpanded ? "rotate-180 text-indigo-400 bg-indigo-500/10 border-indigo-500/20" : "group-hover/row:text-white group-hover/row:bg-white/10"
-                          }`}
-                          title={isExpanded ? "Thu gọn chi tiết" : "Mở rộng chi tiết"}
-                        >
-                          <ChevronDown className="h-4 w-4" />
                         </div>
                       </div>
-                    </td>
-                  </tr>
+                    ) : (
+                      <span className="text-xs text-slate-500">—</span>
+                    )}
+                  </td>
 
-                  {/* EXPANDED SECTION */}
-                  {isExpanded && (
-                    <tr className="animate-in fade-in duration-200">
-                      <td colSpan={3} className="px-1 pb-4 pt-1">
-                        <WarehouseSlotSubTable
-                          account={account}
-                          showPasswordMap={showPasswordMap}
-                          copiedKeyMap={copiedKeyMap}
-                          onToggleShowPassword={onToggleShowPassword}
-                          onCopy={onCopy}
-                          onAddService={onAddService}
-                          onEditAccount={onEditAccount}
-                          onEditSlot={onEditSlot}
-                          onDeleteSlot={onDeleteSlot}
-                          onDeleteAccount={onDeleteAccount}
-                          onOpenBrowser={onOpenBrowser}
-                          openingSlotId={openingSlotId}
-                          onUpdateSlotSessionState={onUpdateSlotSessionState}
-                          updatingSessionSlotIds={updatingSessionSlotIds}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
+                  {/* COL 4: RESTRAINED FRAMED ACTIONS */}
+                  <td
+                    className={`py-3.5 px-4 rounded-r-xl border-y border-r align-middle text-right transition-colors ${cellBase}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {services.length === 1 && onOpenBrowser && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenBrowser(account, services[0])}
+                          disabled={openingSlotId === services[0].id}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-[#0B1324] border border-sky-400/20 text-sky-300 hover:bg-sky-500/15 hover:border-sky-400/40 transition cursor-pointer disabled:opacity-50"
+                          title="Mở Chrome Profile"
+                          aria-label="Mở Chrome Profile"
+                        >
+                          {openingSlotId === services[0].id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <LogIn className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onEditAccount(account)}
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-[#0B1324] border border-sky-400/15 text-slate-300 hover:text-white hover:border-sky-400/40 hover:bg-sky-500/10 transition cursor-pointer"
+                        title="Sửa tài khoản gốc"
+                        aria-label="Sửa tài khoản gốc"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAccount(account)}
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-[#0B1324] border border-sky-400/15 text-slate-400 hover:text-rose-300 hover:border-rose-400/35 hover:bg-rose-500/12 transition cursor-pointer"
+                        title="Xóa tài khoản gốc"
+                        aria-label="Xóa tài khoản gốc"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               );
             })}
           </tbody>
@@ -383,49 +383,40 @@ export const WarehouseAccountsTable: React.FC<WarehouseAccountsTableProps> = ({
 
       {/* 2. Mobile Responsive Card View (< 640px) */}
       <div className="block sm:hidden space-y-3">
-        {/* Mobile Quick Sort Toggle */}
         <div className="flex items-center justify-between px-1 pb-1">
           <span className="text-[11px] text-slate-400">Thứ tự dịch vụ:</span>
           <button
             type="button"
-            onClick={() => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10 text-xs font-semibold text-indigo-300 hover:text-white"
+            onClick={() =>
+              setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10 text-xs font-semibold text-sky-300 hover:text-white"
           >
             <ArrowUpDown className="w-3 h-3" />
             <span>{sortOrder === "asc" ? "Tên A → Z" : "Tên Z → A"}</span>
           </button>
         </div>
 
-        {displayedAccounts.map((account) => {
-          const isExpanded = expandedAccountIds
-            .map(Number)
-            .includes(Number(account.id));
-
-          return (
-            <WarehouseMobileAccountCard
-              key={account.id}
-              account={account}
-              isExpanded={isExpanded}
-              copiedKeyMap={copiedKeyMap}
-              onToggleExpand={onToggleExpand}
-              onCopy={onCopy}
-              onAddService={onAddService}
-              onEditAccount={onEditAccount}
-              onEditSlot={onEditSlot}
-              onDeleteSlot={onDeleteSlot}
-              onDeleteAccount={onDeleteAccount}
-              onOpenBrowser={onOpenBrowser}
-              openingSlotId={openingSlotId}
-              onUpdateSlotSessionState={onUpdateSlotSessionState}
-              updatingSessionSlotIds={updatingSessionSlotIds}
-            />
-          );
-        })}
+        {displayedAccounts.map((account) => (
+          <WarehouseMobileAccountCard
+            key={account.id}
+            account={account}
+            isSelected={Number(selectedAccountId) === Number(account.id)}
+            onSelectAccount={onSelectAccount}
+            onCopy={onCopy}
+            onEditAccount={onEditAccount}
+            onDeleteAccount={onDeleteAccount}
+            onOpenBrowser={onOpenBrowser}
+            openingSlotId={openingSlotId}
+            onUpdateSlotSessionState={onUpdateSlotSessionState}
+            updatingSessionSlotIds={updatingSessionSlotIds}
+          />
+        ))}
       </div>
 
-      {/* 3. PAGINATION CONTROLS */}
+      {/* 3. PAGINATION */}
       {accounts.length > 0 && (
-        <div className="pt-2">
+        <div className="pt-1">
           <TablePagination
             currentPage={currentPage}
             totalPages={totalPages}

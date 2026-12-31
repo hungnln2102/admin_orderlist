@@ -1,5 +1,6 @@
 const { db, withTransaction } = require("@/db");
 const { TABLES, COLS } = require("@/db/tables");
+const { decryptIfEncrypted, encryptForStorage } = require("@/utils/secretCipher");
 const SS = COLS.ACCOUNT_SLOTS;
 const { EVENTS, publishEventInTrx } = require("@/events");
 const { getVietnamDateString, formatDateDisplay } = require("@/utils/time");
@@ -107,9 +108,9 @@ const listWarehouseAccounts = async () => {
       status_check_enabled: srv[SS.STATUS_CHECK_ENABLED],
       status_provider_key: srv[SS.STATUS_PROVIDER_KEY],
       profile_name: srv[SS.PROFILE_NAME] || null,
-      password: srv.password || "",
+      password: decryptIfEncrypted(srv.password) || "",
       backup_email: srv.backup_email || "",
-      two_fa: srv.two_fa || "",
+      two_fa: decryptIfEncrypted(srv.two_fa) || "",
       expires_at: formatDateDisplay(srv.expires_at),
       raw_expires_at: srv.expires_at ? new Date(srv.expires_at).toISOString().split("T")[0] : "",
       status,
@@ -245,9 +246,9 @@ const createWarehouseAccount = async (payload) => {
         await trx(TABLES.STOCK_SERVICES)
           .where({ id: existingService.id })
           .update({
-            password: slot.password || existingService.password,
+            password: slot.password ? encryptForStorage(slot.password) : existingService.password,
             backup_email: slot.backup_email || existingService.backup_email,
-            two_fa: slot.two_fa || existingService.two_fa,
+            two_fa: slot.two_fa ? encryptForStorage(slot.two_fa) : existingService.two_fa,
             expired_at: expiry ?? existingService.expired_at,
             service_note: slot.note || existingService.service_note,
             variant_tag: variantTag || null,
@@ -260,9 +261,9 @@ const createWarehouseAccount = async (payload) => {
         const [insertedService] = await trx(TABLES.STOCK_SERVICES).insert({
           account_id: stockId,
           name_id: nameId,
-          password: slot.password || null,
+          password: slot.password ? encryptForStorage(slot.password) : null,
           backup_email: slot.backup_email || null,
-          two_fa: slot.two_fa || null,
+          two_fa: slot.two_fa ? encryptForStorage(slot.two_fa) : null,
           expired_at: expiry,
           status: "AVAILABLE",
           service_note: slot.note || null,

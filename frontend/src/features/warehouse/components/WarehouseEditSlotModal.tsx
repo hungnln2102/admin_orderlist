@@ -1,25 +1,24 @@
-import { WarehouseTagEditor } from "./WarehouseTagEditor";
-import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
-import { SlotProviderControls } from "./SlotProviderControls";
-import { CopyButton, DateInputVN, QuickDateAddButtons } from "@/shared/components";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Pencil,
-  X,
   Eye,
   EyeOff,
-  Check,
   Calendar,
   KeyRound,
   Mail,
   ShieldCheck,
   FileText,
   Loader2,
-  Sparkles,
   Tag,
-  Clock,
-  Plus,
 } from "lucide-react";
+import {
+  BaseModal,
+  CopyButton,
+  DateInputVN,
+  FormSection,
+  IconPedestal,
+  QuickDateAddButtons,
+} from "@/shared/components";
 import {
   ServiceNameCategoryItem,
   WarehouseAccountItem,
@@ -27,7 +26,10 @@ import {
   WarehouseSlotEditFormData,
 } from "../types";
 import { AVAILABLE_OTP_PROVIDERS } from "../providerConstants";
-import { format2FAChunks, getServiceBrandStyle,  } from "./warehouseRowUtils";
+import { format2FAChunks, getServiceBrandStyle } from "./warehouseRowUtils";
+import { WarehouseTagEditor } from "./WarehouseTagEditor";
+import { useWarehouseProviderNames } from "./WarehouseProviderCatalog";
+import { SlotProviderControls } from "./SlotProviderControls";
 
 interface WarehouseEditSlotModalProps {
   open: boolean;
@@ -79,12 +81,13 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
       .then((data) => {
         if (data.success) setApiMapping(data);
       })
-      .catch((err) => console.error("[WarehouseEditSlotModal] Lỗi nạp mapping API:", err));
+      .catch((err) =>
+        console.error("[WarehouseEditSlotModal] Lỗi nạp mapping API:", err)
+      );
   }, [open]);
 
   useEffect(() => {
     if (open && slot && account) {
-      // Determine initial date: prefer raw_expires_at (YYYY-MM-DD), fallback to parsing expires_at
       let initialExpires = slot.raw_expires_at || "";
       if (!initialExpires && slot.expires_at) {
         const parts = slot.expires_at.split("/");
@@ -115,24 +118,26 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
     }
   }, [open, account, slot]);
 
-  // Tìm dịch vụ kho tương ứng trong catalog
   const matchingCatalog = useMemo(() => {
     if (!slot || !catalogItems?.length) return null;
-    const slotName = String(slot.display_name || slot.category || "").trim().toLowerCase();
+    const slotName = String(slot.display_name || slot.category || "")
+      .trim()
+      .toLowerCase();
     return (
       catalogItems.find(
         (c) =>
           c.name.trim().toLowerCase() === slotName ||
-          (slot.category && c.category.trim().toLowerCase() === slot.category.trim().toLowerCase())
+          (slot.category &&
+            c.category.trim().toLowerCase() === slot.category.trim().toLowerCase())
       ) || null
     );
   }, [slot, catalogItems]);
 
-  // Tìm sản phẩm hệ thống tương ứng nếu có
-  // Tổng hợp danh sách tag có sẵn của sản phẩm này
   const availableOtpApis = useMemo(() => {
     if (!apiMapping || !slot) return [];
-    const name = String(slot.display_name || slot.category || "").trim().toLowerCase();
+    const name = String(slot.display_name || slot.category || "")
+      .trim()
+      .toLowerCase();
     if (name && apiMapping.byDisplayName?.[name]?.length) {
       return apiMapping.byDisplayName[name];
     }
@@ -166,7 +171,7 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
     return list;
   }, [availableOtpApis, providerNames]);
 
-  if (!open || !slot || !account) return null;
+  if (!slot || !account) return null;
 
   const brand = getServiceBrandStyle(
     slot.display_name || slot.category,
@@ -187,8 +192,8 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
     setFormData((prev) => ({ ...prev, expiresAt: "" }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     await onSubmit({
       ...formData,
       saveTagToCatalog,
@@ -196,342 +201,318 @@ export const WarehouseEditSlotModal: React.FC<WarehouseEditSlotModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
-      <div className="w-full max-w-5xl xl:max-w-6xl max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-900/95 border border-amber-500/25 shadow-2xl shadow-amber-500/10 p-5 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150 text-slate-200">
-        {/* MODAL HEADER */}
-        <div className="flex items-start justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shadow-inner shrink-0">
-              <Pencil className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                  Chỉnh Sửa Dịch Vụ Kho
-                </h3>
-                <span
-                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${brand.badgeClass}`}
-                >
-                  {formData.serviceName}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 font-mono mt-0.5 truncate max-w-[280px] sm:max-w-md">
-                Tài khoản gốc: <span className="text-slate-200 font-semibold">{account.account}</span>
-              </p>
-            </div>
-          </div>
+    <BaseModal
+      isOpen={open}
+      onClose={isSubmitting ? () => undefined : onClose}
+      size="5xl"
+      title={
+        <div className="flex items-center gap-2 flex-wrap">
+          <span>Chỉnh Sửa Dịch Vụ Kho</span>
+          <span
+            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md border ${brand.badgeClass}`}
+          >
+            {formData.serviceName}
+          </span>
+        </div>
+      }
+      subtitle={
+        <span className="font-mono">
+          Tài khoản gốc: <span className="text-sky-300 font-semibold">{account.account}</span>
+        </span>
+      }
+      icon={<IconPedestal icon={Pencil} accent="amber" size="md" />}
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.045] hover:bg-white/[0.09] border border-white/10 text-slate-300 transition cursor-pointer disabled:opacity-50"
           >
-            <X className="w-5 h-5" />
+            Hủy bỏ
           </button>
-        </div>
-
-        {/* MODAL FORM - BỐ CỤC NGANG 2 CỘT */}
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* CỘT TRÁI (6/12): THÔNG TIN ĐĂNG NHẬP & BẢO MẬT 2FA / OTP */}
-            <div className="lg:col-span-6 space-y-4">
-              {/* KHỐI 1: THÔNG TIN ĐĂNG NHẬP CƠ BẢN */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-3.5 shadow-inner">
-                <div className="flex items-center gap-2 border-b border-white/5 pb-2.5">
-                  <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400 border border-indigo-500/20">
-                    <Mail className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-xs font-bold text-indigo-200 tracking-wide uppercase">
-                    Thông Tin Tài Khoản Kho
+          <button
+            type="button"
+            onClick={() => void handleSubmit()}
+            disabled={isSubmitting}
+            className="btn-3d-primary inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs cursor-pointer disabled:opacity-50"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Đang lưu...</span>
+              </>
+            ) : (
+              <>
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Lưu thay đổi</span>
+              </>
+            )}
+          </button>
+        </>
+      }
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs"
+      >
+        {/* CỘT TRÁI (6/12): THÔNG TIN ĐĂNG NHẬP & BẢO MẬT 2FA / OTP */}
+        <div className="lg:col-span-6 space-y-4">
+          <FormSection
+            title="1. Thông tin đăng nhập tài khoản"
+            icon={<Mail className="w-3.5 h-3.5 text-sky-400" />}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Email (Username)</span>
                   </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {/* EMAIL TÀI KHOẢN MẸ */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-indigo-400" />
-                        <span>Email (Username)</span>
-                      </span>
-                      {formData.accountUsername && (
-                        <CopyButton
-                          text={formData.accountUsername}
-                          copiedLabel=""
-                          itemKey="user"
-                          size="xs"
-                          variant="ghost"
-                        />
-                      )}
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.accountUsername}
-                      onChange={(e) =>
-                        setFormData({ ...formData, accountUsername: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
-                      placeholder="ví dụ: user@gmail.com"
+                  {formData.accountUsername && (
+                    <CopyButton
+                      text={formData.accountUsername}
+                      copiedLabel=""
+                      itemKey="user"
+                      size="xs"
+                      variant="ghost"
                     />
-                  </div>
-
-                  {/* MẬT KHẨU */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Mật Khẩu Dịch Vụ</span>
-                      </span>
-                      {formData.password && (
-                        <CopyButton
-                          text={formData.password}
-                          label="Sao chép"
-                          copiedLabel="Đã sao chép"
-                          itemKey="pass"
-                          size="xs"
-                          variant="ghost"
-                        />
-                      )}
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        value={formData.password}
-                        onChange={(e) =>
-                          setFormData({ ...formData, password: e.target.value })
-                        }
-                        placeholder="Nhập mật khẩu..."
-                        className="w-full pl-3.5 pr-10 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-500 transition-colors"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
-                        title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* KHỐI 2: BẢO MẬT 2FA & CỔNG ĐIỀU PHỐI OTP */}
-              <div className="rounded-2xl border border-cyan-500/25 bg-slate-950/60 p-4 space-y-3.5 shadow-inner">
-                {/* Header của khối Bảo Mật */}
-                <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-400 border border-cyan-500/20">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-xs font-bold text-cyan-200 tracking-wide uppercase">
-                      Bảo Mật 2FA & Cổng Điều Phối OTP
-                    </span>
-                  </div>
-                  {availableOtpApis.length > 0 && (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-medium">
-                      {availableOtpApis.length} cổng khả dụng
-                    </span>
                   )}
-                </div>
-
-                {/* Hàng 1: Switch Lấy OTP & Switch Kiểm tra trạng thái (2 Cột Con Song Song) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <SlotProviderControls
-                    label="Lấy OTP"
-                    enabled={formData.otpEnabled ?? true}
-                    provider={formData.providerKey || ""}
-                    providers={combinedProviders}
-                    onToggle={(enabled) => setFormData({ ...formData, otpEnabled: enabled })}
-                    onProviderChange={(key) => setFormData({ ...formData, providerKey: key })}
-                  />
-                  <SlotProviderControls
-                    label="Kiểm tra trạng thái"
-                    enabled={formData.statusCheckEnabled ?? true}
-                    provider={formData.statusProviderKey || ""}
-                    status
-                    onToggle={(enabled) => setFormData({ ...formData, statusCheckEnabled: enabled })}
-                    onProviderChange={(key) => setFormData({ ...formData, statusProviderKey: key })}
-                  />
-                </div>
-
-                {/adobe/i.test(`${slot.display_name} ${slot.category}`) && (
-                  <div>
-                    <label htmlFor="warehouse-slot-profile-name" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Tên profile Adobe
-                    </label>
-                    <input
-                      id="warehouse-slot-profile-name"
-                      type="text"
-                      maxLength={255}
-                      value={formData.profileName || ""}
-                      onChange={(e) => setFormData({ ...formData, profileName: e.target.value })}
-                      placeholder="Tên profile khách cần chọn khi đăng nhập Adobe"
-                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
-                    />
-                  </div>
-                )}
-
-                {/* Hàng 2: Email Backup Khôi Phục */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-blue-400" />
-                      <span>Email Backup Khôi Phục</span>
-                    </span>
-                    {formData.backupEmail && (
-                      <CopyButton
-                        text={formData.backupEmail}
-                        copiedLabel=""
-                        itemKey="backup"
-                        size="xs"
-                        variant="ghost"
-                      />
-                    )}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.backupEmail}
-                    onChange={(e) =>
-                      setFormData({ ...formData, backupEmail: e.target.value })
-                    }
-                    placeholder="ví dụ: recovery@domain.com"
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
-                  />
-                </div>
-
-                {/* Hàng 3: Mã 2FA Secret Key (Base32) */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Mã 2FA Secret Key (Base32)</span>
-                    </span>
-                    {formData.twoFa && (
-                      <CopyButton
-                        text={formData.twoFa}
-                        label="Sao chép mã 2FA"
-                        copiedLabel="Đã sao chép"
-                        itemKey="2fa"
-                        size="xs"
-                        variant="ghost"
-                      />
-                    )}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.twoFa}
-                    onChange={(e) =>
-                      setFormData({ ...formData, twoFa: e.target.value.replace(/\s+/g, "") })
-                    }
-                    placeholder="ví dụ: JBSWY3DPEHPK3PXP"
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
-                  />
-                  {formData.twoFa && (
-                    <div className="mt-2 flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/90 border border-cyan-500/20">
-                      <div className="flex items-center gap-2 font-mono text-xs text-cyan-300 tracking-wider overflow-x-auto py-0.5">
-                        <span className="text-[10px] text-slate-500 uppercase tracking-normal shrink-0">
-                          Định dạng khối:
-                        </span>
-                        <span className="font-semibold select-all">
-                          {format2FAChunks(formData.twoFa)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* CỘT PHẢI (6/12): TAG GÓI, TRẠNG THÁI, HẠN DÙNG & GHI CHÚ */}
-            <div className="lg:col-span-6 space-y-4">
-              {/* KHỐI 3: QUẢN LÝ TAG BIẾN THỂ GÓI (CHỌN NHIỀU TAG + MỚI+) */}
-              <WarehouseTagEditor sourceId={slot.id} productId={matchingCatalog?.productId} onChange={(tagIds) => setFormData((prev) => ({ ...prev, tagIds }))} />
-
-              {/* KHỐI 4: TRẠNG THÁI SLOT & HẠN DÙNG */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {/* TRẠNG THÁI SLOT */}
-
-                  {/* NGÀY HẾT HẠN DỊCH VỤ */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-purple-400" />
-                        <span>Ngày Hết Hạn Dịch Vụ</span>
-                      </label>
-                      <QuickDateAddButtons
-                        onAddDays={handleAddDays}
-                        onClear={handleClearExpiry}
-                        hasValue={!!formData.expiresAt}
-                      />
-                    </div>
-                    <DateInputVN
-                      value={formData.expiresAt}
-                      onChange={(isoDate) =>
-                        setFormData({ ...formData, expiresAt: isoDate })
-                      }
-                      placeholder="dd/mm/yyyy"
-                      focusBorderClass="focus:border-purple-500"
-                      className="px-3.5 py-2.5 bg-slate-900 border-slate-700/80 font-normal"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* KHỐI 5: GHI CHÚ */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Ghi Chú Dịch Vụ</span>
                 </label>
-                <textarea
-                  rows={2}
-                  value={formData.note}
+                <input
+                  type="text"
+                  value={formData.accountUsername}
                   onChange={(e) =>
-                    setFormData({ ...formData, note: e.target.value })
+                    setFormData({ ...formData, accountUsername: e.target.value })
                   }
-                  placeholder="Nhập ghi chú cho tài khoản này..."
-                  className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 text-xs placeholder:text-slate-600 focus:outline-none focus:border-slate-500 transition-colors resize-none"
+                  className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+                  placeholder="ví dụ: user@gmail.com"
                 />
               </div>
-            </div>
-          </div>
 
-          {/* ACTIONS FOOTER */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer disabled:opacity-50 active:scale-95"
-            >
-              Hủy Bỏ
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-white shadow-lg shadow-amber-500/25 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Đang lưu...</span>
-                </>
-              ) : (
-                <>
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Lưu Thay Đổi</span>
-                </>
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Mật khẩu dịch vụ</span>
+                  </span>
+                  {formData.password && (
+                    <CopyButton
+                      text={formData.password}
+                      label="Sao chép"
+                      copiedLabel="Đã sao chép"
+                      itemKey="pass"
+                      size="xs"
+                      variant="ghost"
+                    />
+                  )}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={formData.password}
+                    onChange={(e) =>
+                      setFormData({ ...formData, password: e.target.value })
+                    }
+                    placeholder="Nhập mật khẩu..."
+                    className="input-m2 w-full pl-3.5 pr-10 py-2.5 rounded-xl font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white transition cursor-pointer"
+                    title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="2. Bảo mật 2FA & Cổng điều phối OTP"
+            icon={<ShieldCheck className="w-3.5 h-3.5 text-sky-400" />}
+            badge={
+              availableOtpApis.length > 0 && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 font-medium tabular-nums">
+                  {availableOtpApis.length} cổng khả dụng
+                </span>
+              )
+            }
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <SlotProviderControls
+                label="Lấy OTP"
+                enabled={formData.otpEnabled ?? true}
+                provider={formData.providerKey || ""}
+                providers={combinedProviders}
+                onToggle={(enabled) => setFormData({ ...formData, otpEnabled: enabled })}
+                onProviderChange={(key) => setFormData({ ...formData, providerKey: key })}
+              />
+              <SlotProviderControls
+                label="Kiểm tra trạng thái"
+                enabled={formData.statusCheckEnabled ?? true}
+                provider={formData.statusProviderKey || ""}
+                status
+                onToggle={(enabled) =>
+                  setFormData({ ...formData, statusCheckEnabled: enabled })
+                }
+                onProviderChange={(key) =>
+                  setFormData({ ...formData, statusProviderKey: key })
+                }
+              />
+            </div>
+
+            {/adobe/i.test(`${slot.display_name} ${slot.category}`) && (
+              <div>
+                <label
+                  htmlFor="warehouse-slot-profile-name"
+                  className="block font-semibold text-slate-300 mb-1.5"
+                >
+                  Tên profile Adobe
+                </label>
+                <input
+                  id="warehouse-slot-profile-name"
+                  type="text"
+                  maxLength={255}
+                  value={formData.profileName || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, profileName: e.target.value })
+                  }
+                  placeholder="Tên profile khách cần chọn khi đăng nhập Adobe"
+                  className="input-m2 w-full px-3.5 py-2.5 rounded-xl text-xs"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Email Backup khôi phục</span>
+                </span>
+                {formData.backupEmail && (
+                  <CopyButton
+                    text={formData.backupEmail}
+                    copiedLabel=""
+                    itemKey="backup"
+                    size="xs"
+                    variant="ghost"
+                  />
+                )}
+              </label>
+              <input
+                type="text"
+                value={formData.backupEmail}
+                onChange={(e) =>
+                  setFormData({ ...formData, backupEmail: e.target.value })
+                }
+                placeholder="ví dụ: recovery@domain.com"
+                className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Mã 2FA Secret Key (Base32)</span>
+                </span>
+                {formData.twoFa && (
+                  <CopyButton
+                    text={formData.twoFa}
+                    label="Sao chép mã 2FA"
+                    copiedLabel="Đã sao chép"
+                    itemKey="2fa"
+                    size="xs"
+                    variant="ghost"
+                  />
+                )}
+              </label>
+              <input
+                type="text"
+                value={formData.twoFa}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    twoFa: e.target.value.replace(/\s+/g, ""),
+                  })
+                }
+                placeholder="ví dụ: JBSWY3DPEHPK3PXP"
+                className="input-m2 w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+              />
+              {formData.twoFa && (
+                <div className="mt-2 px-3 py-2 rounded-xl bg-[#091120]/85 border border-sky-400/20 flex items-center gap-2 font-mono text-xs text-sky-300 tracking-wider overflow-x-auto">
+                  <span className="text-[10px] text-slate-500 uppercase tracking-normal shrink-0">
+                    Định dạng khối:
+                  </span>
+                  <span className="font-semibold select-all">
+                    {format2FAChunks(formData.twoFa)}
+                  </span>
+                </div>
               )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            </div>
+          </FormSection>
+        </div>
+
+        {/* CỘT PHẢI (6/12): TAG GÓI, HẠN DÙNG & GHI CHÚ */}
+        <div className="lg:col-span-6 space-y-4">
+          <FormSection
+            title="3. Tag biến thể gói"
+            icon={<Tag className="w-3.5 h-3.5 text-emerald-400" />}
+          >
+            <WarehouseTagEditor
+              sourceId={slot.id}
+              productId={matchingCatalog?.productId}
+              onChange={(tagIds) => setFormData((prev) => ({ ...prev, tagIds }))}
+            />
+          </FormSection>
+
+          <FormSection
+            title="4. Hạn sử dụng & Ghi chú"
+            icon={<Calendar className="w-3.5 h-3.5 text-sky-400" />}
+          >
+            <div>
+              <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1.5">
+                <label className="font-semibold text-slate-300">
+                  Ngày hết hạn dịch vụ
+                </label>
+                <QuickDateAddButtons
+                  onAddDays={handleAddDays}
+                  onClear={handleClearExpiry}
+                  hasValue={!!formData.expiresAt}
+                />
+              </div>
+              <DateInputVN
+                value={formData.expiresAt}
+                onChange={(isoDate) =>
+                  setFormData({ ...formData, expiresAt: isoDate })
+                }
+                placeholder="dd/mm/yyyy"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-slate-400" />
+                <span>Ghi chú dịch vụ</span>
+              </label>
+              <textarea
+                rows={3}
+                value={formData.note}
+                onChange={(e) => setFormData({ ...formData, note: e.target.value })}
+                placeholder="Nhập ghi chú cho tài khoản này..."
+                className="input-m2 w-full px-3.5 py-2.5 rounded-xl text-xs resize-none"
+              />
+            </div>
+          </FormSection>
+        </div>
+      </form>
+    </BaseModal>
   );
 };

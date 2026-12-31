@@ -413,15 +413,18 @@ async function createOrder(payload, purchase = false) {
             .update(updateData);
           console.log(`✅ [WarehouseSync] Đã đồng bộ dữ liệu mới cho tài khoản "${accountUsername}" từ đơn ${id_order}`);
         } else {
+          const { encryptForStorage } = require("@/utils/secretCipher");
+          const rawWarehousePassword = pickNonEmptyText(payload.warehouse_password);
+          const rawWarehouseTwoFa = pickNonEmptyText(payload.warehouse_two_fa);
           // Chưa có trong kho nhưng bật lưu kho -> tạo mới
           const [warehouseSlot] = await trx(TABLES.STOCK_SERVICES).insert({
             account_id: stockId,
             name_id: nameId,
             slot_index: 1,
-            password: pickNonEmptyText(payload.warehouse_password),
+            password: rawWarehousePassword ? encryptForStorage(rawWarehousePassword) : null,
             [AS.VARIANT_TAG]: warehouseTag,
             backup_email: pickNonEmptyText(payload.warehouse_backup_email) || "",
-            two_fa: pickNonEmptyText(payload.warehouse_two_fa),
+            two_fa: rawWarehouseTwoFa ? encryptForStorage(rawWarehouseTwoFa) : null,
             otp_type: pickNonEmptyText(payload.warehouse_otp_type) || pickNonEmptyText(payload.otp_type),
             expired_at: payload.expired_at ? new Date(payload.expired_at) : null,
             status: "AVAILABLE",

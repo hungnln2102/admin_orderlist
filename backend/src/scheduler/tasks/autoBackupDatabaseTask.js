@@ -56,15 +56,46 @@ function resolvePgDumpExecutable() {
 }
 
 /**
+ * Tách DATABASE_URL thành args an toàn + biến môi trường (không đưa mật khẩu lên dòng lệnh).
+ */
+function buildPgDumpCommand(dbUrl, outPath) {
+  let parsed;
+  try {
+    parsed = new URL(dbUrl);
+  } catch {
+    throw new Error("DATABASE_URL không đúng định dạng URL hợp lệ để chạy pg_dump.");
+  }
+
+  const args = ["--format=custom", `--file=${outPath}`];
+  if (parsed.hostname) args.push("--host", parsed.hostname);
+  if (parsed.port) args.push("--port", parsed.port);
+  if (parsed.username) args.push("--username", decodeURIComponent(parsed.username));
+
+  const dbName = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+  if (dbName) args.push("--dbname", dbName);
+
+  const env = { ...process.env };
+  if (parsed.password) {
+    env.PGPASSWORD = decodeURIComponent(parsed.password);
+  }
+  const sslMode = parsed.searchParams.get("sslmode");
+  if (sslMode) {
+    env.PGSSLMODE = sslMode;
+  }
+
+  return { args, env };
+}
+
+/**
  * Thực thi lệnh pg_dump kết xuất database ra file custom format
  */
 function execPgDump(pgDumpBin, dbUrl, outPath) {
   return new Promise((resolve, reject) => {
-    const args = [`--dbname=${dbUrl}`, "--format=custom", `--file=${outPath}`];
+    const { args, env } = buildPgDumpCommand(dbUrl, outPath);
     execFile(
       pgDumpBin,
       args,
-      { windowsHide: process.platform === "win32", maxBuffer: 10 * 1024 * 1024 },
+      { windowsHide: process.platform === "win32", maxBuffer: 10 * 1024 * 1024, env },
       (error, _stdout, stderr) => {
         if (error) {
           return reject(new Error(`pg_dump failed: ${stderr || error.message}`));
@@ -286,5 +317,6 @@ async function autoBackupDatabaseTask(trigger = "cron_schedule") {
 
 module.exports = {
   autoBackupDatabaseTask,
+  buildPgDumpCommand,
   resolvePgDumpExecutable,
 };
