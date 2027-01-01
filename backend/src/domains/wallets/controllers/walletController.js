@@ -134,8 +134,10 @@ async function recordUsdtWithdrawal(req, res) {
 
 async function syncUsdtWalletBalance(req, res) {
   try {
-    const id = parsePositiveInt(req.params.id);
-    if (!id) return res.status(400).json({ error: "ID ví USDT không hợp lệ." });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "ID ví USDT không hợp lệ." });
+    }
     const result = await walletService.syncUsdtWalletBalance(id);
     return res.json(result);
   } catch (err) {
