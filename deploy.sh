@@ -25,7 +25,7 @@ echo "  Deploying Admin Order List"
 echo "======================================"
 echo ""
 
-if ! git diff --quiet || ! git diff --cached --quiet; then
+if ! git diff --ignore-submodules=all --quiet || ! git diff --cached --ignore-submodules=all --quiet; then
   echo "Refusing to deploy from a dirty worktree. Commit or stash server-side changes first."
   exit 1
 fi
@@ -40,6 +40,7 @@ if [ "${1:-}" = "--commit" ]; then
 else
   git pull --ff-only origin main || git pull --ff-only origin master
 fi
+git submodule update --init --recursive
 
 echo ""
 if [ -n "$NO_CACHE" ]; then

@@ -90,4 +90,4 @@ jobs:
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o "UserKnownHostsFile=$credentials/known_hosts" -i "$credentials/key" \
             -- "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd /var/www/admin_orderlist && git diff --quiet && git diff --cached --quiet && git fetch origin main && git merge-base --is-ancestor $REVISION FETCH_HEAD && git merge --ff-only $REVISION && bash deploy.sh --commit $REVISION"
+            "cd /var/www/admin_orderlist && git diff --ignore-submodules=all --quiet && git diff --cached --ignore-submodules=all --quiet && git fetch origin main && git merge-base --is-ancestor $REVISION FETCH_HEAD && git merge --ff-only $REVISION && git submodule update --init --recursive && bash deploy.sh --commit $REVISION"
