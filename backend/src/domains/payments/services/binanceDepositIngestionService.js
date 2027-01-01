@@ -65,9 +65,11 @@ async function resolveUsdtWalletInTrx(trx, address = "", network = "") {
 
   const cleanAddr = String(address || "").trim().toLowerCase();
   if (cleanAddr) {
-    const byAddress = pool.find(
-      (w) => String(w[A.ACCOUNT_NUMBER] || "").trim().toLowerCase() === cleanAddr
-    );
+    const byAddress = pool.find((w) => {
+      if (String(w[A.ACCOUNT_NUMBER] || "").trim().toLowerCase() === cleanAddr) return true;
+      const list = Array.isArray(w[A.NETWORK_ADDRESSES]) ? w[A.NETWORK_ADDRESSES] : [];
+      return list.some((entry) => String(entry?.address || "").trim().toLowerCase() === cleanAddr);
+    });
     if (byAddress) return byAddress;
   }
 
@@ -75,7 +77,9 @@ async function resolveUsdtWalletInTrx(trx, address = "", network = "") {
   if (cleanNet) {
     const byNetwork = pool.find((w) => {
       const hint = `${w[A.BANK_SHORT_CODE] || ""} ${w[A.BANK_DISPLAY_NAME] || ""} ${w[A.LABEL] || ""}`.toLowerCase();
-      return hint.includes(cleanNet);
+      if (hint.includes(cleanNet)) return true;
+      const list = Array.isArray(w[A.NETWORK_ADDRESSES]) ? w[A.NETWORK_ADDRESSES] : [];
+      return list.some((entry) => String(entry?.network || "").trim().toLowerCase().includes(cleanNet));
     });
     if (byNetwork) return byNetwork;
   }

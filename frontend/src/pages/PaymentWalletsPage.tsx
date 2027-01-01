@@ -65,6 +65,7 @@ export const PaymentWalletsPage: React.FC = () => {
     label: "",
     walletAddress: "",
     network: "TRC20",
+    networkAddresses: [{ network: "TRC20", address: "" }],
     accountScope: "SHOP",
     isDefault: false,
     isActive: true,
@@ -160,6 +161,7 @@ export const PaymentWalletsPage: React.FC = () => {
       label: "",
       walletAddress: "",
       network: "TRC20",
+      networkAddresses: [{ network: "TRC20", address: "" }],
       accountScope: "SHOP",
       isDefault: false,
       isActive: true,
@@ -190,6 +192,10 @@ export const PaymentWalletsPage: React.FC = () => {
       });
     } else {
       const usdt = item as UsdtWalletItem;
+      const netList =
+        usdt.networkAddresses && usdt.networkAddresses.length > 0
+          ? usdt.networkAddresses
+          : [{ network: usdt.network || "TRC20", address: usdt.walletAddress || "" }];
       setFormData({
         accountNumber: "",
         accountHolder: "",
@@ -198,8 +204,9 @@ export const PaymentWalletsPage: React.FC = () => {
         bankBin: "",
         qrNotePrefix: "",
         label: usdt.label || "",
-        walletAddress: usdt.walletAddress || "",
-        network: usdt.network || "TRC20",
+        walletAddress: netList[0]?.address || usdt.walletAddress || "",
+        network: netList[0]?.network || usdt.network || "TRC20",
+        networkAddresses: netList,
         accountScope: "SHOP",
         isDefault: usdt.isDefault,
         isActive: usdt.isActive,
@@ -252,6 +259,12 @@ export const PaymentWalletsPage: React.FC = () => {
           body: JSON.stringify({
             walletAddress: formData.walletAddress,
             network: formData.network,
+            networkAddresses: (formData.networkAddresses || [])
+              .map((entry) => ({
+                network: String(entry.network || "").trim().toUpperCase(),
+                address: String(entry.address || "").trim(),
+              }))
+              .filter((entry) => entry.network && entry.address),
             label: formData.label,
             isDefault: formData.isDefault,
             isActive: formData.isActive,

@@ -23,5 +23,6 @@ router.put("/usdt-wallets/:id", walletController.updateUsdtWallet);
 router.post("/usdt-wallets/:id/set-default", walletController.setDefaultUsdtWallet);
 router.delete("/usdt-wallets/:id", walletController.deleteUsdtWallet);
 router.post("/usdt-wallets/:id/withdraw", walletController.recordUsdtWithdrawal);
+router.post("/usdt-wallets/:id/sync-balance", walletController.syncUsdtWalletBalance);
 
 module.exports = router;

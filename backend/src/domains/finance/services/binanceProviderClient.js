@@ -56,7 +56,7 @@ async function syncServerTimeOffset(force = false) {
   }
 }
 
-async function signedGet(path, params, { apiKey, apiSecret }, retriedForTime = false) {
+async function signedRequest(method, path, params, { apiKey, apiSecret }, retriedForTime = false) {
   if (!apiKey || !apiSecret) {
     throw new Error("Thiếu API Key hoặc Secret Key của binance_Provider.");
   }
@@ -69,7 +69,7 @@ async function signedGet(path, params, { apiKey, apiSecret }, retriedForTime = f
   const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
-      method: "GET",
+      method,
       headers: {
         "X-MBX-APIKEY": apiKey,
       },
@@ -79,7 +79,7 @@ async function signedGet(path, params, { apiKey, apiSecret }, retriedForTime = f
     if (!res.ok) {
       if (data?.code === -1021 && !retriedForTime) {
         await syncServerTimeOffset(true);
-        return signedGet(path, params, { apiKey, apiSecret }, true);
+        return signedRequest(method, path, params, { apiKey, apiSecret }, true);
       }
       const errMsg = data?.msg || `Binance API lỗi HTTP ${res.status}`;
       const error = new Error(errMsg);
@@ -90,6 +90,60 @@ async function signedGet(path, params, { apiKey, apiSecret }, retriedForTime = f
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function signedGet(path, params, credentials, retriedForTime = false) {
+  return signedRequest("GET", path, params, credentials, retriedForTime);
+}
+
+async function signedPost(path, params, credentials, retriedForTime = false) {
+  return signedRequest("POST", path, params, credentials, retriedForTime);
+}
+
+async function fetchUsdtBalance(credentials) {
+  const round4 = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
+  };
+
+  let spotUsdt = 0;
+  try {
+    const spotRows = await signedPost("/sapi/v3/asset/getUserAsset", { asset: "USDT" }, credentials);
+    if (Array.isArray(spotRows)) {
+      for (const row of spotRows) {
+        if (String(row?.asset || "").toUpperCase() === "USDT") {
+          spotUsdt += Number(row.free || 0) + Number(row.locked || 0) + Number(row.freeze || 0);
+        }
+      }
+    }
+  } catch {
+    const account = await signedGet("/api/v3/account", { omitZeroBalances: "true" }, credentials);
+    const balances = Array.isArray(account?.balances) ? account.balances : [];
+    for (const b of balances) {
+      if (String(b?.asset || "").toUpperCase() === "USDT") {
+        spotUsdt += Number(b.free || 0) + Number(b.locked || 0);
+      }
+    }
+  }
+
+  let fundingUsdt = 0;
+  try {
+    const fundingRows = await signedPost("/sapi/v1/asset/get-funding-asset", { asset: "USDT" }, credentials);
+    if (Array.isArray(fundingRows)) {
+      for (const row of fundingRows) {
+        if (String(row?.asset || "").toUpperCase() === "USDT") {
+          fundingUsdt += Number(row.free || 0) + Number(row.locked || 0) + Number(row.freeze || 0);
+        }
+      }
+    }
+  } catch {
+    // Funding endpoint không bắt buộc nếu tài khoản chưa bật ví Funding
+  }
+
+  spotUsdt = round4(spotUsdt);
+  fundingUsdt = round4(fundingUsdt);
+  const totalUsdt = round4(spotUsdt + fundingUsdt);
+  return { spotUsdt, fundingUsdt, totalUsdt };
 }
 
 async function getApiRestrictions(credentials) {
@@ -159,7 +213,10 @@ module.exports = {
   signQueryString,
   buildSignedQuery,
   syncServerTimeOffset,
+  signedGet,
+  signedPost,
   getApiRestrictions,
+  fetchUsdtBalance,
   fetchUsdtDeposits,
   fetchUsdtWithdraws,
   testConnection,

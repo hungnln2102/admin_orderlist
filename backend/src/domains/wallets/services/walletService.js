@@ -402,6 +402,28 @@ async function recordBankWithdrawal(id, amount, note = "") {
 
 // --- USDT WALLETS ---
 
+function normalizeUsdtNetworkAddresses(inputList, fallbackAddress = "", fallbackNetwork = "TRC20") {
+  const cleaned = [];
+  const seen = new Set();
+  if (Array.isArray(inputList)) {
+    for (const item of inputList) {
+      const address = String(item?.address || "").trim();
+      const network = String(item?.network || "").trim().toUpperCase();
+      if (!address || !network) continue;
+      const key = `${network}:${address.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cleaned.push({ network, address });
+    }
+  }
+  if (cleaned.length === 0) {
+    const addr = String(fallbackAddress || "").trim();
+    const net = String(fallbackNetwork || "TRC20").trim().toUpperCase() || "TRC20";
+    if (addr) cleaned.push({ network: net, address: addr });
+  }
+  return cleaned;
+}
+
 async function listUsdtWallets() {
   const rows = await db(USDT_TABLE)
     .select(
@@ -409,6 +431,7 @@ async function listUsdtWallets() {
       "label",
       "account_number as walletAddress",
       "bank_short_code as network",
+      "network_addresses as networkAddresses",
       "is_default as isDefault",
       "is_active as isActive",
       "total_received as totalReceived",
@@ -423,15 +446,25 @@ async function listUsdtWallets() {
     .orderBy("is_active", "desc")
     .orderBy("id", "desc");
 
-  return rows.map((r) => ({
-    ...r,
-    id: Number(r.id),
-    totalReceived: toNumber(r.totalReceived),
-    totalWithdrawn: toNumber(r.totalWithdrawn),
-    balanceRemaining: toNumber(r.balanceRemaining),
-    isDefault: Boolean(r.isDefault),
-    isActive: Boolean(r.isActive),
-  }));
+  return rows.map((r) => {
+    const networkAddresses = normalizeUsdtNetworkAddresses(
+      r.networkAddresses,
+      r.walletAddress,
+      r.network
+    );
+    return {
+      ...r,
+      id: Number(r.id),
+      walletAddress: networkAddresses[0]?.address || r.walletAddress || "",
+      network: networkAddresses[0]?.network || r.network || "TRC20",
+      networkAddresses,
+      totalReceived: toNumber(r.totalReceived),
+      totalWithdrawn: toNumber(r.totalWithdrawn),
+      balanceRemaining: toNumber(r.balanceRemaining),
+      isDefault: Boolean(r.isDefault),
+      isActive: Boolean(r.isActive),
+    };
+  });
 }
 
 async function createUsdtWallet(payload) {
@@ -440,12 +473,23 @@ async function createUsdtWallet(payload) {
       await trx(USDT_TABLE).where("account_type", "usdt").update({ is_default: false });
     }
 
+    const networkAddresses = normalizeUsdtNetworkAddresses(
+      payload.networkAddresses,
+      payload.walletAddress,
+      payload.network
+    );
+    const primary = networkAddresses[0] || {
+      address: String(payload.walletAddress || "").trim(),
+      network: String(payload.network || "TRC20").trim().toUpperCase() || "TRC20",
+    };
+
     const [inserted] = await trx(USDT_TABLE)
       .insert({
         account_type: "usdt",
         label: payload.label || null,
-        account_number: String(payload.walletAddress || "").trim(),
-        bank_short_code: payload.network || "TRC20",
+        account_number: primary.address,
+        bank_short_code: primary.network,
+        network_addresses: JSON.stringify(networkAddresses),
         is_default: Boolean(payload.isDefault),
         is_active: payload.isActive !== undefined ? Boolean(payload.isActive) : true,
         total_received: 0,
@@ -475,8 +519,35 @@ async function updateUsdtWallet(id, payload) {
 
     const updateData = { updated_at: trx.fn.now() };
     if (payload.label !== undefined) updateData.label = payload.label;
-    if (payload.walletAddress !== undefined) updateData.account_number = String(payload.walletAddress).trim();
-    if (payload.network !== undefined) updateData.bank_short_code = payload.network;
+    if (payload.networkAddresses !== undefined) {
+      const networkAddresses = normalizeUsdtNetworkAddresses(
+        payload.networkAddresses,
+        payload.walletAddress ?? beforeState.account_number,
+        payload.network ?? beforeState.bank_short_code
+      );
+      updateData.network_addresses = JSON.stringify(networkAddresses);
+      if (networkAddresses[0]) {
+        updateData.account_number = networkAddresses[0].address;
+        updateData.bank_short_code = networkAddresses[0].network;
+      }
+    } else {
+      if (payload.walletAddress !== undefined) updateData.account_number = String(payload.walletAddress).trim();
+      if (payload.network !== undefined) updateData.bank_short_code = payload.network;
+      if (payload.walletAddress !== undefined || payload.network !== undefined) {
+        const nextList = normalizeUsdtNetworkAddresses(
+          beforeState.network_addresses,
+          payload.walletAddress ?? beforeState.account_number,
+          payload.network ?? beforeState.bank_short_code
+        );
+        if (nextList.length > 0) {
+          nextList[0] = {
+            network: String(payload.network ?? nextList[0].network).trim().toUpperCase(),
+            address: String(payload.walletAddress ?? nextList[0].address).trim(),
+          };
+          updateData.network_addresses = JSON.stringify(nextList);
+        }
+      }
+    }
     if (payload.isDefault !== undefined) updateData.is_default = Boolean(payload.isDefault);
     if (payload.isActive !== undefined) updateData.is_active = Boolean(payload.isActive);
 
@@ -577,6 +648,92 @@ async function recordUsdtWithdrawal(id, amount, note = "") {
 }
 
 // Fetch live Binance rate or return fallback rate
+async function syncUsdtWalletBalance(id) {
+  const { getRawConfig } = require("@/domains/finance/services/binanceProviderConfigService");
+  const { fetchUsdtBalance } = require("@/domains/finance/services/binanceProviderClient");
+
+  const config = await getRawConfig();
+  if (!config?.apiKey || !config?.apiSecret) {
+    throw Object.assign(
+      new Error("Chưa cấu hình API Key / Secret Key Binance. Vui lòng thiết lập trong Cấu hình Binance trước khi đồng bộ."),
+      { status: 400 }
+    );
+  }
+
+  const liveBalance = await fetchUsdtBalance({
+    apiKey: config.apiKey,
+    apiSecret: config.apiSecret,
+  });
+
+  return withTransaction(async (trx) => {
+    const wallet = await trx(USDT_TABLE)
+      .where("account_type", "usdt")
+      .where("id", Number(id))
+      .where("is_deleted", false)
+      .forUpdate()
+      .first();
+    if (!wallet) {
+      throw Object.assign(new Error("Không tìm thấy ví USDT."), { status: 404 });
+    }
+
+    const previousBalance = Math.round(toNumber(wallet.balance) * 10000) / 10000;
+    const nextBalance = liveBalance.totalUsdt;
+    const delta = Math.round((nextBalance - previousBalance) * 10000) / 10000;
+
+    await trx(USDT_TABLE)
+      .where("account_type", "usdt")
+      .where("id", Number(id))
+      .update({
+        balance: nextBalance,
+        updated_at: trx.fn.now(),
+      });
+
+    if (Math.abs(delta) >= 0.0001) {
+      await trx(USDT_LEDGER_TABLE).insert({
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.FINANCIAL_ACCOUNT_ID]: Number(id),
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.ENTRY_TYPE]: delta > 0 ? "deposit" : "withdraw",
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.AMOUNT]: Math.abs(delta),
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.BALANCE_AFTER]: nextBalance,
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.REFERENCE_TYPE]: "binance_balance_sync",
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.REFERENCE_ID]: null,
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.DESCRIPTION]: `Đồng bộ số dư Binance (Spot: ${liveBalance.spotUsdt} · Funding: ${liveBalance.fundingUsdt} · Chênh lệch: ${delta >= 0 ? "+" : ""}${delta} USDT)`,
+        [COLS.FINANCIAL_ACCOUNT_LEDGER.METADATA]: JSON.stringify({
+          signed_amount: delta,
+          previous_balance: previousBalance,
+          spot_usdt: liveBalance.spotUsdt,
+          funding_usdt: liveBalance.fundingUsdt,
+        }),
+      });
+    }
+
+    await publishAccountEvent(trx, {
+      action: "SYNC_BALANCE",
+      accountType: "usdt",
+      accountId: Number(id),
+      beforeState: wallet,
+      afterState: { ...wallet, balance: nextBalance },
+      payload: {
+        previousBalance,
+        balance: nextBalance,
+        delta,
+        spotUsdt: liveBalance.spotUsdt,
+        fundingUsdt: liveBalance.fundingUsdt,
+      },
+      reason: "Binance live balance sync",
+    });
+
+    return {
+      success: true,
+      id: Number(id),
+      previousBalance,
+      balance: nextBalance,
+      delta,
+      spotUsdt: liveBalance.spotUsdt,
+      fundingUsdt: liveBalance.fundingUsdt,
+    };
+  });
+}
+
 async function getUsdtExchangeRate() {
   const systemConfigService = require("@/domains/system/services/systemConfigService");
   const { getRawConfig } = require("@/domains/finance/services/binanceProviderConfigService");
@@ -980,6 +1137,7 @@ module.exports = {
   setDefaultUsdtWallet,
   deleteUsdtWallet,
   recordUsdtWithdrawal,
+  syncUsdtWalletBalance,
   getUsdtExchangeRate,
   matchBankGateway,
   resolveFinancialAccount,

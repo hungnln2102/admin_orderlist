@@ -14,6 +14,7 @@ import {
   Landmark,
   PiggyBank,
   Plus,
+  RefreshCw,
   Settings2,
   Sparkles,
   Star,
@@ -62,6 +63,31 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
   const [modalDefaultType, setModalDefaultType] = useState<PersonalAssetType>("SAVINGS");
   const [accountFilter, setAccountFilter] = useState<"ALL" | "SHOP" | "PERSONAL">("ALL");
   const [settingDefaultBankId, setSettingDefaultBankId] = useState<number | null>(null);
+  const [syncingUsdtId, setSyncingUsdtId] = useState<number | null>(null);
+
+  const handleSyncUsdtBalance = async (walletId: number) => {
+    if (syncingUsdtId !== null) return;
+    setSyncingUsdtId(walletId);
+    try {
+      const res = await fetch(`/api/wallets/usdt-wallets/${walletId}/sync-balance`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Không thể đồng bộ số dư từ Binance.");
+      }
+      notify.success(
+        `Số dư Binance: ${Number(data.balance || 0).toLocaleString("en-US")} USDT (Spot: ${data.spotUsdt ?? 0} · Funding: ${data.fundingUsdt ?? 0})`,
+        "Đồng Bộ USDT Thành Công"
+      );
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      notify.error(err?.message || "Không thể đồng bộ số dư từ Binance.", "Lỗi Đồng Bộ");
+    } finally {
+      setSyncingUsdtId(null);
+    }
+  };
   const [vpbankTarget, setVpbankTarget] = useState<{
     id: number;
     name: string;
@@ -544,6 +570,21 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
                       </button>
                     ) : (
                       <>
+                        {acc.subType === "SHOP_USDT" && (
+                          <button
+                            type="button"
+                            onClick={() => handleSyncUsdtBalance(Number(acc.rawItem.id))}
+                            disabled={syncingUsdtId !== null}
+                            className="p-1.5 text-purple-300 hover:text-amber-300 rounded-lg hover:bg-purple-500/15 transition-colors cursor-pointer disabled:opacity-50"
+                            title="Đồng bộ số dư USDT trực tiếp từ Binance"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                syncingUsdtId === Number(acc.rawItem.id) ? "animate-spin text-amber-300" : ""
+                              }`}
+                            />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(acc.rawItem)}
@@ -601,33 +642,57 @@ export const SavingsAndAssetsSection: React.FC<Props> = ({
 
                 {/* Middle Strip: 1-row profit preview for Savings OR inset STK bar for Personal Bank */}
                 {isShop ? (
-                  <div className="pt-2.5 border-t border-white/[0.06] space-y-1">
-                    {hasAccountNumber && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="font-mono font-semibold text-slate-200 text-xs truncate"
-                          title={acc.accountNumber}
+                  isUSDT && Array.isArray((acc.rawItem as any)?.networkAddresses) && (acc.rawItem as any).networkAddresses.length > 0 ? (
+                    <div className="pt-2.5 border-t border-white/[0.06] space-y-1.5">
+                      {((acc.rawItem as any).networkAddresses as Array<{ network: string; address: string }>).map((entry, idx) => (
+                        <div
+                          key={`${entry.network}-${idx}`}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-black/25 border border-white/[0.06]"
                         >
-                          {acc.accountNumber}
-                        </span>
-                        <CopyButton text={acc.accountNumber} size="xs" />
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400">
-                      <span className="truncate max-w-[200px]" title={acc.accountHolder || acc.note || ""}>
-                        {acc.accountHolder
-                          ? acc.accountHolder.startsWith("Chủ TK:")
-                            ? acc.accountHolder
-                            : `Chủ TK: ${acc.accountHolder}`
-                          : acc.note || "—"}
-                      </span>
-                      {acc.cardLastDigits && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-cyan-300 border border-slate-700">
-                          •••• {acc.cardLastDigits}
-                        </span>
-                      )}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-200 border border-purple-400/35">
+                              {entry.network}
+                            </span>
+                            <span
+                              className="font-mono font-semibold text-slate-200 text-[11px] truncate"
+                              title={entry.address}
+                            >
+                              {entry.address}
+                            </span>
+                          </div>
+                          <CopyButton text={entry.address} size="xs" />
+                        </div>
+                      ))}
                     </div>
-                  </div>
+                  ) : (
+                    <div className="pt-2.5 border-t border-white/[0.06] space-y-1">
+                      {hasAccountNumber && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="font-mono font-semibold text-slate-200 text-xs truncate"
+                            title={acc.accountNumber}
+                          >
+                            {acc.accountNumber}
+                          </span>
+                          <CopyButton text={acc.accountNumber} size="xs" />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400">
+                        <span className="truncate max-w-[200px]" title={acc.accountHolder || acc.note || ""}>
+                          {acc.accountHolder
+                            ? acc.accountHolder.startsWith("Chủ TK:")
+                              ? acc.accountHolder
+                              : `Chủ TK: ${acc.accountHolder}`
+                            : acc.note || "—"}
+                        </span>
+                        {acc.cardLastDigits && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-cyan-300 border border-slate-700">
+                            •••• {acc.cardLastDigits}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )
                 ) : isWallet ? (
                   <>
                     <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2 text-[11px] min-h-[46px]">

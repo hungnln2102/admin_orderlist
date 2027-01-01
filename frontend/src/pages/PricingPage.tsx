@@ -62,7 +62,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
 
   useEffect(() => {
     let cancelled = false;
-    apiClient("/api/usdt-wallets/exchange-rate")
+    apiClient("/api/wallets/usdt-wallets/exchange-rate")
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (cancelled) return;

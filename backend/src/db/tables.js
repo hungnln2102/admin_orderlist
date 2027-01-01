@@ -460,6 +460,7 @@ const COLS = {
     IS_DELETED: "is_deleted",
     NOTES: "notes",
     CARD_LAST_DIGITS: "card_last_digits",
+    NETWORK_ADDRESSES: "network_addresses",
     CREATED_AT: "created_at",
     UPDATED_AT: "updated_at",
   },

@@ -18,11 +18,17 @@ export interface BankAccountItem {
   cardLastDigits?: string | null;
 }
 
+export interface UsdtNetworkAddress {
+  network: string;
+  address: string;
+}
+
 export interface UsdtWalletItem {
   id: number;
   label?: string | null;
   walletAddress: string;
   network: string;
+  networkAddresses?: UsdtNetworkAddress[];
   isDefault: boolean;
   isActive: boolean;
   totalReceived: number;
@@ -40,6 +46,7 @@ export interface WalletFormData {
   label: string;
   walletAddress: string;
   network: string;
+  networkAddresses?: UsdtNetworkAddress[];
   accountScope: "SHOP" | "PERSONAL";
   isDefault: boolean;
   isActive: boolean;

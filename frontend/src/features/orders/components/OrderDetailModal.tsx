@@ -85,30 +85,46 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    fetch("/api/usdt-wallets", { credentials: "same-origin" })
+    fetch("/api/wallets/usdt-wallets", { credentials: "same-origin" })
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (cancelled) return;
-        const rawList = Array.isArray(body?.data)
-          ? body.data
-          : Array.isArray(body)
-            ? body
-            : [];
-        const activeWallets: UsdtWalletOption[] = rawList
-          .filter((w: any) => w && w.walletAddress && w.isActive !== false)
-          .map((w: any) => ({
-            id: Number(w.id),
-            label: w.label || "",
-            walletAddress: String(w.walletAddress).trim(),
-            network: String(w.network || "TRC20").trim(),
-            isDefault: Boolean(w.isDefault),
-            isActive: w.isActive !== false,
-          }));
-        setUsdtWallets(activeWallets);
+        const rawList = Array.isArray(body?.items)
+          ? body.items
+          : Array.isArray(body?.data)
+            ? body.data
+            : Array.isArray(body)
+              ? body
+              : [];
+        const expandedOptions: UsdtWalletOption[] = [];
+        let syntheticId = 1;
+        for (const w of rawList) {
+          if (!w || w.isActive === false) continue;
+          const entries =
+            Array.isArray(w.networkAddresses) && w.networkAddresses.length > 0
+              ? w.networkAddresses
+              : w.walletAddress
+                ? [{ network: w.network || "TRC20", address: w.walletAddress }]
+                : [];
+          for (const entry of entries) {
+            const addr = String(entry?.address || "").trim();
+            const net = String(entry?.network || "TRC20").trim().toUpperCase();
+            if (!addr) continue;
+            expandedOptions.push({
+              id: Number(w.id) * 100 + syntheticId++,
+              label: w.label || "",
+              walletAddress: addr,
+              network: net,
+              isDefault: Boolean(w.isDefault),
+              isActive: true,
+            });
+          }
+        }
+        setUsdtWallets(expandedOptions);
         setSelectedUsdtWalletId((prev) =>
-          prev && activeWallets.some((w) => w.id === prev)
+          prev && expandedOptions.some((w) => w.id === prev)
             ? prev
-            : activeWallets[0]?.id ?? null
+            : expandedOptions[0]?.id ?? null
         );
       })
       .catch(() => {});

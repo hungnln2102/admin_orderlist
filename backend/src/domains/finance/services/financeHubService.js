@@ -556,15 +556,31 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     .where("is_deleted", false)
     .orderBy("id", "asc");
 
-  const usdtWallets = usdtWalletRows.map((r) => ({
-    id: Number(r.id),
-    label: r.label || "Ví USDT",
-    walletAddress: r.account_number,
-    network: r.bank_short_code,
-    balance: toNumber(r.balance),
-    isActive: Boolean(r.is_active),
-    isDefault: Boolean(r.is_default),
-  }));
+  const usdtWallets = usdtWalletRows.map((r) => {
+    const rawList = Array.isArray(r.network_addresses) ? r.network_addresses : [];
+    const networkAddresses = rawList
+      .map((item) => ({
+        network: String(item?.network || "").trim().toUpperCase(),
+        address: String(item?.address || "").trim(),
+      }))
+      .filter((item) => item.network && item.address);
+    if (networkAddresses.length === 0 && r.account_number) {
+      networkAddresses.push({
+        network: String(r.bank_short_code || "TRC20").trim().toUpperCase(),
+        address: String(r.account_number).trim(),
+      });
+    }
+    return {
+      id: Number(r.id),
+      label: r.label || "Ví USDT",
+      walletAddress: networkAddresses[0]?.address || r.account_number,
+      network: networkAddresses[0]?.network || r.bank_short_code,
+      networkAddresses,
+      balance: toNumber(r.balance),
+      isActive: Boolean(r.is_active),
+      isDefault: Boolean(r.is_default),
+    };
+  });
 
   let personalSavingsTotal = 0;
   let personalCashBankTotal = 0;

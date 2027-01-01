@@ -1,8 +1,17 @@
 import { POPULAR_BANKS } from "@/shared/utils/bankCatalog";
 import React from "react";
-import { Building2, Wallet, XCircle, Loader2 } from "lucide-react";
+import { Building2, Wallet, XCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import { CustomSelect, ToggleSwitch } from "@/shared/components";
-import { PaymentTabKey, BankAccountItem, UsdtWalletItem, WalletFormData } from "../types";
+import { PaymentTabKey, BankAccountItem, UsdtWalletItem, WalletFormData, UsdtNetworkAddress } from "../types";
+
+const USDT_NETWORK_OPTIONS = [
+  { value: "TRC20", label: "TRC20" },
+  { value: "BEP20", label: "BEP20" },
+  { value: "ERC20", label: "ERC20" },
+  { value: "SOL", label: "SOL" },
+  { value: "TON", label: "TON" },
+  { value: "POLYGON", label: "POLYGON" },
+];
 
 interface WalletCreateEditModalProps {
   open: boolean;
@@ -147,46 +156,106 @@ export const WalletCreateEditModal: React.FC<WalletCreateEditModalProps> = ({
           ) : (
             <>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Địa Chỉ Ví USDT *</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Nhãn / Tên sàn (Số dư chung) *</label>
                 <input
                   type="text"
                   required
-                  placeholder="VD: T9zX8yK2mN4pL7qR0sV5wX1yZ3aB5cD7eF"
-                  value={formData.walletAddress}
-                  onChange={(e) => onFormChange({ ...formData, walletAddress: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none font-mono"
+                  placeholder="VD: Binance, OKX..."
+                  value={formData.label}
+                  onChange={(e) => onFormChange({ ...formData, label: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Mạng Lưới (Network)</label>
-                  <CustomSelect
-                    value={formData.network}
-                    onChange={(val) => onFormChange({ ...formData, network: val })}
-                    size="sm"
-                    accent="purple"
-                    searchable={false}
-                    className="bg-slate-950"
-                    options={[
-                      { value: "TRC20", label: "TRC20 (Tron Network)" },
-                      { value: "BEP20", label: "BEP20 (Binance Smart Chain)" },
-                      { value: "ERC20", label: "ERC20 (Ethereum)" },
-                      { value: "POLYGON", label: "POLYGON (Polygon)" },
-                    ]}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Nhãn / Ghi chú</label>
-                  <input
-                    type="text"
-                    placeholder="VD: Ví USDT chính TRC20"
-                    value={formData.label}
-                    onChange={(e) => onFormChange({ ...formData, label: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+              {(() => {
+                const rows: UsdtNetworkAddress[] =
+                  formData.networkAddresses && formData.networkAddresses.length > 0
+                    ? formData.networkAddresses
+                    : [{ network: formData.network || "TRC20", address: formData.walletAddress || "" }];
+
+                const syncRows = (nextRows: UsdtNetworkAddress[]) => {
+                  const safeRows = nextRows.length > 0 ? nextRows : [{ network: "TRC20", address: "" }];
+                  onFormChange({
+                    ...formData,
+                    networkAddresses: safeRows,
+                    network: safeRows[0].network,
+                    walletAddress: safeRows[0].address,
+                  });
+                };
+
+                const handleAddNetwork = () => {
+                  const used = new Set(rows.map((r) => r.network.toUpperCase()));
+                  const nextNet =
+                    USDT_NETWORK_OPTIONS.find((opt) => !used.has(opt.value))?.value || "BEP20";
+                  syncRows([...rows, { network: nextNet, address: "" }]);
+                };
+
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-300">
+                        Địa chỉ nhận theo từng mạng *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddNetwork}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/35 text-purple-200 font-semibold text-[11px] cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Thêm mạng</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {rows.map((row, idx) => (
+                        <div key={idx} className="grid grid-cols-[108px_minmax(0,1fr)_auto] gap-2 items-center">
+                          <CustomSelect
+                            value={row.network}
+                            onChange={(val) => {
+                              const next = rows.map((r, i) => (i === idx ? { ...r, network: val } : r));
+                              syncRows(next);
+                            }}
+                            size="sm"
+                            accent="purple"
+                            searchable={false}
+                            className="bg-slate-950"
+                            options={USDT_NETWORK_OPTIONS}
+                          />
+                          <input
+                            type="text"
+                            required={idx === 0}
+                            placeholder={
+                              row.network === "TRC20"
+                                ? "VD: TX9kP2mR..."
+                                : "VD: 0x1988a603..."
+                            }
+                            value={row.address}
+                            onChange={(e) => {
+                              const next = rows.map((r, i) =>
+                                i === idx ? { ...r, address: e.target.value } : r
+                              );
+                              syncRows(next);
+                            }}
+                            className="w-full min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={rows.length <= 1}
+                            onClick={() => syncRows(rows.filter((_, i) => i !== idx))}
+                            className="p-2 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/25 text-rose-300 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                            title="Xóa mạng này"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Các mạng trên dùng chung 1 số dư ví này. Dòng đầu tiên là mạng mặc định khi mở QR.
+                    </p>
+                  </div>
+                );
+              })()}
             </>
           )}
 

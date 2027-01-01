@@ -132,6 +132,20 @@ async function recordUsdtWithdrawal(req, res) {
   }
 }
 
+async function syncUsdtWalletBalance(req, res) {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: "ID ví USDT không hợp lệ." });
+    const result = await walletService.syncUsdtWalletBalance(id);
+    return res.json(result);
+  } catch (err) {
+    console.error("[wallets] syncUsdtWalletBalance failed:", err);
+    return res.status(err.status || 500).json({
+      error: getClientErrorMessage(err, "Không thể đồng bộ số dư từ Binance."),
+    });
+  }
+}
+
 async function getUsdtExchangeRate(_req, res) {
   try {
     const result = await walletService.getUsdtExchangeRate();
@@ -155,5 +169,6 @@ module.exports = {
   setDefaultUsdtWallet,
   deleteUsdtWallet,
   recordUsdtWithdrawal,
+  syncUsdtWalletBalance,
   getUsdtExchangeRate,
 };
