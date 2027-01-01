@@ -18,7 +18,7 @@ export const SupplierDeleteModal: React.FC<SupplierDeleteModalProps> = ({
   if (!deletingSupplier) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
       <div className="w-full max-w-md bg-[#0b0f19] border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
         <div className="flex items-center gap-3 text-rose-400">
           <AlertTriangle className="w-6 h-6 shrink-0" />

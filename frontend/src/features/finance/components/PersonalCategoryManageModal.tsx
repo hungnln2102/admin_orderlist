@@ -244,7 +244,7 @@ export const PersonalCategoryManageModal: React.FC<Props> = ({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950 text-slate-100 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[80] flex flex-col bg-slate-950 text-slate-100 animate-in fade-in duration-200">
       {/* 1. TOP HEADER TOÀN MÀN HÌNH */}
       <div className="h-16 px-6 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">

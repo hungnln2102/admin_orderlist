@@ -17,7 +17,7 @@ export const CategoryDeleteModal: React.FC<CategoryDeleteModalProps> = ({
   if (!categoryName) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="w-full max-w-md bg-[#0a1225] border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">

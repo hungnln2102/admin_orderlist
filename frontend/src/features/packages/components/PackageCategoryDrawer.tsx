@@ -114,10 +114,17 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
   }, [items, categoryName, search, statusFilter]);
 
   useEffect(() => {
-    if (isOpen && filteredItems.length > 0 && !filteredItems.some((i) => i.id === expandedId)) {
-      setExpandedId(filteredItems[0].id);
+    if (!isOpen) return;
+    setExpandedId(filteredItems.length > 0 ? filteredItems[0].id : null);
+    // Chỉ tự mở gói đầu tiên khi mở drawer, đổi loại gói, đổi bộ lọc hoặc từ khóa tìm kiếm
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, categoryName, statusFilter, search]);
+
+  useEffect(() => {
+    if (expandedId !== null && !filteredItems.some((i) => i.id === expandedId)) {
+      setExpandedId(null);
     }
-  }, [isOpen, filteredItems, expandedId]);
+  }, [filteredItems, expandedId]);
 
   const visual = getCategoryBrandVisual(categoryName);
 

@@ -254,6 +254,7 @@ export const WarehouseBrowserProfilesDrawer: React.FC<
       isOpen={isOpen}
       onClose={onClose}
       size="lg"
+      zIndexClassName="z-[60]"
       icon={
         <IconPedestal
           icon={Globe}

@@ -9,6 +9,7 @@ const { lockAllocatableSupplierOrder } = require("@/domains/suppliers/services/s
 const { processOrderPayment } = require("@/domains/orders/services/orderPaymentService");
 const { excludeOrderFromPendingBatches } = require("./batchPaymentService");
 const { applyOrderReceipt, paymentAmounts, replayPaymentAmounts } = require("@/domains/orders/services/orderReceiptCycle");
+const { assignOrderUsdtQuoteInTrx } = require("@/domains/orders/services/orderUsdtQuoteService");
 const { scheduleMonthlyFinanceDeltaInTrx } = require("@/domains/notifications/telegram/dispatchers/financeNotifier");
 const { getVietnamMonthString } = require("@/utils/time");
 
@@ -264,11 +265,27 @@ async function allocateReceiptCommand(trx, receiptId, payload, isNewReceipt = fa
       });
     } else if (cycle) {
       const O = COLS.ORDER_LIST;
-      await trx(TABLES.ORDER_LIST).where(O.ID, order[O.ID]).update({
-        [O.PAYMENT_CYCLE]: cycle, [O.PRICE]: cycle.price, [O.GROSS_SELLING_PRICE]: cycle.basePrice,
+      const partialUpdate = {
+        [O.PAYMENT_CYCLE]: cycle,
+        [O.PRICE]: cycle.price,
+        [O.GROSS_SELLING_PRICE]: cycle.basePrice,
         [O.CREDIT_PAID_AMOUNT]: cycle.credit,
         [O.UPDATED_AT]: trx.fn.now(),
-      });
+      };
+      const { remaining_amount: remainingAfterPartial } = paymentAmounts(cycle);
+      if (remainingAfterPartial > 0) {
+        const lockedRate = Number(order[O.USDT_EXCHANGE_RATE] || 0);
+        const partialUsdt = await assignOrderUsdtQuoteInTrx(trx, {
+          orderId: order[O.ID],
+          vndAmount: remainingAfterPartial,
+          lockedRate: lockedRate > 0 ? lockedRate : null,
+        });
+        if (partialUsdt) {
+          partialUpdate[O.USDT_AMOUNT_USD] = partialUsdt.usdtAmount;
+          partialUpdate[O.USDT_EXCHANGE_RATE] = partialUsdt.exchangeRate;
+        }
+      }
+      await trx(TABLES.ORDER_LIST).where(O.ID, order[O.ID]).update(partialUpdate);
       if (order[O.PAYMENT_CYCLE]?.id !== cycle.id) {
         await excludeOrderFromPendingBatches(trx, code, "Đã thanh toán một phần");
       }

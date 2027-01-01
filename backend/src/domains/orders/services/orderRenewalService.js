@@ -10,8 +10,10 @@ const { resolveOrderCatalogPricing } = require("@/domains/products/services/cata
 const { emitOrderEvent } = require("./orderMutationEvents");
 const { syncExistingImportOrderToWarehouseInTrx } = require("./orderWarehouseSyncService");
 const { orderTable, orderRecord, orderWriteFields, supplierLogOrderColumn } = require("./orderStorage");
+const { getSafeUsdtRate, assignOrderUsdtQuoteInTrx } = require("./orderUsdtQuoteService");
 
 async function renewOrder(id, payload = {}, purchase = false) {
+  const rateInfo = purchase ? null : await getSafeUsdtRate();
   return await withTransaction(async (trx) => {
     const existingOrder = orderRecord(
       await orderTable(trx, purchase).where({ id: Number(id) }).forUpdate().first(), purchase
@@ -169,6 +171,18 @@ async function renewOrder(id, payload = {}, purchase = false) {
       gross_selling_price: basePrice,
       days,
     };
+
+    if (finalPrice > 0 && rateInfo?.effectiveRate > 0) {
+      const usdtQuote = await assignOrderUsdtQuoteInTrx(trx, {
+        orderId: existingOrder.id,
+        vndAmount: finalPrice,
+        fallbackRate: rateInfo.effectiveRate,
+      });
+      if (usdtQuote) {
+        updateFields[COLS.ORDER_LIST.USDT_AMOUNT_USD] = usdtQuote.usdtAmount;
+        updateFields[COLS.ORDER_LIST.USDT_EXCHANGE_RATE] = usdtQuote.exchangeRate;
+      }
+    }
 
     if (payload.cost != null && Number.isFinite(Number(payload.cost))) {
       updateFields.cost = Number(payload.cost);

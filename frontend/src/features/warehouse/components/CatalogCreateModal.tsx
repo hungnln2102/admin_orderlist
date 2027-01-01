@@ -23,7 +23,7 @@ export const CatalogCreateModal: React.FC<CatalogCreateModalProps> = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-4 sm:p-6 space-y-4 animate-in fade-in zoom-in duration-150">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">

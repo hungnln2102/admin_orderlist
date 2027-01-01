@@ -1,6 +1,6 @@
 # AGENTS.md — Quy Ước Riêng Dự Án `admin_orderlist`
 
-> **Hiến pháp chung (SSOT)**: Tuân thủ 100% Hiến pháp, quy trình Spec-Kit + Pre-Flight Check, đội ngũ 7 Subagents và chuẩn giao tiếp theo cấu hình dự án tại [.agents/rules/AGENTS.md](.agents/rules/AGENTS.md) và [.agents/agents/](.agents/agents/).
+> **Hiến pháp chung (SSOT)**: Tuân thủ 100% Hiến pháp, quy trình Spec-Kit + Pre-Flight Check, đội ngũ 8 Subagents và chuẩn giao tiếp theo cấu hình dự án tại [.agents/rules/AGENTS.md](.agents/rules/AGENTS.md) và [.agents/agents/](.agents/agents/).
 
 ## 📌 Quy Tắc Đặc Thù Của Riêng `admin_orderlist`
 

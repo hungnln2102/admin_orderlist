@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useNotification } from "@/shared/context/NotificationContext";
 import { SlideOverDrawer } from "@/shared/components";
+import { UsdtPaymentQrCard, type UsdtWalletOption } from "./UsdtPaymentQrCard";
 import {
   Order,
   CatalogProduct,
@@ -78,6 +79,43 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     rateSource?: string;
     wallet?: { address: string; network: string; label?: string } | null;
   } | null>(null);
+  const [usdtWallets, setUsdtWallets] = useState<UsdtWalletOption[]>([]);
+  const [selectedUsdtWalletId, setSelectedUsdtWalletId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    fetch("/api/usdt-wallets", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled) return;
+        const rawList = Array.isArray(body?.data)
+          ? body.data
+          : Array.isArray(body)
+            ? body
+            : [];
+        const activeWallets: UsdtWalletOption[] = rawList
+          .filter((w: any) => w && w.walletAddress && w.isActive !== false)
+          .map((w: any) => ({
+            id: Number(w.id),
+            label: w.label || "",
+            walletAddress: String(w.walletAddress).trim(),
+            network: String(w.network || "TRC20").trim(),
+            isDefault: Boolean(w.isDefault),
+            isActive: w.isActive !== false,
+          }));
+        setUsdtWallets(activeWallets);
+        setSelectedUsdtWalletId((prev) =>
+          prev && activeWallets.some((w) => w.id === prev)
+            ? prev
+            : activeWallets[0]?.id ?? null
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     setFailedQr(null);
@@ -99,13 +137,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   if (!order) return null;
 
   const handleGenerateUsdtQuote = async () => {
-    if (!order?.id || order.has_partial_payment || quotingUsdt) return;
+    if (!order?.id || quotingUsdt) return;
     setQuotingUsdt(true);
     try {
       const res = await fetch(`/api/orders/${order.id}/usdt-quote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh: true }),
+        body: JSON.stringify({ refresh: false }),
       });
       const body = await res.json();
       if (!res.ok || !body.success) {
@@ -562,38 +600,47 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           </div>
         ) : vietQrUrl ? (
           <div className="space-y-2">
-            <div className="flex flex-col items-center gap-2 py-0.5">
-              {qrUrl ? (
-                <div className="p-1.5 bg-white rounded-2xl shadow-xl flex flex-col items-center">
-                  <img
-                    key={qrUrl}
-                    src={qrUrl}
-                    alt={`QR #${order.id_order}`}
-                    className="w-[188px] h-[188px] object-contain rounded-lg"
-                    onError={() =>
-                      setFailedQr({ primary: vietQrUrl, fallbackFailed: qrUrl === sepayFallbackUrl })
-                    }
-                  />
+            {/* 2 cột song song 50/50: VietQR (trái) & QR USDT (phải) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* CỘT TRÁI: VietQR (VND) */}
+              <div className="rounded-xl border border-sky-400/20 bg-sky-950/15 p-2.5 flex flex-col justify-between gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-1.5 min-h-[24px]">
+                  <span className="text-[11px] font-bold text-sky-300">VietQR (VND)</span>
+                  <span className="font-mono text-[11px] font-bold text-white tabular-nums truncate">
+                    {fmt(amountToPay)} ₫
+                  </span>
                 </div>
-              ) : (
-                <div className="w-[216px] h-[120px] p-3 rounded-2xl bg-black/30 border border-white/[0.08] flex flex-col items-center justify-center text-center text-xs text-slate-300 gap-1.5">
-                  <span role="status">Lỗi tải QR</span>
-                  <button
-                    type="button"
-                    onClick={() => setFailedQr(null)}
-                    className="text-sky-300 underline font-semibold cursor-pointer"
-                  >
-                    Thử lại
-                  </button>
-                </div>
-              )}
 
-              <div className={`w-full grid gap-2 ${!isPartial && qrUrl ? "grid-cols-2" : "grid-cols-1"}`}>
+                {qrUrl ? (
+                  <div className="bg-white rounded-xl p-1.5 flex items-center justify-center shadow-lg flex-1 min-h-[178px]">
+                    <img
+                      key={qrUrl}
+                      src={qrUrl}
+                      alt={`QR #${order.id_order}`}
+                      className="w-[164px] h-[164px] object-contain rounded-lg"
+                      onError={() =>
+                        setFailedQr({ primary: vietQrUrl, fallbackFailed: qrUrl === sepayFallbackUrl })
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="flex-1 min-h-[178px] p-3 rounded-xl bg-black/30 border border-white/[0.08] flex flex-col items-center justify-center text-center text-xs text-slate-300 gap-1.5">
+                    <span role="status">Lỗi tải QR</span>
+                    <button
+                      type="button"
+                      onClick={() => setFailedQr(null)}
+                      className="text-sky-300 underline font-semibold cursor-pointer"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                )}
+
                 {qrUrl && (
                   <button
                     type="button"
                     onClick={() => handleCopyQrImage(qrUrl, sepayFallbackUrl)}
-                    className="py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {copiedField === qrUrl ? (
                       <>
@@ -608,49 +655,95 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     )}
                   </button>
                 )}
-                {!isPartial && (
-                  <button
-                    type="button"
-                    onClick={handleGenerateUsdtQuote}
-                    disabled={quotingUsdt}
-                    className="py-1.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/22 border border-amber-400/30 text-amber-300 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {quotingUsdt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Coins className="w-3.5 h-3.5" />}
-                    <span>{usdtQuote ? `${usdtQuote.usdtAmount} USDT · Cập nhật` : "Quy đổi USDT"}</span>
-                  </button>
-                )}
               </div>
+
+              {/* CỘT PHẢI: QR USDT (TRC20 / BEP20) */}
+              {(() => {
+                const selectedWallet =
+                  usdtWallets.find((w) => w.id === selectedUsdtWalletId) ||
+                  usdtWallets[0] ||
+                  (usdtQuote?.wallet?.address
+                    ? {
+                        id: 0,
+                        walletAddress: usdtQuote.wallet.address,
+                        network: usdtQuote.wallet.network || "TRC20",
+                        label: usdtQuote.wallet.label,
+                      }
+                    : null);
+
+                return (
+                  <UsdtPaymentQrCard
+                    wallets={usdtWallets}
+                    selectedWallet={selectedWallet}
+                    onSelectWallet={(walletId) => setSelectedUsdtWalletId(walletId)}
+                    usdtAmount={usdtQuote?.usdtAmount ?? null}
+                    exchangeRate={usdtQuote?.exchangeRate ?? 0}
+                    orderCode={order.id_order}
+                    quotingUsdt={quotingUsdt}
+                    onGenerateUsdtQuote={handleGenerateUsdtQuote}
+                    copiedField={copiedField}
+                    onCopyAmount={() => {
+                      if (!usdtQuote?.usdtAmount) return;
+                      handleCopy(String(usdtQuote.usdtAmount), "usdt_amount");
+                      notify.success(`Đã sao chép ${usdtQuote.usdtAmount} USDT!`);
+                    }}
+                    onCopyQrSuccess={(key) => {
+                      setCopiedField(key);
+                      notify.success("Đã sao chép hình ảnh QR USDT!");
+                      setTimeout(() => setCopiedField(null), 2000);
+                    }}
+                    onCopyQrError={(msg) => notify.error(msg)}
+                  />
+                );
+              })()}
             </div>
 
-            {/* USDT Exchange Details if available */}
-            {usdtQuote && (usdtQuote.exchangeRate > 0 || usdtQuote.wallet?.address) && (
-              <div className="p-2 rounded-xl bg-black/35 border border-amber-500/20 space-y-1 text-[11px] tabular-nums">
-                {usdtQuote.exchangeRate > 0 && (
-                  <div className="flex items-center justify-between gap-2 text-slate-400">
-                    <span>Tỷ giá áp dụng:</span>
-                    <span className="font-mono text-slate-200">{fmt(usdtQuote.exchangeRate)} ₫/USDT</span>
-                  </div>
-                )}
-                {usdtQuote.wallet?.address && (
-                  <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                    <span className="text-slate-400 shrink-0">Ví ({usdtQuote.wallet.network}):</span>
+            {/* Dải thông tin tỷ giá chốt + chép nhanh địa chỉ ví đang chọn */}
+            {(() => {
+              const activeWallet =
+                usdtWallets.find((w) => w.id === selectedUsdtWalletId) ||
+                usdtWallets[0] ||
+                (usdtQuote?.wallet?.address
+                  ? {
+                      walletAddress: usdtQuote.wallet.address,
+                      network: usdtQuote.wallet.network || "TRC20",
+                    }
+                  : null);
+              if (!usdtQuote?.exchangeRate && !activeWallet?.walletAddress) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] text-[11px] tabular-nums">
+                  {usdtQuote?.exchangeRate ? (
+                    <span className="text-slate-400">
+                      Tỷ giá chốt:{" "}
+                      <strong className="font-mono text-slate-200">
+                        {fmt(usdtQuote.exchangeRate)} ₫/USDT
+                      </strong>
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  {activeWallet?.walletAddress && (
                     <button
                       type="button"
-                      onClick={() => handleCopy(usdtQuote.wallet!.address, "usdt_wallet")}
-                      className="inline-flex items-center gap-1 font-mono text-sky-300 truncate max-w-[200px] cursor-pointer"
-                      title={usdtQuote.wallet.address}
+                      onClick={() => {
+                        handleCopy(activeWallet.walletAddress, "usdt_wallet");
+                        notify.success(`Đã sao chép địa chỉ ví ${activeWallet.network}!`);
+                      }}
+                      className="inline-flex items-center gap-1 font-mono text-sky-300 hover:text-sky-200 cursor-pointer max-w-[240px]"
+                      title={activeWallet.walletAddress}
                     >
-                      <span className="truncate">{usdtQuote.wallet.address}</span>
+                      <span className="text-amber-300/90 shrink-0">{activeWallet.network}:</span>
+                      <span className="truncate">{activeWallet.walletAddress}</span>
                       {copiedField === "usdt_wallet" ? (
                         <Check className="w-3 h-3 text-emerald-400 shrink-0" />
                       ) : (
                         <Copy className="w-3 h-3 shrink-0" />
                       )}
                     </button>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              );
+            })()}
           </div>
         ) : isPartial ? (
           <p role="status" className="rounded-xl border border-white/10 p-2.5 text-xs text-slate-300">

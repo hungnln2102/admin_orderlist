@@ -28,6 +28,7 @@ const {
   syncExistingImportOrderToWarehouseInTrx,
 } = require("./orderWarehouseSyncService");
 const { renewOrder } = require("./orderRenewalService");
+const { getSafeUsdtRate, assignOrderUsdtQuoteInTrx } = require("./orderUsdtQuoteService");
 
 // Các sub-services phân rã theo Giai Đoạn 4 (Master Refactoring Plan)
 const {
@@ -137,6 +138,7 @@ async function resolveSupplyId(trx, supplyInput) {
  */
 
 async function createOrder(payload, purchase = false) {
+  const usdtRateInfo = purchase ? null : await getSafeUsdtRate();
   return await withTransaction(async (trx) => {
     const rawPrefix = String(payload.order_prefix || "").trim().toUpperCase();
     const requestedOrderCode = String(payload.id_order || "").trim().toUpperCase();
@@ -181,6 +183,14 @@ async function createOrder(payload, purchase = false) {
     }
 
     const isPaid = status === ORDER_STATUS.PAID || isMavn;
+    let initialUsdtQuote = null;
+    if (!isMavn && !isPaid && finalPrice > 0 && usdtRateInfo?.effectiveRate > 0) {
+      initialUsdtQuote = await assignOrderUsdtQuoteInTrx(trx, {
+        vndAmount: finalPrice,
+        fallbackRate: usdtRateInfo.effectiveRate,
+      });
+    }
+
     const newOrderData = {
       id_order,
       customer: customerVal,
@@ -193,6 +203,12 @@ async function createOrder(payload, purchase = false) {
       status: isMavn ? ORDER_STATUS.PAID : status,
       was_paid: isPaid,
       payment_method: payload.payment_method || "bank",
+      ...(initialUsdtQuote
+        ? {
+            [O_COLS.USDT_AMOUNT_USD]: initialUsdtQuote.usdtAmount,
+            [O_COLS.USDT_EXCHANGE_RATE]: initialUsdtQuote.exchangeRate,
+          }
+        : {}),
       note: payload.note || "",
       days: payload.days ? Number(payload.days) : 365,
       order_date: normalizeDateOnly(payload.order_date),
@@ -574,6 +590,7 @@ async function createOrder(payload, purchase = false) {
  * Cập nhật đơn hàng + phát event ORDER_UPDATED với chi tiết diff (Bọc Transaction)
  */
 async function updateOrder(id, payload, purchase = false) {
+  const usdtRateInfo = !purchase && payload.price !== undefined ? await getSafeUsdtRate() : null;
   return await withTransaction(async (trx) => {
     const existingOrder = orderRecord(
       await getOrderTable(trx, purchase).where(O_COLS.ID, Number(id)).forUpdate().first(), purchase
@@ -659,6 +676,23 @@ async function updateOrder(id, payload, purchase = false) {
         }
         updateFields.gross_selling_price = basePrice;
         updateFields.price = applySuffixToPrice(basePrice, suffixToUse);
+        if (Number(updateFields.price) !== Number(existingOrder.price) && updateFields.price > 0) {
+          const creditPaid = Number(existingOrder.credit_paid_amount || 0);
+          const vndRemaining = Math.max(0, Number(updateFields.price) - creditPaid);
+          if (vndRemaining > 0) {
+            const lockedRate = Number(existingOrder.usdt_exchange_rate || 0);
+            const recalculatedUsdt = await assignOrderUsdtQuoteInTrx(trx, {
+              orderId: existingOrder.id,
+              vndAmount: vndRemaining,
+              lockedRate: lockedRate > 0 ? lockedRate : null,
+              fallbackRate: usdtRateInfo?.effectiveRate,
+            });
+            if (recalculatedUsdt) {
+              updateFields[O_COLS.USDT_AMOUNT_USD] = recalculatedUsdt.usdtAmount;
+              updateFields[O_COLS.USDT_EXCHANGE_RATE] = recalculatedUsdt.exchangeRate;
+            }
+          }
+        }
       } else {
         updateFields.gross_selling_price = 0;
         updateFields.price = 0;

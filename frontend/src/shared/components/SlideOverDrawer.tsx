@@ -17,6 +17,7 @@ export interface SlideOverDrawerProps {
   closeOnEsc?: boolean;
   hideCloseButton?: boolean;
   bodyClassName?: string;
+  zIndexClassName?: string;
   children: React.ReactNode;
 }
 
@@ -47,6 +48,7 @@ export const SlideOverDrawer: React.FC<SlideOverDrawerProps> = ({
   closeOnEsc = true,
   hideCloseButton = false,
   bodyClassName = "p-4 space-y-3.5",
+  zIndexClassName = "z-50",
   children,
 }) => {
   const [mounted, setMounted] = useState(isOpen);
@@ -104,7 +106,7 @@ export const SlideOverDrawer: React.FC<SlideOverDrawerProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className={`fixed inset-0 z-50 flex justify-end ${isOpen ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`fixed inset-0 ${zIndexClassName} flex justify-end ${isOpen ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {/* Backdrop */}
       <div

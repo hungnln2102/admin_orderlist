@@ -378,7 +378,7 @@ export const PersonalAssetsModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 sm:p-4 md:p-6 backdrop-blur-md">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-3 sm:p-4 md:p-6 backdrop-blur-md">
       <div className="my-auto flex flex-col w-full max-w-lg md:max-w-4xl max-h-[92vh] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl transition-all duration-300">
         {/* Sticky Header */}
         <div className="shrink-0 flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-slate-900/95">

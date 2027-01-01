@@ -39,7 +39,7 @@ export const ExternalImportEditModal: React.FC<ExternalImportEditModalProps> = (
   const selectedAccount = accounts.find((a) => String(a.id) === formData.shop_bank_account_id);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md max-h-[92vh] overflow-y-auto custom-scrollbar shadow-2xl">
         <div className="flex items-center justify-between p-4 border-b border-slate-800">
           <div className="flex items-center gap-2">

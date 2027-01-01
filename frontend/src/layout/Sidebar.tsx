@@ -137,18 +137,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               <Menu className="w-5 h-5" />
             </button>
 
-            <span
-              className="icon-3d-pedestal w-7 h-7 rounded-lg text-[11px] font-extrabold tracking-tight text-white shrink-0"
-              style={
-                {
-                  background: "linear-gradient(145deg, #38BDF8 0%, #0284C7 55%, #1D4ED8 100%)",
-                  "--ic-lip": "#1E3A8A",
-                  "--ic-shadow": "rgba(14, 165, 233, 0.42)",
-                } as React.CSSProperties
-              }
-            >
-              MV
-            </span>
+            <img
+              src="/mavryk-logo-white.png"
+              alt="Mavryk Store"
+              className="h-8 w-auto object-contain select-none shrink-0"
+            />
 
             <div className="truncate">
               <div className="text-sm font-bold text-white leading-none tracking-tight">

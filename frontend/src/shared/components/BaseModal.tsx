@@ -13,6 +13,7 @@ export interface BaseModalProps {
   size?: BaseModalSize;
   borderClassName?: string;
   bodyClassName?: string;
+  zIndexClassName?: string;
   closeOnBackdrop?: boolean;
   closeOnEsc?: boolean;
   hideCloseButton?: boolean;
@@ -44,6 +45,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   size = "lg",
   borderClassName = "",
   bodyClassName = "p-4 sm:p-5",
+  zIndexClassName = "z-[70]",
   closeOnBackdrop = false,
   closeOnEsc = true,
   hideCloseButton = false,
@@ -66,7 +68,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
       role="dialog"
       aria-modal="true"
       onClick={closeOnBackdrop ? onClose : undefined}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#03060c]/80 backdrop-blur-sm animate-in fade-in duration-200"
+      className={`fixed inset-0 ${zIndexClassName} flex items-center justify-center p-3 sm:p-4 bg-[#03060c]/80 backdrop-blur-sm animate-in fade-in duration-200`}
     >
       <div
         onClick={(e) => e.stopPropagation()}

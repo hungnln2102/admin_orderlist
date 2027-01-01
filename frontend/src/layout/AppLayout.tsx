@@ -53,7 +53,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#070B14] text-slate-100 font-sans antialiased overflow-x-hidden">
+    <div className="min-h-[100dvh] flex flex-col bg-[#070B14] text-slate-100 font-sans antialiased overflow-x-clip">
       {/* Fixed YouTube-style Topbar */}
       <Header
         isMenuOpen={isMenuOpen}
@@ -67,7 +67,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       />
 
       {/* 100% Full-Width Main Workspace */}
-      <main className="flex-1 min-w-0 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5">
+      <main className="flex-1 min-w-0 w-full pt-[72px] sm:pt-[76px] pb-4 sm:pb-5 px-3 sm:px-5 lg:px-6">
         {children}
       </main>
     </div>

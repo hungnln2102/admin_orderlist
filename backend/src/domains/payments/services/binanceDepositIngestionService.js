@@ -1,6 +1,7 @@
 const { db, TABLES, COLS, withTransaction } = require("@/db");
 const { ORDER_STATUS } = require("@/constants/orderStatus");
-const { hasPartialPayment } = require("@/domains/orders/services/orderReceiptCycle");
+const { hasPartialPayment, paymentSnapshot, paymentAmounts, applyOrderReceipt } = require("@/domains/orders/services/orderReceiptCycle");
+const { processOrderPayment } = require("@/domains/orders/services/orderPaymentService");
 const { RECEIPT_STATUS, TRANSFER_TYPE, ALLOCATION_TYPE, ALLOCATION_CREATOR } = require("@/constants/receiptStatus");
 const { publishEventInTrx, EVENTS } = require("@/events");
 const { getVietnamDateString } = require("@/utils/time");
@@ -115,7 +116,7 @@ async function recordBinanceDepositInTrx(trx, deposit, { effectiveRate }) {
     .orderBy(O.ID, "asc")
     .forUpdate();
 
-  const matchedOrder = candidates.length === 1 && !hasPartialPayment(candidates[0]) ? candidates[0] : null;
+  const matchedOrder = candidates.length === 1 ? candidates[0] : null;
   const appliedRate = matchedOrder && Number(matchedOrder[O.USDT_EXCHANGE_RATE]) > 0
     ? Number(matchedOrder[O.USDT_EXCHANGE_RATE])
     : effectiveRate;
@@ -155,42 +156,89 @@ async function recordBinanceDepositInTrx(trx, deposit, { effectiveRate }) {
 
   let matchedOrderSummary = null;
   if (matchedOrder) {
-    await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).insert({
-      receipt_id: receiptId,
-      allocation_type: ALLOCATION_TYPE.ORDER,
-      target_code: matchedOrder[O.ID_ORDER],
-      amount: vndEquivalent,
-      remaining_balance: 0,
-      note: `Tự động khớp ${PROVIDER_NAME} (#${matchedOrder[O.ID_ORDER]} · ${amountUsdt} USDT)`,
-      created_by: ALLOCATION_CREATOR.SYSTEM_WEBHOOK,
-    });
+    if (hasPartialPayment(matchedOrder)) {
+      const { remaining_amount: remainingAmount } = paymentAmounts(paymentSnapshot(matchedOrder));
+      const settledCycle = await applyOrderReceipt(trx, matchedOrder, remainingAmount);
+      const allocNote =
+        vndEquivalent !== remainingAmount
+          ? `Tự động khớp ${PROVIDER_NAME} (#${matchedOrder[O.ID_ORDER]} · ${amountUsdt} USDT · phân bổ phần còn thiếu ${remainingAmount.toLocaleString("vi-VN")} ₫ / quy đổi ${vndEquivalent.toLocaleString("vi-VN")} ₫)`
+          : `Tự động khớp ${PROVIDER_NAME} (#${matchedOrder[O.ID_ORDER]} · ${amountUsdt} USDT)`;
 
-    await trx(TABLES.PAYMENT_RECEIPT)
-      .where(R.ID, receiptId)
-      .update({
-        [R.STATUS]: RECEIPT_STATUS.FULLY_ALLOCATED,
-        [R.UNALLOCATED_AMOUNT]: 0,
+      await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).insert({
+        receipt_id: receiptId,
+        allocation_type: ALLOCATION_TYPE.ORDER,
+        target_code: matchedOrder[O.ID_ORDER],
+        amount: remainingAmount,
+        remaining_balance: 0,
+        note: allocNote,
+        created_by: ALLOCATION_CREATOR.SYSTEM_WEBHOOK,
+        [COLS.PAYMENT_RECEIPT_ALLOCATIONS.ORDER_PAYMENT_CYCLE]: settledCycle,
       });
 
-    await trx(TABLES.ORDER_LIST)
-      .where(O.ID, matchedOrder[O.ID])
-      .update({
-        [O.PAYMENT_METHOD]: "usdt",
-        [O.USDT_EXCHANGE_RATE]: appliedRate,
+      await trx(TABLES.PAYMENT_RECEIPT)
+        .where(R.ID, receiptId)
+        .update({
+          [R.STATUS]: RECEIPT_STATUS.FULLY_ALLOCATED,
+          [R.UNALLOCATED_AMOUNT]: 0,
+          [R.ID_ORDER]: matchedOrder[O.ID_ORDER],
+        });
+
+      await trx(TABLES.ORDER_LIST)
+        .where(O.ID, matchedOrder[O.ID])
+        .update({
+          [O.USDT_EXCHANGE_RATE]: appliedRate,
+        });
+
+      const orderResult = await processOrderPayment(trx, matchedOrder, settledCycle.received, {
+        receiptId,
+        action: "WEBHOOK_PAYMENT_MATCH",
+        cycle: settledCycle,
+        transactionDate: getVietnamDateString(occurredAt),
       });
 
-    const { updatedOrder, isRenewal } = await processCompleteOrder(trx, matchedOrder, vndEquivalent, {
-      receiptId,
-      revenueAmount: Number(matchedOrder[O.PRICE] || vndEquivalent),
-      action: "WEBHOOK_PAYMENT_MATCH",
-      transactionDate: occurredAt.toISOString(),
-    });
+      matchedOrderSummary = {
+        orderId: orderResult.order?.id ?? matchedOrder[O.ID],
+        id_order: orderResult.order?.id_order ?? matchedOrder[O.ID_ORDER],
+        isRenewal: Boolean(settledCycle.renewal),
+      };
+    } else {
+      await trx(TABLES.PAYMENT_RECEIPT_ALLOCATIONS).insert({
+        receipt_id: receiptId,
+        allocation_type: ALLOCATION_TYPE.ORDER,
+        target_code: matchedOrder[O.ID_ORDER],
+        amount: vndEquivalent,
+        remaining_balance: 0,
+        note: `Tự động khớp ${PROVIDER_NAME} (#${matchedOrder[O.ID_ORDER]} · ${amountUsdt} USDT)`,
+        created_by: ALLOCATION_CREATOR.SYSTEM_WEBHOOK,
+      });
 
-    matchedOrderSummary = {
-      orderId: updatedOrder.id,
-      id_order: updatedOrder.id_order,
-      isRenewal,
-    };
+      await trx(TABLES.PAYMENT_RECEIPT)
+        .where(R.ID, receiptId)
+        .update({
+          [R.STATUS]: RECEIPT_STATUS.FULLY_ALLOCATED,
+          [R.UNALLOCATED_AMOUNT]: 0,
+        });
+
+      await trx(TABLES.ORDER_LIST)
+        .where(O.ID, matchedOrder[O.ID])
+        .update({
+          [O.PAYMENT_METHOD]: "usdt",
+          [O.USDT_EXCHANGE_RATE]: appliedRate,
+        });
+
+      const { updatedOrder, isRenewal } = await processCompleteOrder(trx, matchedOrder, vndEquivalent, {
+        receiptId,
+        revenueAmount: Number(matchedOrder[O.PRICE] || vndEquivalent),
+        action: "WEBHOOK_PAYMENT_MATCH",
+        transactionDate: occurredAt.toISOString(),
+      });
+
+      matchedOrderSummary = {
+        orderId: updatedOrder.id,
+        id_order: updatedOrder.id_order,
+        isRenewal,
+      };
+    }
   }
 
   const afterReceipt = await trx(TABLES.PAYMENT_RECEIPT).where(R.ID, receiptId).first();

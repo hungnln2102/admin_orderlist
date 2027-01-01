@@ -62,11 +62,13 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
   const isEdit = Boolean(editingItem);
   const [packages, setPackages] = useState<{id: number; product_id: number; name: string}[]>([]);
   const [packageError, setPackageError] = useState(false);
+  const [isRenamingPackage, setIsRenamingPackage] = useState(false);
   const [supplierInput, setSupplierInput] = useState<string>("");
 
-  // Reset gợi ý NCC khi mở modal tạo mới hoặc chuyển sang bản ghi sửa khác
+  // Reset gợi ý NCC và trạng thái đổi tên gói khi mở modal tạo mới hoặc chuyển sang bản ghi sửa khác
   useEffect(() => {
     if (!isOpen && !editingItem) return;
+    setIsRenamingPackage(false);
     if (productForm.supplier_id) {
       const matched = allSuppliers.find((s) => s.id === productForm.supplier_id);
       setSupplierInput(matched?.supplier_name || "");
@@ -100,14 +102,23 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
 
   const autoDisplayName = `${productForm.package_name || ""} · ${productForm.duration_value || 1} ${productForm.duration_unit === "day" ? "ngày" : "tháng"}`;
   const selectedPackages = packages.filter((p) => p.product_id === Number(productForm.product_id));
+  const selectedPackage = selectedPackages.find((p) => p.id === Number(productForm.package_id)) || null;
   const handleProductChange = (val: string) => {
     const matched = catalogProducts.find((p) => p.name.trim().toLowerCase() === val.trim().toLowerCase());
+    setIsRenamingPackage(false);
     setProductForm((prev) => ({ ...prev, product_id: matched?.id ?? null, product_name: val,
       package_id: null, package_name: "", category: matched?.category || prev.category || "Khác" }));
   };
   const handlePackageChange = (id: string) => {
     const selected = packages.find((p) => p.id === Number(id));
+    setIsRenamingPackage(false);
     setProductForm((prev) => ({ ...prev, package_id: selected?.id ?? null, package_name: selected?.name || "" }));
+  };
+  const handleCancelRenamePackage = () => {
+    setIsRenamingPackage(false);
+    if (selectedPackage) {
+      setProductForm((prev) => ({ ...prev, package_name: selectedPackage.name }));
+    }
   };
   const handleVariantChange = (val: string) => setProductForm((prev) => ({ ...prev, package_name: val }));
   const handleDurationChange = (amount: number, unit: "day" | "month") => setProductForm((prev) => ({ ...prev, duration_value: amount, duration_unit: unit }));
@@ -271,34 +282,125 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
                 </span>
               </div>
 
-              {/* 2. Chọn / Nhập variant_name */}
+              {/* 2. Chọn gói sản phẩm (chỉ hiện ô nhập tên khi Tạo gói mới hoặc bấm Đổi tên) */}
               <div>
-                <label className="block text-slate-300 mb-1 font-semibold">
-                  Gói sản phẩm *
-                </label>
-                <CustomSelect value={String(productForm.package_id || "")} onChange={handlePackageChange}
-                  options={[{ value: "", label: "Tạo gói mới" }, ...selectedPackages.map((p) => ({ value: String(p.id), label: p.name }))]}
-                  size="sm" accent="cyan" />
-                <input aria-label="Tên gói sản phẩm" required value={productForm.package_name || ""}
-                  onChange={(event) => handleVariantChange(event.target.value)} placeholder="Tên gói sản phẩm"
-                  className="w-full mt-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2" />
-                {productForm.package_id && <p className="text-xs text-slate-400 mt-1">Đổi tên sẽ áp dụng cho mọi thời hạn thuộc gói này.</p>}
-                {packageError && <p role="alert" className="text-xs text-rose-300">Không tải được gói. Hãy đóng và mở lại biểu mẫu.</p>}
-              </div>
-              <div>
-                <label className="block text-slate-300 mb-1 font-semibold">Thời hạn *</label>
-                <input aria-label="Số lượng thời hạn" type="number" min={1} max={2147483647} step={1} required
-                  value={productForm.duration_value ?? 1}
-                  onChange={(event) => handleDurationChange(Number(event.target.value), productForm.duration_unit || "month")}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 mb-2" />
-                <CustomSelect value={productForm.duration_unit || "month"}
-                  onChange={(unit) => handleDurationChange(productForm.duration_value || 1, unit as "day" | "month")}
-                  options={[{ value: "month", label: "Tháng" }, { value: "day", label: "Ngày" }]} size="sm" />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-slate-300 font-semibold">
+                    Gói sản phẩm *
+                  </label>
+                  {productForm.package_id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isRenamingPackage) {
+                          handleCancelRenamePackage();
+                        } else {
+                          setIsRenamingPackage(true);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        isRenamingPackage
+                          ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                          : "text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10"
+                      }`}
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>{isRenamingPackage ? "Đang đổi tên" : "Đổi tên"}</span>
+                    </button>
+                  )}
+                </div>
+                <CustomSelect
+                  value={String(productForm.package_id || "")}
+                  onChange={handlePackageChange}
+                  options={[
+                    ...selectedPackages.map((p) => ({ value: String(p.id), label: p.name })),
+                    { value: "", label: "+ Tạo gói mới..." },
+                  ]}
+                  size="sm"
+                  accent="cyan"
+                />
+                {(!productForm.package_id || isRenamingPackage) && (
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        aria-label="Tên gói sản phẩm"
+                        required
+                        value={productForm.package_name || ""}
+                        onChange={(event) => handleVariantChange(event.target.value)}
+                        placeholder={
+                          isRenamingPackage
+                            ? "Nhập tên mới cho gói..."
+                            : "Nhập tên gói mới (VD: Adobe 1PC)..."
+                        }
+                        className="w-full min-w-0 bg-slate-900 border border-cyan-500/50 focus:border-cyan-400 focus:outline-none rounded-xl px-3 py-2 text-white"
+                      />
+                      {isRenamingPackage && (
+                        <button
+                          type="button"
+                          onClick={handleCancelRenamePackage}
+                          className="shrink-0 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white font-semibold transition-colors cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      )}
+                    </div>
+                    {isRenamingPackage && (
+                      <p className="text-[11px] text-amber-300/90">
+                        Đổi tên sẽ áp dụng cho mọi thời hạn thuộc gói này.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {packageError && (
+                  <p role="alert" className="text-xs text-rose-300 mt-1">
+                    Không tải được gói. Hãy đóng và mở lại biểu mẫu.
+                  </p>
+                )}
               </div>
 
-              <div className="sm:col-span-2 rounded-xl bg-slate-900 p-3">
-                <span className="text-xs text-slate-400">Tên mặt hàng</span>
-                <p className="mt-1 font-semibold text-cyan-300">{productForm.package_name ? autoDisplayName : "Chọn gói và thời hạn"}</p>
+              {/* 3. Thời hạn (gộp 1 hàng: Số lượng + Đơn vị) */}
+              <div>
+                <label className="block text-slate-300 mb-1 font-semibold">Thời hạn *</label>
+                <div className="grid grid-cols-[minmax(0,1fr)_104px] gap-2">
+                  <input
+                    aria-label="Số lượng thời hạn"
+                    type="number"
+                    min={1}
+                    max={2147483647}
+                    step={1}
+                    required
+                    value={productForm.duration_value ?? 1}
+                    onChange={(event) =>
+                      handleDurationChange(
+                        Number(event.target.value),
+                        productForm.duration_unit || "month"
+                      )
+                    }
+                    className="w-full min-w-0 bg-slate-900 border border-slate-700 focus:border-cyan-400 focus:outline-none rounded-xl px-3 py-2 text-white tabular-nums"
+                  />
+                  <CustomSelect
+                    value={productForm.duration_unit || "month"}
+                    onChange={(unit) =>
+                      handleDurationChange(
+                        productForm.duration_value || 1,
+                        unit as "day" | "month"
+                      )
+                    }
+                    options={[
+                      { value: "month", label: "Tháng" },
+                      { value: "day", label: "Ngày" },
+                    ]}
+                    size="sm"
+                    accent="cyan"
+                  />
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/90 border border-slate-800 px-3.5 py-2.5">
+                <span className="text-xs text-slate-400">Tên mặt hàng hiển thị</span>
+                <p className="font-bold text-cyan-300">
+                  {productForm.package_name?.trim() ? autoDisplayName : "Chọn gói và thời hạn"}
+                </p>
               </div>
             </div>
           </div>

@@ -1,0 +1,14 @@
+{
+  "profile": "web",
+  "roles": [
+    "orchestrator",
+    "lead-planner",
+    "git-cicd-specialist",
+    "frontend-lead",
+    "backend-specialist",
+    "qa-automation",
+    "security-auditor",
+    "finance-specialist"
+  ],
+  "directory": ".codex/agents"
+}
