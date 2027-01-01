@@ -61,6 +61,8 @@ export function buildPricingGroups(items: PricingItem[]): PricingGroup[] {
         activeCount: 0,
         minCtvPrice: 0,
         minRetailPrice: 0,
+        minStudentPrice: 0,
+        minPromoPrice: 0,
         minMarginPct: 0,
         maxMarginPct: 0,
         minProfitAmount: 0,
@@ -89,8 +91,12 @@ export function buildPricingGroups(items: PricingItem[]): PricingGroup[] {
 
     const ctvList = grp.variants.map((v) => Number(v.ctv_price || 0)).filter((p) => p > 0);
     const retailList = grp.variants.map((v) => Number(v.retail_price || 0)).filter((p) => p > 0);
+    const studentList = grp.variants.map((v) => Number(v.student_price || 0)).filter((p) => p > 0);
+    const promoList = grp.variants.map((v) => Number(v.promo_price || 0)).filter((p) => p > 0);
     grp.minCtvPrice = ctvList.length ? Math.min(...ctvList) : 0;
     grp.minRetailPrice = retailList.length ? Math.min(...retailList) : 0;
+    grp.minStudentPrice = studentList.length ? Math.min(...studentList) : 0;
+    grp.minPromoPrice = promoList.length ? Math.min(...promoList) : 0;
 
     const minPcts = grp.variants.map((v) => Number(v.min_margin_pct ?? 0));
     const maxPcts = grp.variants.map((v) => Number(v.max_margin_pct ?? 0));
@@ -134,6 +140,8 @@ export function buildPricingProductHierarchy(items: PricingItem[]): PricingProdu
         totalOrders: 0,
         minCtvPrice: 0,
         minRetailPrice: 0,
+        minStudentPrice: 0,
+        minPromoPrice: 0,
         minMarginPct: 0,
         maxMarginPct: 0,
         minProfitAmount: 0,
@@ -154,8 +162,12 @@ export function buildPricingProductHierarchy(items: PricingItem[]): PricingProdu
 
     const ctvList = allVariants.map((v) => Number(v.ctv_price || 0)).filter((p) => p > 0);
     const retailList = allVariants.map((v) => Number(v.retail_price || 0)).filter((p) => p > 0);
+    const studentList = allVariants.map((v) => Number(v.student_price || 0)).filter((p) => p > 0);
+    const promoList = allVariants.map((v) => Number(v.promo_price || 0)).filter((p) => p > 0);
     prod.minCtvPrice = ctvList.length ? Math.min(...ctvList) : 0;
     prod.minRetailPrice = retailList.length ? Math.min(...retailList) : 0;
+    prod.minStudentPrice = studentList.length ? Math.min(...studentList) : 0;
+    prod.minPromoPrice = promoList.length ? Math.min(...promoList) : 0;
 
     const minPcts = allVariants.map((v) => Number(v.min_margin_pct ?? 0));
     const maxPcts = allVariants.map((v) => Number(v.max_margin_pct ?? 0));

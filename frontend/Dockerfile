@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.4
 # Step 1 - Install deps from package.json only
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 
 # Tối ưu npm để build nhanh hơn
@@ -15,7 +15,7 @@ COPY package*.json ./
 RUN npm ci --prefer-offline --no-audit --no-fund
 
 # Step 2 - Build app
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 # Tối ưu npm + tránh out-of-memory

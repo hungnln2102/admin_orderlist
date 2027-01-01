@@ -84,7 +84,7 @@ services:
           cpus: '0.5'
 
   # ==========================================
-  # 3. BACKEND SERVICE (Node.js 20 - V2 Clean Architecture)
+  # 3. BACKEND SERVICE (Node.js 24 - V2 Clean Architecture)
   # Hợp nhất: API REST, Webhook SePay, Internal Cron Scheduler & Event Bus
   # ==========================================
   backend:

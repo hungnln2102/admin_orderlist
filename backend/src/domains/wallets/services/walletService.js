@@ -578,13 +578,33 @@ async function recordUsdtWithdrawal(id, amount, note = "") {
 
 // Fetch live Binance rate or return fallback rate
 async function getUsdtExchangeRate() {
+  const systemConfigService = require("@/domains/system/services/systemConfigService");
+  const { getRawConfig } = require("@/domains/finance/services/binanceProviderConfigService");
+  const { getOnlineUsdtRate } = require("@/domains/finance/services/binanceProviderRateService");
+
+  const configuredRaw = Number(systemConfigService.get("USDT_EXCHANGE_RATE"));
+  if (Number.isFinite(configuredRaw) && configuredRaw > 1000) {
+    return {
+      vndPerUsdt: Math.round(configuredRaw),
+      symbol: "USDT/VND",
+      source: "system_config",
+    };
+  }
+
   try {
-    const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=vnd");
-    const data = await res.json();
-    const rate = Number(data?.tether?.vnd) || 25450;
-    return { vndPerUsdt: rate, symbol: "USDT/VND", source: "coingecko" };
-  } catch (err) {
-    return { vndPerUsdt: 25450, symbol: "USDT/VND", source: "fallback" };
+    const config = await getRawConfig();
+    const rateInfo = await getOnlineUsdtRate({
+      rateSource: config?.rateSource || "BINANCE_P2P",
+      rateSpreadVnd: config?.rateSpreadVnd || 0,
+      forceRefresh: false,
+    });
+    return {
+      vndPerUsdt: Math.round(Number(rateInfo.effectiveRate)),
+      symbol: "USDT/VND",
+      source: rateInfo.source || "BINANCE_P2P",
+    };
+  } catch {
+    return { vndPerUsdt: 0, symbol: "USDT/VND", source: "unavailable" };
   }
 }
 

@@ -16,6 +16,7 @@ interface PricingTableProps {
   selectedProductKey: string | null;
   onSelectProduct: (product: PricingProductGroup) => void;
   formatCurrency: (val: number) => string;
+  usdtRate?: number;
 }
 
 export const PricingTable: React.FC<PricingTableProps> = ({
@@ -25,7 +26,13 @@ export const PricingTable: React.FC<PricingTableProps> = ({
   selectedProductKey,
   onSelectProduct,
   formatCurrency,
+  usdtRate = 0,
 }) => {
+  const formatUsdtFromRetail = (retailVnd: number): string => {
+    if (!retailVnd || retailVnd <= 0 || !usdtRate || usdtRate <= 0) return "—";
+    const usdt = Math.ceil((retailVnd / usdtRate) * 100) / 100;
+    return `${usdt.toFixed(2)} $`;
+  };
   const products = useMemo(
     () => productsOverride ?? buildPricingProductHierarchy(items),
     [items, productsOverride]
@@ -151,7 +158,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-sky-400/[0.10] pt-2 text-xs font-mono tabular-nums">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-sky-400/[0.10] pt-2 text-[11px] font-mono tabular-nums">
                   <div>
                     <span className="text-[10px] text-slate-400 font-sans block">Giá CTV</span>
                     <span className="font-semibold text-emerald-400">
@@ -166,6 +173,30 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                         : "—"}
                     </span>
                   </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 font-sans block">Giá SV</span>
+                    <span className="font-semibold text-amber-300">
+                      {product.minStudentPrice > 0
+                        ? `Từ ${formatCurrency(product.minStudentPrice)}`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-400 font-sans block">Giá KM</span>
+                    <span className="font-semibold text-rose-300">
+                      {product.minPromoPrice > 0
+                        ? `Từ ${formatCurrency(product.minPromoPrice)}`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="col-span-2 flex items-center justify-between border-t border-white/[0.06] pt-1.5">
+                    <span className="text-[10px] text-slate-400 font-sans">Giá USDT (từ giá lẻ)</span>
+                    <span className="font-bold text-yellow-300">
+                      {product.minRetailPrice > 0
+                        ? `Từ ${formatUsdtFromRetail(product.minRetailPrice)}`
+                        : "—"}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
@@ -173,35 +204,54 @@ export const PricingTable: React.FC<PricingTableProps> = ({
         )}
       </div>
 
-      {/* Desktop 6-Column 3D Floating Row Cards Table (>= 640px, T2 — khóa cứng 0% giật ngang) */}
-      <div className="hidden sm:block px-3 py-2 overflow-x-auto custom-scrollbar min-h-[380px]">
-        <table className="w-full min-w-[860px] table-fixed text-left border-separate border-spacing-y-2 text-xs">
+      {/* Desktop 9-Column 3D Floating Row Cards Table (>= 640px, 100% vừa khung không thanh trượt ngang) */}
+      <div className="hidden sm:block px-3 py-2 min-h-[380px]">
+        <table className="w-full table-fixed text-left border-separate border-spacing-y-2 text-[11.5px]">
           <colgroup>
-            <col style={{ width: "36%" }} />
+            <col style={{ width: "22%" }} />
+            <col style={{ width: "7%" }} />
+            <col style={{ width: "10.5%" }} />
+            <col style={{ width: "10.5%" }} />
             <col style={{ width: "10%" }} />
-            <col style={{ width: "14%" }} />
-            <col style={{ width: "14%" }} />
-            <col style={{ width: "15%" }} />
-            <col style={{ width: "11%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "9.5%" }} />
+            <col style={{ width: "13%" }} />
+            <col style={{ width: "7.5%" }} />
           </colgroup>
           <thead>
-            <tr className="text-[10.5px] font-bold text-slate-400 uppercase tracking-[0.08em] select-none whitespace-nowrap">
-              <th className="bg-[#0B1324] py-3 px-4 rounded-l-xl border-y border-l border-sky-400/[0.08]">
+            <tr className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.06em] select-none whitespace-nowrap">
+              <th className="bg-[#0B1324] py-3 px-3 rounded-l-xl border-y border-l border-sky-400/[0.08]">
                 SẢN PHẨM &amp; DANH MỤC
               </th>
-              <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08] text-center">
-                SỐ ĐƠN
+              <th className="bg-[#0B1324] py-3 px-1.5 border-y border-sky-400/[0.08] text-center">
+                ĐƠN
               </th>
-              <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08] text-right">
+              <th className="bg-[#0B1324] py-3 px-2 border-y border-sky-400/[0.08] text-right">
                 GIÁ CTV
               </th>
-              <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08] text-right">
+              <th className="bg-[#0B1324] py-3 px-2 border-y border-sky-400/[0.08] text-right">
                 GIÁ BÁN LẺ
               </th>
-              <th className="bg-[#0B1324] py-3 px-3 border-y border-sky-400/[0.08] text-center">
+              <th className="bg-[#0B1324] py-3 px-2 border-y border-sky-400/[0.08] text-right text-amber-300/90">
+                GIÁ SV
+              </th>
+              <th className="bg-[#0B1324] py-3 px-2 border-y border-sky-400/[0.08] text-right text-rose-300/90">
+                GIÁ KM
+              </th>
+              <th
+                className="bg-[#0B1324] py-3 px-2 border-y border-sky-400/[0.08] text-right text-yellow-300/90"
+                title={
+                  usdtRate > 0
+                    ? `Quy đổi từ Giá bán lẻ theo tỷ giá cấu hình ${new Intl.NumberFormat("vi-VN").format(Math.round(usdtRate))} ₫/USDT`
+                    : "Quy đổi từ Giá bán lẻ theo tỷ giá USDT cấu hình"
+                }
+              >
+                GIÁ USDT
+              </th>
+              <th className="bg-[#0B1324] py-3 px-2 border-y border-sky-400/[0.08] text-center">
                 LỢI NHUẬN
               </th>
-              <th className="bg-[#0B1324] py-3 px-4 rounded-r-xl border-y border-r border-sky-400/[0.08] text-center">
+              <th className="bg-[#0B1324] py-3 px-2 rounded-r-xl border-y border-r border-sky-400/[0.08] text-center">
                 TRẠNG THÁI
               </th>
             </tr>
@@ -209,7 +259,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-16 text-center text-slate-400">
+                <td colSpan={9} className="py-16 text-center text-slate-400">
                   <div className="flex flex-col items-center justify-center gap-2.5">
                     <Loader2 className="w-6 h-6 text-sky-400 animate-spin" />
                     <span className="text-xs">Đang tải dữ liệu bảng giá thực tế...</span>
@@ -218,7 +268,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({
               </tr>
             ) : products.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-16 text-center text-slate-400">
+                <td colSpan={9} className="py-16 text-center text-slate-400">
                   <div className="flex flex-col items-center justify-center gap-2">
                     <Tag className="w-8 h-8 text-slate-600" />
                     <span className="text-xs font-semibold text-slate-300">
@@ -246,28 +296,25 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                   >
                     {/* Col 1: Product & Packages Preview */}
                     <td
-                      className={`py-3.5 px-4 rounded-l-xl border-y border-l transition-colors ${cellBase}`}
+                      className={`py-3 px-3 rounded-l-xl border-y border-l transition-colors ${cellBase}`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="p-2 rounded-xl bg-sky-500/12 border border-sky-400/25 text-sky-300 shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="p-1.5 rounded-xl bg-sky-500/12 border border-sky-400/25 text-sky-300 shrink-0">
                           <Package className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-bold text-sm text-white group-hover:text-sky-300 transition-colors truncate">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="font-bold text-[13px] text-white group-hover:text-sky-300 transition-colors truncate">
                               {product.productName}
                             </span>
                             {product.productId && (
-                              <span className="shrink-0 font-mono text-[10px] text-slate-400 bg-[#070C17] border border-sky-400/15 px-1.5 py-0.5 rounded">
+                              <span className="shrink-0 font-mono text-[9.5px] text-slate-400 bg-[#070C17] border border-sky-400/15 px-1 py-0.5 rounded">
                                 #{product.productId}
                               </span>
                             )}
-                            <span className="shrink-0 text-[10.5px] font-semibold text-slate-300 bg-[#0B1324] border border-sky-400/15 px-1.5 py-0.5 rounded">
-                              {product.groups.length} gói · {product.totalVariants} mốc
-                            </span>
                           </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
-                            {product.category}
+                          <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">
+                            {product.category} · {product.groups.length} gói · {product.totalVariants} mốc
                           </div>
                         </div>
                       </div>
@@ -275,18 +322,18 @@ export const PricingTable: React.FC<PricingTableProps> = ({
 
                     {/* Col 2: Orders */}
                     <td
-                      className={`py-3.5 px-3 border-y text-center whitespace-nowrap transition-colors ${cellBase}`}
+                      className={`py-3 px-1.5 border-y text-center whitespace-nowrap transition-colors ${cellBase}`}
                     >
                       {renderOrderBadge(product.totalOrders)}
                     </td>
 
                     {/* Col 3: Min CTV Price */}
                     <td
-                      className={`py-3.5 px-3 border-y text-right font-mono font-semibold text-emerald-400 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                      className={`py-3 px-2 border-y text-right font-mono font-semibold text-emerald-400 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
                     >
                       {product.minCtvPrice > 0 ? (
                         <>
-                          <span className="text-slate-500 font-sans font-normal mr-1">Từ</span>
+                          <span className="text-slate-500 font-sans font-normal text-[10px] mr-0.5">Từ</span>
                           {formatCurrency(product.minCtvPrice)}
                         </>
                       ) : (
@@ -296,11 +343,11 @@ export const PricingTable: React.FC<PricingTableProps> = ({
 
                     {/* Col 4: Min Retail Price */}
                     <td
-                      className={`py-3.5 px-3 border-y text-right font-mono font-bold text-sky-300 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                      className={`py-3 px-2 border-y text-right font-mono font-bold text-sky-300 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
                     >
                       {product.minRetailPrice > 0 ? (
                         <>
-                          <span className="text-slate-500 font-sans font-normal mr-1">Từ</span>
+                          <span className="text-slate-500 font-sans font-normal text-[10px] mr-0.5">Từ</span>
                           {formatCurrency(product.minRetailPrice)}
                         </>
                       ) : (
@@ -308,8 +355,51 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       )}
                     </td>
 
-                    {/* Col 5: Margin */}
-                    <td className={`py-3.5 px-3 border-y text-center transition-colors ${cellBase}`}>
+                    {/* Col 5: Min Student Price */}
+                    <td
+                      className={`py-3 px-2 border-y text-right font-mono font-semibold text-amber-300 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                    >
+                      {product.minStudentPrice > 0 ? (
+                        <>
+                          <span className="text-slate-500 font-sans font-normal text-[10px] mr-0.5">Từ</span>
+                          {formatCurrency(product.minStudentPrice)}
+                        </>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    {/* Col 6: Min Promo Price */}
+                    <td
+                      className={`py-3 px-2 border-y text-right font-mono font-semibold text-rose-300 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                    >
+                      {product.minPromoPrice > 0 ? (
+                        <>
+                          <span className="text-slate-500 font-sans font-normal text-[10px] mr-0.5">Từ</span>
+                          {formatCurrency(product.minPromoPrice)}
+                        </>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    {/* Col 7: USDT Price (quy đổi từ Giá bán lẻ) */}
+                    <td
+                      className={`py-3 px-2 border-y text-right font-mono font-bold text-yellow-300 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                      title={`Quy đổi từ Giá bán lẻ (${formatCurrency(product.minRetailPrice)})`}
+                    >
+                      {product.minRetailPrice > 0 ? (
+                        <>
+                          <span className="text-slate-500 font-sans font-normal text-[10px] mr-0.5">Từ</span>
+                          {formatUsdtFromRetail(product.minRetailPrice)}
+                        </>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    {/* Col 8: Margin */}
+                    <td className={`py-3 px-1.5 border-y text-center transition-colors ${cellBase}`}>
                       {renderMarginBlock(
                         product.minMarginPct,
                         product.maxMarginPct,
@@ -318,12 +408,12 @@ export const PricingTable: React.FC<PricingTableProps> = ({
                       )}
                     </td>
 
-                    {/* Col 6: Active Count */}
+                    {/* Col 9: Active Count */}
                     <td
-                      className={`py-3.5 px-4 rounded-r-xl border-y border-r text-center whitespace-nowrap transition-colors ${cellBase}`}
+                      className={`py-3 px-2 rounded-r-xl border-y border-r text-center whitespace-nowrap transition-colors ${cellBase}`}
                     >
                       <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold border tabular-nums ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold border tabular-nums ${
                           allProductActive
                             ? "text-emerald-300 bg-emerald-500/12 border-emerald-400/30"
                             : product.activeCount > 0

@@ -58,6 +58,24 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
   // All suppliers & catalog products list
   const [allSuppliers, setAllSuppliers] = useState<Supplier[]>([]);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductOption[]>([]);
+  const [usdtRate, setUsdtRate] = useState<number>(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient("/api/usdt-wallets/exchange-rate")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled) return;
+        const rate = Number(body?.vndPerUsdt || body?.effectiveRate || body?.rate || 0);
+        if (Number.isFinite(rate) && rate > 1000) {
+          setUsdtRate(rate);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Modal States
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
@@ -590,6 +608,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
           selectedProductKey={isDetailDrawerOpen ? (activeDetailProduct?.productKey ?? null) : null}
           onSelectProduct={handleSelectProduct}
           formatCurrency={formatCurrency}
+          usdtRate={usdtRate}
         />
 
         {/* Pagination Footer */}
@@ -617,6 +636,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
         loadingSuppliers={loadingSuppliers}
         onLoadSupplierCosts={fetchSupplierCosts}
         formatCurrency={formatCurrency}
+        usdtRate={usdtRate}
         onOpenCreateForProduct={handleOpenCreateForProduct}
         onOpenSplitProductModal={(prodId) =>
           setMergeSplitState({ mode: "split", sourceProductId: prodId })

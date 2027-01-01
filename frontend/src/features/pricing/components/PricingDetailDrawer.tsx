@@ -29,6 +29,7 @@ interface PricingDetailDrawerProps {
   loadingSuppliers: Record<number, boolean>;
   onLoadSupplierCosts: (variantId: number) => void;
   formatCurrency: (val: number) => string;
+  usdtRate?: number;
   onOpenCreateForProduct?: (product: PricingProductGroup) => void;
   onOpenSplitProductModal?: (productId: number) => void;
   onOpenQuickAddModal?: (group: PricingGroup) => void;
@@ -49,6 +50,7 @@ export const PricingDetailDrawer: React.FC<PricingDetailDrawerProps> = ({
   loadingSuppliers,
   onLoadSupplierCosts,
   formatCurrency,
+  usdtRate = 0,
   onOpenCreateForProduct,
   onOpenSplitProductModal,
   onOpenQuickAddModal,
@@ -220,28 +222,30 @@ export const PricingDetailDrawer: React.FC<PricingDetailDrawerProps> = ({
               )}
             </div>
 
-            <div className="bg-[#070C17] px-3 py-2 overflow-x-auto custom-scrollbar">
-              <table className="w-full min-w-[740px] table-fixed border-separate border-spacing-y-2 text-left text-xs">
+            <div className="bg-[#070C17] px-2.5 py-2">
+              <table className="w-full table-fixed border-separate border-spacing-y-2 text-left text-[11px]">
                 <colgroup>
-                  <col style={{ width: "11.5%" }} />
-                  <col style={{ width: "13.5%" }} />
-                  <col style={{ width: "12.5%" }} />
-                  <col style={{ width: "13%" }} />
-                  <col style={{ width: "12%" }} />
-                  <col style={{ width: "11.5%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "10.5%" }} />
+                  <col style={{ width: "10.5%" }} />
+                  <col style={{ width: "9.5%" }} />
                   <col style={{ width: "14%" }} />
-                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "11.5%" }} />
                 </colgroup>
                 <thead>
-                  <tr className="text-[10px] font-bold uppercase tracking-[0.07em] text-slate-500 select-none whitespace-nowrap">
-                    <th className="py-1 px-2.5">Thời hạn</th>
-                    <th className="py-1 px-2 text-right">Giá gốc</th>
-                    <th className="py-1 px-2 text-right">Giá CTV</th>
-                    <th className="py-1 px-2 text-right">Giá bán lẻ</th>
-                    <th className="py-1 px-2 text-right">Giá SV</th>
-                    <th className="py-1 px-2 text-right">Giá KM</th>
-                    <th className="py-1 px-1.5 text-center">Trạng thái</th>
-                    <th className="py-1 px-1.5 text-center">Thao tác</th>
+                  <tr className="text-[9.5px] font-bold uppercase tracking-[0.05em] text-slate-500 select-none whitespace-nowrap">
+                    <th className="py-1 px-2">Thời hạn</th>
+                    <th className="py-1 px-1.5 text-right">Giá gốc</th>
+                    <th className="py-1 px-1.5 text-right">Giá CTV</th>
+                    <th className="py-1 px-1.5 text-right">Giá lẻ</th>
+                    <th className="py-1 px-1.5 text-right text-amber-300/80">Giá SV</th>
+                    <th className="py-1 px-1.5 text-right text-rose-300/80">Giá KM</th>
+                    <th className="py-1 px-1.5 text-right text-yellow-300/80">USDT</th>
+                    <th className="py-1 px-1 text-center">Trạng thái</th>
+                    <th className="py-1 px-1 text-center">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -296,9 +300,18 @@ export const PricingDetailDrawer: React.FC<PricingDetailDrawerProps> = ({
                         </td>
 
                         <td
-                          className={`py-2.5 px-2 border-y text-right font-mono font-semibold text-rose-400 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                          className={`py-2.5 px-1.5 border-y text-right font-mono font-semibold text-rose-400 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
                         >
                           {formatCurrency(v.promo_price)}
+                        </td>
+
+                        <td
+                          className={`py-2.5 px-1.5 border-y text-right font-mono font-bold text-yellow-300 whitespace-nowrap tabular-nums transition-colors ${cellBase}`}
+                          title={`Quy đổi từ Giá lẻ (${formatCurrency(v.retail_price)})`}
+                        >
+                          {v.retail_price > 0 && usdtRate > 0
+                            ? `${(Math.ceil((v.retail_price / usdtRate) * 100) / 100).toFixed(2)} $`
+                            : "—"}
                         </td>
 
                         <td

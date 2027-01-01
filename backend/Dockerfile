@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
-# Backend Production Dockerfile (Node 22 Bookworm Slim + PostgreSQL Client 16)
+# Backend Production Dockerfile (Node 24 Bookworm Slim + PostgreSQL Client 16)
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 
 # Cài đặt postgresql-client-16 phục vụ sao lưu tự động Google Drive
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \

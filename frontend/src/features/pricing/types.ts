@@ -67,6 +67,8 @@ export interface PricingGroup {
   activeCount: number;
   minCtvPrice: number;
   minRetailPrice: number;
+  minStudentPrice: number;
+  minPromoPrice: number;
   minMarginPct: number;
   maxMarginPct: number;
   minProfitAmount: number;
@@ -85,6 +87,8 @@ export interface PricingProductGroup {
   totalOrders: number;
   minCtvPrice: number;
   minRetailPrice: number;
+  minStudentPrice: number;
+  minPromoPrice: number;
   minMarginPct: number;
   maxMarginPct: number;
   minProfitAmount: number;
