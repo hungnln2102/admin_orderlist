@@ -36,6 +36,7 @@ export interface PricingPageProps {
 export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) => {
   const notify = useNotification();
   const [isPackageManagerOpen, setIsPackageManagerOpen] = useState(false);
+  const [packageManagerProductId, setPackageManagerProductId] = useState<number | null>(null);
   const [items, setItems] = useState<PricingItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>("");
@@ -593,8 +594,12 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
       {/* Main Table Container (panel-3d) */}
       <CatalogPackageModal
         isOpen={isPackageManagerOpen}
-        onClose={() => setIsPackageManagerOpen(false)}
+        onClose={() => {
+          setIsPackageManagerOpen(false);
+          setPackageManagerProductId(null);
+        }}
         products={catalogProducts}
+        lockedProductId={packageManagerProductId}
         onChanged={() => {
           void fetchPricingData();
           void fetchCatalogProducts();
@@ -637,6 +642,10 @@ export const PricingPage: React.FC<PricingPageProps> = ({ embedded = false }) =>
         onLoadSupplierCosts={fetchSupplierCosts}
         formatCurrency={formatCurrency}
         usdtRate={usdtRate}
+        onOpenManagePackages={(prodId) => {
+          setPackageManagerProductId(prodId);
+          setIsPackageManagerOpen(true);
+        }}
         onOpenCreateForProduct={handleOpenCreateForProduct}
         onOpenSplitProductModal={(prodId) =>
           setMergeSplitState({ mode: "split", sourceProductId: prodId })

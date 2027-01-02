@@ -197,10 +197,10 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
           {isEdit ? <Pencil className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
         </div>
       }
-      title={isEdit ? "Sửa Sản Phẩm & Bảng Giá Niêm Yết" : "Tạo Sản Phẩm & Bảng Giá Mới"}
+      title={isEdit ? "Sửa Mốc Thời Hạn & Giá Niêm Yết" : "Tạo Sản Phẩm & Bảng Giá Mới"}
       subtitle={
         isEdit
-          ? "Điều chỉnh sản phẩm, gói, thời hạn và các bậc giá niêm yết"
+          ? "Chỉ điều chỉnh thời hạn, các bậc giá, mô tả và trạng thái của riêng mốc này"
           : "Chọn sản phẩm, gói, thời hạn, cấu hình NCC và các bậc giá bán"
       }
       footer={
@@ -236,9 +236,77 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
         <div className="lg:col-span-6 space-y-4">
           <div className="space-y-3.5 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/90">
             <div className="font-bold text-cyan-400 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-cyan-400" /> Thông Tin Sản phẩm, gói và thời hạn
+              <Tag className="w-3.5 h-3.5 text-cyan-400" />{" "}
+              {isEdit ? "Thông Tin Mốc Thời Hạn" : "Thông Tin Sản phẩm, gói và thời hạn"}
             </div>
 
+            {isEdit ? (
+              <div className="space-y-3">
+                {/* Tầng 1 khóa cứng (Read-only): không cho sửa nhầm thông tin tổng quan khi sửa mốc */}
+                <div className="rounded-xl bg-slate-900/90 border border-sky-400/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/30 font-bold">
+                      {productForm.product_name || "Sản phẩm"}
+                    </span>
+                    <span className="text-slate-500">›</span>
+                    <span className="font-bold text-white truncate">
+                      {productForm.package_name || "Gói sản phẩm"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-slate-300 text-[10.5px]">
+                      {productForm.category || "Khác"}
+                    </span>
+                  </div>
+                  <span className="text-[10.5px] text-slate-400 italic">
+                    Khóa tổng quan · Đổi tại nút Sửa tổng quan
+                  </span>
+                </div>
+
+                {/* Tầng 2: Chỉ sửa Thời hạn của riêng mốc này */}
+                <div>
+                  <label className="block text-slate-300 mb-1 font-semibold">Thời hạn *</label>
+                  <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
+                    <input
+                      aria-label="Số lượng thời hạn"
+                      type="number"
+                      min={1}
+                      max={2147483647}
+                      step={1}
+                      required
+                      value={productForm.duration_value ?? 1}
+                      onChange={(event) =>
+                        handleDurationChange(
+                          Number(event.target.value),
+                          productForm.duration_unit || "month"
+                        )
+                      }
+                      className="w-full min-w-0 bg-slate-900 border border-slate-700 focus:border-cyan-400 focus:outline-none rounded-xl px-3 py-2 text-white tabular-nums"
+                    />
+                    <CustomSelect
+                      value={productForm.duration_unit || "month"}
+                      onChange={(unit) =>
+                        handleDurationChange(
+                          productForm.duration_value || 1,
+                          unit as "day" | "month"
+                        )
+                      }
+                      options={[
+                        { value: "month", label: "Tháng" },
+                        { value: "day", label: "Ngày" },
+                      ]}
+                      size="sm"
+                      accent="cyan"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/90 border border-slate-800 px-3.5 py-2.5">
+                  <span className="text-xs text-slate-400">Tên mặt hàng hiển thị</span>
+                  <p className="font-bold text-cyan-300">
+                    {productForm.package_name?.trim() ? autoDisplayName : "Chọn gói và thời hạn"}
+                  </p>
+                </div>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* 1. Chọn Product chính */}
               <div>
@@ -403,6 +471,7 @@ export const PricingCreateEditModal: React.FC<PricingCreateEditModalProps> = ({
                 </p>
               </div>
             </div>
+            )}
           </div>
 
           {/* 4 & 5. Chọn NCC & Giá NCC */}

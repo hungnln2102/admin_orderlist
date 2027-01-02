@@ -1,8 +1,6 @@
 const warehouseService = require("../services/warehouseService");
 const { issueLaunchTicket, redeemLaunchTicket, LocalBrowserLaunchError } = require("../services/localBrowserLaunchService");
-const slotCostService = require("../services/slotCostService");
-const slotCostLogService = require("../services/slotCostLogService");
-const slotCostBackfillService = require("../services/slotCostBackfillService");
+const { getWarehouseRoiSummary } = require("../services/warehouseRoiService");
 const { getClientErrorMessage } = require("@/utils/clientError");
 
 const getWarehouseAccounts = async (req, res) => {
@@ -167,44 +165,13 @@ const deleteCatalogTag = async (req, res) => {
   }
 };
 
-const getSlotDailyLogs = async (req, res) => {
+const getWarehouseRoiSummaryHandler = async (_req, res) => {
   try {
-    const { packageId, importOrderId, date, fromDate, toDate, page, limit } = req.query || {};
-    const result = await slotCostLogService.listSlotDailyLogs({
-      packageId,
-      importOrderId,
-      date,
-      fromDate,
-      toDate,
-      page,
-      limit,
-    });
+    const result = await getWarehouseRoiSummary();
     return res.json(result);
   } catch (err) {
-    console.error("[WarehouseController] getSlotDailyLogs error:", err);
-    return res.status(500).json({ error: getClientErrorMessage(err, "Không thể tải lịch sử chi phí slot.") });
-  }
-};
-
-const calculateSlotDailyCosts = async (req, res) => {
-  try {
-    const { date, dryRun } = req.body || {};
-    const result = await slotCostService.calculateDailySlotCosts(date, { dryRun: Boolean(dryRun) });
-    return res.json({ success: true, message: "Tính toán chi phí slot hoàn tất!", data: result });
-  } catch (err) {
-    console.error("[WarehouseController] calculateSlotDailyCosts error:", err);
-    return res.status(500).json({ error: getClientErrorMessage(err, "Lỗi khi tính toán chi phí slot.") });
-  }
-};
-
-const backfillSlotDailyCosts = async (req, res) => {
-  try {
-    const { fromDate, toDate } = req.body || {};
-    const result = await slotCostBackfillService.backfillSlotCosts({ fromDate, toDate });
-    return res.json({ success: true, message: "Hồi tố chi phí slot hoàn tất!", data: result });
-  } catch (err) {
-    console.error("[WarehouseController] backfillSlotDailyCosts error:", err);
-    return res.status(500).json({ error: getClientErrorMessage(err, "Lỗi khi hồi tố chi phí slot.") });
+    console.error("[WarehouseController] getWarehouseRoiSummary error:", err);
+    return res.status(500).json({ error: getClientErrorMessage(err, "Không thể tải báo cáo tài chính kho.") });
   }
 };
 
@@ -259,9 +226,7 @@ module.exports = {
   getSystemProducts,
   renameCatalogTag,
   deleteCatalogTag,
-  getSlotDailyLogs,
-  calculateSlotDailyCosts,
-  backfillSlotDailyCosts,
+  getWarehouseRoiSummary: getWarehouseRoiSummaryHandler,
   syncOrderDate,
   toggleCatalogPackage,
   updateWarehouseSlotSessionState,

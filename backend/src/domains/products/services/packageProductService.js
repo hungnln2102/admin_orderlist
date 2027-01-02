@@ -230,35 +230,8 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
   }
 
   const todayStr = getVietnamDateString();
-  const pkgIds = linkedRows.map((r) => Number(r.id)).filter(Boolean);
-
-  let accumulatedMap = new Map();
-  let todayLogMap = new Map();
-
-  if (!usageOnly && pkgIds.length > 0) {
-    try {
-      const statsRows = await db(TABLES.PACKAGE_SLOT_DAILY_LOGS)
-        .whereIn("package_product_id", pkgIds)
-        .groupBy("package_product_id")
-        .select(
-          "package_product_id",
-          db.raw("COALESCE(SUM(vacant_cost), 0)::numeric as total_vacant_cost")
-        );
-      accumulatedMap = new Map(
-        statsRows.map((s) => [Number(s.package_product_id), Number(s.total_vacant_cost || 0)])
-      );
-
-      const todayRows = await db(TABLES.PACKAGE_SLOT_DAILY_LOGS)
-        .where("log_date", todayStr)
-        .whereIn("package_product_id", pkgIds)
-        .select("package_product_id", "import_order_code", "cost_per_slot_day", "vacant_slots", "vacant_cost");
-      todayLogMap = new Map(
-        todayRows.map((t) => [Number(t.package_product_id), t])
-      );
-    } catch (logErr) {
-      console.warn("[ProductService] Không thể tải thống kê package_slot_daily_logs:", logErr.message);
-    }
-  }
+  const accumulatedMap = new Map();
+  const todayLogMap = new Map();
 
   // Lấy các đơn nhập hàng MAVN khớp theo tài khoản (cả đơn active hôm nay và đơn mới nhất)
   let mavnOrderByAccount = new Map();

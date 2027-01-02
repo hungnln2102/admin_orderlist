@@ -37,7 +37,7 @@ const FixedCostList = lazy(() => import("./components/FixedCostList").then((modu
 const SavingsAndAssetsSection = lazy(() => import("./components/SavingsAndAssetsSection").then((module) => ({ default: module.SavingsAndAssetsSection })));
 const SavingGoalsSection = lazy(() => import("./components/SavingGoalsSection").then((module) => ({ default: module.SavingGoalsSection })));
 const PersonalFinanceBalanceLogSection = lazy(() => import("./components/PersonalFinanceBalanceLogSection").then((module) => ({ default: module.PersonalFinanceBalanceLogSection })));
-const WarehouseFinanceSection = lazy(() => import("./components/WarehouseFinanceSection").then((module) => ({ default: module.WarehouseFinanceSection })));
+const WarehouseFinanceRoiSection = lazy(() => import("./components/WarehouseFinanceRoiSection").then((module) => ({ default: module.WarehouseFinanceRoiSection })));
 export type FinanceTabKey =
   | "OVERVIEW"
   | "OBLIGATIONS"
@@ -415,7 +415,7 @@ export const FinanceHubPage: React.FC = () => {
           <span>Tài Sản &amp; Mục Tiêu</span>
         </button>
 
-        {/* Tab 4: Tài Chính Kho */}
+        {/* Tab 4: Tài Chính Kho (Hiệu Quả Nhập Hàng & Lãi/Lỗ Lũy Kế) */}
         <button
           onClick={() => setActiveTab("WAREHOUSE_FINANCE")}
           className={`px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap border ${
@@ -763,10 +763,10 @@ export const FinanceHubPage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 6: TÀI CHÍNH KHO (CHỈ THỂ HIỆN TÀI CHÍNH THEO CHỈ ĐẠO CỦA MASTER) */}
+          {/* TAB 4: TÀI CHÍNH KHO (LŨY KẾ NHẬP HÀNG & LÃI/LỖ TỪNG TÀI KHOẢN KHO) */}
           {activeTab === "WAREHOUSE_FINANCE" && (
             <div className="animate-in fade-in duration-200">
-              <WarehouseFinanceSection />
+              <WarehouseFinanceRoiSection />
             </div>
           )}
           </Suspense>

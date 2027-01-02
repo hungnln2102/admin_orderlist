@@ -30,6 +30,7 @@ interface PricingDetailDrawerProps {
   onLoadSupplierCosts: (variantId: number) => void;
   formatCurrency: (val: number) => string;
   usdtRate?: number;
+  onOpenManagePackages?: (productId: number | null) => void;
   onOpenCreateForProduct?: (product: PricingProductGroup) => void;
   onOpenSplitProductModal?: (productId: number) => void;
   onOpenQuickAddModal?: (group: PricingGroup) => void;
@@ -51,6 +52,7 @@ export const PricingDetailDrawer: React.FC<PricingDetailDrawerProps> = ({
   onLoadSupplierCosts,
   formatCurrency,
   usdtRate = 0,
+  onOpenManagePackages,
   onOpenCreateForProduct,
   onOpenSplitProductModal,
   onOpenQuickAddModal,
@@ -195,6 +197,17 @@ export const PricingDetailDrawer: React.FC<PricingDetailDrawerProps> = ({
               </button>
             );
           })}
+          {onOpenManagePackages && product.productId && (
+            <button
+              type="button"
+              onClick={() => onOpenManagePackages(product.productId)}
+              className="ml-auto inline-flex items-center gap-1 rounded-[10px] border border-amber-400/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 transition hover:border-amber-400/55 hover:bg-amber-500/20 active:scale-95 cursor-pointer shrink-0 self-center"
+              title={`Sửa các gói thuộc ${product.productName}`}
+            >
+              <Pencil className="h-3 w-3" />
+              <span>Sửa gói</span>
+            </button>
+          )}
         </div>
 
         {/* 2. Floating 3D Duration Comparison Cards */}
