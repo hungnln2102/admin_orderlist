@@ -3,10 +3,10 @@ import {
   ChevronDown,
   ChevronRight,
   Edit2,
+  ExternalLink,
   Eye,
   LayoutGrid,
   List,
-  LogIn,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -61,6 +61,7 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
   const notification = useNotification();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
+  const [selectedTag, setSelectedTag] = useState<string>("");
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [openingBrowserId, setOpeningBrowserId] = useState<number | null>(null);
   const [slotSearchByPkg, setSlotSearchByPkg] = useState<Record<number, string>>({});
@@ -74,6 +75,7 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
   useEffect(() => {
     if (isOpen) {
       setStatusFilter(initialStatusFilter || "all");
+      setSelectedTag("");
       setSearch("");
     }
   }, [isOpen, categoryName, initialStatusFilter]);
@@ -139,6 +141,18 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
     []
   );
 
+  const availableTags = useMemo(() => {
+    const tagSet = new Set<string>();
+    for (const item of items) {
+      if (item.category.toLowerCase() !== categoryName.toLowerCase()) continue;
+      for (const tag of item.variantTags || []) {
+        const clean = tag.trim();
+        if (clean) tagSet.add(clean);
+      }
+    }
+    return Array.from(tagSet).sort((a, b) => a.localeCompare(b, "vi"));
+  }, [items, categoryName]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
@@ -152,22 +166,29 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
         const isLow = avail !== null ? avail === 1 : item.status === "warning";
         if (!isLow) return false;
       }
+      if (selectedTag) {
+        const hasTag = (item.variantTags || []).some(
+          (t) => t.trim().toLowerCase() === selectedTag.toLowerCase()
+        );
+        if (!hasTag) return false;
+      }
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
+        (item.variantTags || []).some((t) => t.toLowerCase().includes(q)) ||
         item.accountInfo.toLowerCase().includes(q) ||
         (item.storageAccountInfo || "").toLowerCase().includes(q) ||
         (item.note || "").toLowerCase().includes(q)
       );
     });
-  }, [items, categoryName, search, statusFilter]);
+  }, [items, categoryName, search, statusFilter, selectedTag]);
 
   useEffect(() => {
     if (!isOpen) return;
     setExpandedId(filteredItems.length > 0 ? filteredItems[0].id : null);
     // Chỉ tự mở gói đầu tiên khi mở drawer, đổi loại gói, đổi bộ lọc hoặc từ khóa tìm kiếm
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, categoryName, statusFilter, search]);
+  }, [isOpen, categoryName, statusFilter, selectedTag, search]);
 
   useEffect(() => {
     if (expandedId !== null && !filteredItems.some((i) => i.id === expandedId)) {
@@ -231,7 +252,7 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
         <SearchInput
           value={search}
           onChange={setSearch}
-          placeholder={`Tìm tên gói, email tài khoản ${categoryName}...`}
+          placeholder={`Tìm tên gói, tag, email tài khoản ${categoryName}...`}
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SegmentedControl
@@ -249,6 +270,38 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
             gói
           </span>
         </div>
+        {availableTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedTag("")}
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                selectedTag === ""
+                  ? "bg-sky-500/20 text-sky-200 border-sky-400/45"
+                  : "bg-white/[0.04] text-slate-400 border-white/10 hover:text-slate-200 hover:border-white/20"
+              }`}
+            >
+              Tất cả tag
+            </button>
+            {availableTags.map((tag) => {
+              const active = selectedTag.toLowerCase() === tag.toLowerCase();
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setSelectedTag(active ? "" : tag)}
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-indigo-500/25 text-indigo-200 border-indigo-400/50"
+                      : "bg-white/[0.04] text-slate-300 border-white/10 hover:bg-indigo-500/15 hover:text-indigo-200 hover:border-indigo-400/35"
+                  }`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Package Accordion Cards */}
@@ -354,6 +407,18 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
                         <span className="text-sm font-bold text-white truncate">
                           {item.name}
                         </span>
+                        {item.variantTags && item.variantTags.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {item.variantTags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 text-indigo-200 border border-indigo-400/35"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {isFull ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-400/30">
                             Hết slot
@@ -378,12 +443,20 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
                             e.stopPropagation();
                             void handleLaunchBrowser(item);
                           }}
-                          title="Mở trình duyệt đăng nhập tài khoản"
-                          className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-[11px] font-semibold text-sky-200 disabled:opacity-50 cursor-pointer transition-colors"
+                          title={
+                            item.isAuthenticated
+                              ? "Mở profile trình duyệt (Đã đăng nhập)"
+                              : "Mở profile trình duyệt (Chưa đăng nhập)"
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 cursor-pointer transition-colors ${
+                            item.isAuthenticated
+                              ? "border-sky-400/55 bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 shadow-[0_0_12px_rgba(56,189,248,0.22)]"
+                              : "border-slate-600/45 bg-slate-800/60 hover:bg-slate-700/60 text-slate-400 hover:text-slate-300"
+                          }`}
                         >
-                          <LogIn className="w-3 h-3" />
+                          <ExternalLink className="w-3 h-3" />
                           <span>
-                            {openingBrowserId === item.id ? "Đang mở..." : "Đăng nhập"}
+                            {openingBrowserId === item.id ? "Đang mở..." : "Mở profile"}
                           </span>
                         </button>
                       )}
