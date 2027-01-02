@@ -42,14 +42,19 @@ test("Adobe manual profiles recover unavailable service on partial save and lega
   await warehouse.updateWarehouseServiceSlot(slot.id, { profileName: " " });
   assert.equal((await raw()).status, "UNAVAILABLE");
 
-  // Legacy raw UNAVAILABLE must present effective availability even with package linkage.
+  // Legacy raw UNAVAILABLE presents effective availability before package linkage,
+  // and transitions to IN_USE once linked to a package while keeping raw UNAVAILABLE.
   await db(TABLES.ACCOUNT_SLOTS).where("id", slot.id).update({ profile_name: "Legacy Profile", status_check_enabled: false });
+  const [unlinkedLegacy] = await load();
+  assert.equal(unlinkedLegacy.status, "AVAILABLE");
+  assert.equal((await raw()).status, "UNAVAILABLE");
+
   await db(TABLES.PACKAGE_PRODUCT).insert({
     account_id: account.id, product_name_id: slot.name_id || (await raw()).name_id,
     account_slot_id: slot.id,
   });
-  const [legacy] = await load();
-  assert.equal(legacy.status, "AVAILABLE");
+  const [linkedLegacy] = await load();
+  assert.equal(linkedLegacy.status, "IN_USE");
   assert.equal((await raw()).status, "UNAVAILABLE");
 
   const other = await warehouse.addServiceSlotToAccount(account.id, {
