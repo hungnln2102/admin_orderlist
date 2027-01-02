@@ -10,8 +10,8 @@ const digest = (rows) => createHash('sha256').update(JSON.stringify(rows.map((ro
 const SLOT_SYNC_MIGRATION = '20270102000002_sync_account_slot_status_with_packages.js';
 
 async function hasMigration(trx, name) {
-  if (!(await trx.raw('SELECT to_regclass(?) AS t', ['public.knex_migrations'])).rows[0].t) return false;
-  return Boolean(await trx('knex_migrations').where({ name }).first());
+  if (!(await trx.raw('SELECT to_regclass(?) AS t', ['public.knex_migrations_v2'])).rows[0].t) return false;
+  return Boolean(await trx('knex_migrations_v2').where({ name }).first());
 }
 
 async function accountSlotsNormalized(trx) {
