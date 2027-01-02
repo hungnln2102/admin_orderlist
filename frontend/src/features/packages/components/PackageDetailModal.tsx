@@ -132,7 +132,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({ item, on
     if (item.status === "expired" || item.usedSlots >= item.totalSlots) {
       return (
         <span className="text-[11px] px-2.5 py-1 rounded-full font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-          ĐÃ ĐẦY / HẾT HẠN
+          HẾT SLOT
         </span>
       );
     }

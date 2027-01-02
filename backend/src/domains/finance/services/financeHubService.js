@@ -640,16 +640,14 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
   const grandTotalAssets = shopBalanceTotal + personalSavingsTotal + personalCashBankTotal + personalInvestmentsTotal + personalDebtReceivableTotal;
 
   // Tổng nghĩa vụ nợ: Loại bỏ công nợ NCC theo chỉ thị Master (NCC đã ghi nhận trong chi phí đơn hàng/COGS)
-  // Chỉ ghi nhận 2 mục: Nợ & Trả Góp và Chi Phí Cố Định CHƯA THANH TOÁN (khoản đã trả thì nghĩa vụ = 0, chống double-counting)
+  // Shop gánh toàn bộ nghĩa vụ: Trả góp còn lại + Nợ phải trả (Thấu chi, Thẻ tín dụng...) + Chi Phí Cố Định CHƯA THANH TOÁN
   const totalDebtAndInstallments = totalInstallmentsRemainingDebt + personalDebtPayableTotal;
-  const shopLiabilities = totalInstallmentsRemainingDebt + unpaidFixedCostsTotal;
   const totalLiabilities = totalDebtAndInstallments + unpaidFixedCostsTotal;
 
-  // Tài sản ròng chuẩn mực: Tổng tài sản thực có - Tổng nghĩa vụ nợ
+  // Tài sản ròng chuẩn mực: Tổng tài sản Shop thực có (SHOP + USDT) - Toàn bộ nghĩa vụ nợ Shop phải gánh
   // Không cộng thêm lợi nhuận tích lũy vì tiền lãi đơn hàng đã nằm trong số dư ngân hàng Shop (chống double-counting)
-  const netWorthBase = totalShopAssets - shopLiabilities;
+  const netWorth = totalShopAssets - totalLiabilities;
   const monthlyObligations = monthlyDebtBurden + unpaidFixedCostsTotal;
-  const baseNetWorth = netWorthBase;
 
   let cumulativeProfit = 0;
   let rollingBalance = 0; // Số dư nợ gối đầu: âm nghĩa là nợ đọng, dương nghĩa là thặng dư
@@ -688,7 +686,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     // Cập nhật rolling balance: nhận lãi hôm nay trừ đi định mức ngày hôm nay
     rollingBalance += (todayProfit - dailyBurden);
 
-    const dayNetWorth = netWorthBase + cumulativeProfit;
+    const dayNetWorth = netWorth;
 
     if (!breakEvenDay && cumulativeProfit >= breakEvenTarget && breakEvenTarget > 0) {
       breakEvenDay = d;
@@ -720,6 +718,19 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     });
   }
 
+  // Neo đường sparkline dayNetWorth theo mốc Tài sản ròng hiện tại (tránh cộng trùng cumulativeProfit vào số dư hiện có)
+  let observedCumulativeProfit = 0;
+  for (let i = chartData.length - 1; i >= 0; i--) {
+    if (!chartData[i].isFuture) {
+      observedCumulativeProfit = chartData[i].cumulativeProfit;
+      break;
+    }
+  }
+  const periodStartNetWorth = netWorth - observedCumulativeProfit;
+  for (let i = 0; i < chartData.length; i++) {
+    chartData[i].dayNetWorth = periodStartNetWorth + chartData[i].cumulativeProfit;
+  }
+
   const todayPoint = chartData.find((d) => d.dateStr === todayVNStr);
   const isDateInRange = Boolean(todayPoint);
   const currentRollingBalance = isDateInRange
@@ -742,9 +753,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     chartData,
   };
 
-  // 6. Tài sản ròng chuẩn mực kế toán (Balance Sheet Net Worth):
-  // Tài sản ròng = Tổng tài sản thực có - Tổng nghĩa vụ nợ (triệt tiêu double-counting lợi nhuận theo chỉ thị Master)
-  const netWorth = totalShopAssets - shopLiabilities;
+  // 6. Nhật ký nghĩa vụ đã thanh toán trong kỳ
 
   const logCols = COLS.DEBT_PAYMENT_LOGS;
   const paidObligationsRow = await db(TABLES.DEBT_PAYMENT_LOGS)
@@ -786,7 +795,7 @@ async function getFinanceSummary(targetMonth, startDate, endDate, period = "mont
     netWorth: {
       netWorth,
       totalAssets: totalShopAssets,
-      totalLiabilities: shopLiabilities,
+      totalLiabilities,
       breakdown: {
         shopBalanceTotal,
         personalSavingsTotal,

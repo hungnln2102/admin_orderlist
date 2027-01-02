@@ -188,18 +188,14 @@ export const getSlotStatusMeta = (srv: WarehouseServiceSlot): SlotStatusMeta => 
     };
   }
 
-  const usage = srv.package_usage;
-  const hasUsage = usage && usage.total > 0;
-  const ratio = hasUsage ? `${usage.used}/${usage.total}` : "Dùng";
-
   return {
     chipClass: isWarning
       ? "bg-amber-500/10 border-amber-400/30 text-slate-100"
       : "bg-sky-500/10 border-sky-400/25 text-slate-100",
     badgeClass: "bg-sky-500/15 text-sky-200 border-sky-400/30",
-    shortStat: ratio,
-    shortStatClass: hasUsage ? "font-mono text-sky-300 tabular-nums" : "text-slate-400",
-    fullLabel: hasUsage ? `Đang dùng · ${ratio}` : "Đang sử dụng",
+    shortStat: "Đang dùng",
+    shortStatClass: "text-sky-300",
+    fullLabel: "Đang sử dụng",
     isExpiredOrWarning: isWarning,
   };
 };

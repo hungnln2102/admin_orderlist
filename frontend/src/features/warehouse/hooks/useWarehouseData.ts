@@ -298,7 +298,8 @@ export function useWarehouseData() {
   const deleteAccount = useCallback(
     async (acc: WarehouseAccountItem) => {
       const res = await fetch(`/api/warehouse/${acc.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Lỗi xóa tài khoản");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || data?.message || "Lỗi xóa tài khoản");
       notification.success("Đã xóa tài khoản kho thành công!");
       await invalidateAndReload();
     },

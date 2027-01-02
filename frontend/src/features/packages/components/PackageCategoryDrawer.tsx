@@ -6,6 +6,7 @@ import {
   Eye,
   LayoutGrid,
   List,
+  LogIn,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import {
   SegmentedControl,
   SlideOverDrawer,
 } from "@/shared/components";
+import { useNotification } from "@/shared/context/NotificationContext";
 import { formatDate, formatVND } from "@/shared/utils/format";
 import type { CategorySummary, PackageItem } from "../types";
 import {
@@ -56,9 +58,11 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
   onDeleteItem,
   onOpenChromeDrawer,
 }) => {
+  const notification = useNotification();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [openingBrowserId, setOpeningBrowserId] = useState<number | null>(null);
   const [slotSearchByPkg, setSlotSearchByPkg] = useState<Record<number, string>>({});
   const [slotViewByPkg, setSlotViewByPkg] = useState<
     Record<number, "auto" | "grid" | "list">
@@ -73,6 +77,53 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
       setSearch("");
     }
   }, [isOpen, categoryName, initialStatusFilter]);
+
+  const handleLaunchBrowser = useCallback(
+    async (item: PackageItem) => {
+      if (!item.accountId || !item.warehouseSlotId || openingBrowserId !== null) return;
+      setOpeningBrowserId(item.id);
+      const viewer = window.open("", "_blank");
+      if (viewer) viewer.opener = null;
+      try {
+        const res = await fetch(
+          `/api/warehouse/accounts/${item.accountId}/slots/${item.warehouseSlotId}/browser-session`,
+          {
+            method: "POST",
+            credentials: "include",
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "Không thể mở trình duyệt máy chủ.");
+        const url = new URL(data.viewerUrl, window.location.origin);
+        if (
+          url.origin !== window.location.origin ||
+          !url.pathname.startsWith(`/api/warehouse/browser-viewer/${item.accountId}/`)
+        ) {
+          throw new Error("Đường dẫn trình duyệt không hợp lệ.");
+        }
+        if (viewer && !viewer.closed) {
+          viewer.location.replace(url.href);
+        } else {
+          notification.confirm({
+            title: "Mở trình duyệt máy chủ",
+            message: "Bấm mở trình duyệt để kết nối vào phiên đã chuẩn bị.",
+            confirmText: "Mở trình duyệt",
+            onConfirm: () => {
+              window.open(url.href, "_blank", "noopener,noreferrer");
+            },
+          });
+        }
+      } catch (e) {
+        viewer?.close();
+        notification.error(
+          e instanceof Error ? e.message : "Không thể mở trình duyệt."
+        );
+      } finally {
+        setOpeningBrowserId(null);
+      }
+    },
+    [notification, openingBrowserId]
+  );
 
   const handleMembersChange = useCallback(
     (packageId: number, members: GoogleOneMemberUsage[]) => {
@@ -95,12 +146,10 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
       const avail =
         item.usedSlots == null ? null : Math.max(0, item.totalSlots - item.usedSlots);
       if (statusFilter === "out") {
-        const isOut =
-          item.status === "expired" || (avail !== null && avail === 0);
+        const isOut = avail !== null ? avail === 0 : item.status === "expired";
         if (!isOut) return false;
       } else if (statusFilter === "low") {
-        const isLow =
-          item.status === "warning" || (avail !== null && avail <= 1);
+        const isLow = avail !== null ? avail === 1 : item.status === "warning";
         if (!isLow) return false;
       }
       if (!q) return true;
@@ -305,13 +354,13 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
                         <span className="text-sm font-bold text-white truncate">
                           {item.name}
                         </span>
-                        {item.status === "expired" ? (
+                        {isFull ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-400/30">
-                            Hết hạn
+                            Hết slot
                           </span>
-                        ) : item.status === "warning" ? (
+                        ) : availSlots !== null && availSlots <= 1 ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">
-                            Sắp hết
+                            Sắp hết slot
                           </span>
                         ) : null}
                       </div>
@@ -320,15 +369,34 @@ export const PackageCategoryDrawer: React.FC<PackageCategoryDrawerProps> = ({
                       </div>
                     </div>
 
-                    <span
-                      className={`shrink-0 px-2.5 py-1 rounded-full font-mono text-[11px] font-bold border ${
-                        isFull
-                          ? "bg-rose-500/15 text-rose-300 border-rose-400/30"
-                          : "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
-                      }`}
-                    >
-                      {item.usedSlots ?? 0} DÙNG / {availSlots ?? 0} TRỐNG
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {item.accountId && item.warehouseSlotId && (
+                        <button
+                          type="button"
+                          disabled={openingBrowserId === item.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleLaunchBrowser(item);
+                          }}
+                          title="Mở trình duyệt đăng nhập tài khoản"
+                          className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-[11px] font-semibold text-sky-200 disabled:opacity-50 cursor-pointer transition-colors"
+                        >
+                          <LogIn className="w-3 h-3" />
+                          <span>
+                            {openingBrowserId === item.id ? "Đang mở..." : "Đăng nhập"}
+                          </span>
+                        </button>
+                      )}
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-bold border ${
+                          isFull
+                            ? "bg-rose-500/15 text-rose-300 border-rose-400/30"
+                            : "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                        }`}
+                      >
+                        {item.usedSlots ?? 0} DÙNG / {availSlots ?? 0} TRỐNG
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1.5 border-t border-white/[0.06] pl-6">

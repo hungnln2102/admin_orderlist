@@ -86,9 +86,10 @@ const listWarehouseAccounts = async () => {
     const hasLinkedPackage = linkedSlotIds.has(Number(srv.id));
     let status = effectiveSlotStatus(srv, srv.display_name);
     const manualProfile = isAdobeManualProfileAvailable(srv, srv.display_name);
-    if (!manualProfile) {
-      if (hasLinkedPackage) status = "IN_USE";
-      else if (srv[COLS.PRODUCT_NAMES.IS_PACKAGE]) status = "AVAILABLE";
+    if (hasLinkedPackage) {
+      status = "IN_USE";
+    } else if (!manualProfile) {
+      if (srv[COLS.PRODUCT_NAMES.IS_PACKAGE]) status = "AVAILABLE";
       else if (status === "UNAVAILABLE") status = "IN_USE";
     }
     const rawSessionState = typeof srv[SS.SESSION_AUTH_STATE] === "string"
@@ -291,6 +292,36 @@ const deleteWarehouseAccount = async (id) => {
   if (!stockId) throw new Error("ID tài khoản kho không hợp lệ!");
 
   return await withTransaction(async (trx) => {
+    const slotIds = (
+      await trx(TABLES.STOCK_SERVICES).where("account_id", stockId).pluck("id")
+    ).map(Number);
+
+    if (slotIds.length > 0) {
+      const Q = COLS.WAREHOUSE_ALLOCATIONS;
+      const todayVN = getVietnamDateString();
+      const activeAllocs = await trx(TABLES.WAREHOUSE_ALLOCATIONS)
+        .whereIn(Q.SOURCE_ID, slotIds)
+        .whereNull(Q.RELEASED_AT)
+        .andWhere(function () {
+          this.whereNull(Q.EXPIRES_AT).orWhere(Q.EXPIRES_AT, ">=", todayVN);
+        })
+        .select(Q.ID, Q.ORDER_CODE);
+
+      if (activeAllocs.length > 0) {
+        const sampleCodes = activeAllocs
+          .map((a) => a[Q.ORDER_CODE])
+          .filter(Boolean)
+          .slice(0, 3)
+          .join(", ");
+        throw new Error(
+          `Không thể xóa tài khoản vì vẫn còn ${activeAllocs.length} phân bổ đang hiệu lực${sampleCodes ? ` (${sampleCodes})` : ""}.`
+        );
+      }
+
+      // Dọn các bản ghi phân bổ cũ (đã giải phóng hoặc đã hết hạn) trước khi xóa slot (FK ON DELETE RESTRICT)
+      await trx(TABLES.WAREHOUSE_ALLOCATIONS).whereIn(Q.SOURCE_ID, slotIds).del();
+    }
+
     await trx(TABLES.STOCK_SERVICES).where("account_id", stockId).del();
     const deletedCount = await trx(TABLES.PRODUCT_KEYS).where("id", stockId).del();
     return { success: true, deleted: deletedCount > 0 };
@@ -354,12 +385,17 @@ const listCatalogItems = async () => {
     )
     .orderBy("pn.id", "asc");
 
-  const accountStats = await db(TABLES.STOCK_SERVICES)
-    .select("name_id")
-    .select(db.raw("COUNT(DISTINCT account_id) AS total_accounts"))
-    .select(db.raw("COUNT(DISTINCT CASE WHEN status = 'AVAILABLE' THEN account_id END) AS in_stock_accounts"))
-    .select(db.raw("COUNT(DISTINCT CASE WHEN status = 'RESERVED' THEN account_id END) AS reserved_accounts"))
-    .groupBy("name_id");
+  const packageSlotColumn = COLS.PACKAGE_PRODUCT.ACCOUNT_SLOT_ID;
+  const accountStats = await db(`${TABLES.STOCK_SERVICES} as ss`)
+    .select("ss.name_id")
+    .select(db.raw("COUNT(DISTINCT ss.account_id) AS total_accounts"))
+    .select(
+      db.raw(
+        `COUNT(DISTINCT CASE WHEN ss.status = 'AVAILABLE' AND NOT EXISTS (SELECT 1 FROM ${TABLES.PACKAGE_PRODUCT} pp WHERE pp.${packageSlotColumn} = ss.id) THEN ss.account_id END) AS in_stock_accounts`
+      )
+    )
+    .select(db.raw("COUNT(DISTINCT CASE WHEN ss.status = 'RESERVED' THEN ss.account_id END) AS reserved_accounts"))
+    .groupBy("ss.name_id");
 
   const variantStats = await db(TABLES.STOCK_SERVICES)
     .select("name_id", "variant_tag")

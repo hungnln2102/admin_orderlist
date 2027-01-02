@@ -193,6 +193,28 @@ const deleteWarehouseServiceSlot = async (slotId) => {
       throw new Error(`Không tìm thấy slot dịch vụ với ID ${numericSlotId}`);
     }
 
+    const Q = COLS.WAREHOUSE_ALLOCATIONS;
+    const todayVN = getVietnamDateString();
+    const activeAllocs = await trx(TABLES.WAREHOUSE_ALLOCATIONS)
+      .where(Q.SOURCE_ID, numericSlotId)
+      .whereNull(Q.RELEASED_AT)
+      .andWhere(function () {
+        this.whereNull(Q.EXPIRES_AT).orWhere(Q.EXPIRES_AT, ">=", todayVN);
+      })
+      .select(Q.ID, Q.ORDER_CODE);
+
+    if (activeAllocs.length > 0) {
+      const sampleCodes = activeAllocs
+        .map((a) => a[Q.ORDER_CODE])
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(", ");
+      throw new Error(
+        `Không thể xóa dịch vụ vì vẫn còn ${activeAllocs.length} phân bổ đang hiệu lực${sampleCodes ? ` (${sampleCodes})` : ""}.`
+      );
+    }
+
+    await trx(TABLES.WAREHOUSE_ALLOCATIONS).where(Q.SOURCE_ID, numericSlotId).del();
     await trx(TABLES.STOCK_SERVICES).where("id", numericSlotId).del();
 
     const remainingCount = await trx(TABLES.STOCK_SERVICES)

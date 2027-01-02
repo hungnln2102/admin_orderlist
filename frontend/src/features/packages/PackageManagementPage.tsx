@@ -138,8 +138,8 @@ export const PackageManagementPage: React.FC<PackageManagementPageProps> = ({
       const catItems = packageItems.filter((item) => item.category.toLowerCase() === cat.toLowerCase());
       const total = catItems.length;
       const linkedItems = catItems.filter((i) => i.status !== "unlinked");
-      const low = linkedItems.filter((i) => i.status === "warning" || (i.totalSlots - i.usedSlots) <= 1).length;
-      const out = linkedItems.filter((i) => i.status === "expired" || i.usedSlots >= i.totalSlots).length;
+      const low = linkedItems.filter((i) => Math.max(0, i.totalSlots - i.usedSlots) === 1).length;
+      const out = linkedItems.filter((i) => i.usedSlots >= i.totalSlots).length;
       const catObj = categoriesList.find((c) => c.name.toLowerCase() === cat.toLowerCase());
       return { name: cat, total, low, out, requiresStorage: catObj?.requiresStorage };
     });

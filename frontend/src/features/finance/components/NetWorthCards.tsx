@@ -90,12 +90,14 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
   const debtRatioNum = metrics.totalAssets > 0
     ? (metrics.totalLiabilities / metrics.totalAssets) * 100
     : (metrics.totalLiabilities > 0 ? 100 : 0);
-  const debtRatio = debtRatioNum.toFixed(2);
+  const debtRatioLabel = debtRatioNum > 200
+    ? `${(debtRatioNum / 100).toFixed(1)}x`
+    : `${debtRatioNum.toFixed(1)}%`;
   const debtBadge = (metrics.totalAssets <= 0 && metrics.totalLiabilities > 0) || debtRatioNum > 80
-    ? { label: `Rủi ro cao (${debtRatio}%)`, className: "bg-rose-500/15 text-rose-300 border-rose-500/30" }
+    ? { label: `Rủi ro cao (${debtRatioLabel})`, className: "bg-rose-500/15 text-rose-300 border-rose-500/30" }
     : debtRatioNum >= 50
-    ? { label: `Cảnh báo (${debtRatio}%)`, className: "bg-amber-500/15 text-amber-300 border-amber-500/30" }
-    : { label: `An toàn (${debtRatio}%)`, className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" };
+    ? { label: `Cảnh báo (${debtRatioLabel})`, className: "bg-amber-500/15 text-amber-300 border-amber-500/30" }
+    : { label: `An toàn (${debtRatioLabel})`, className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" };
 
   const observedPoints = chartData.filter((p) => !p.isFuture);
   const rollingSpark = buildSparklinePaths(observedPoints.map((p) => p.dayNetWorth ?? p.rollingBalance));
@@ -124,7 +126,71 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
   return (
     <div className="space-y-4">
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Tóm tắt tài sản ròng và sức khỏe tài chính">
-        {/* 1. Tài Sản Ròng */}
+        {/* 1. Tổng Tài Sản Shop */}
+        <GlassCard
+          glow="cyan"
+          className="group !p-4 flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="icon-3d-pedestal icon-3d-sky w-8 h-8 rounded-xl shrink-0">
+                  <Wallet className="w-4 h-4" />
+                </div>
+                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">
+                  Tổng Tài Sản Shop
+                </span>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                Khả dụng
+              </span>
+            </div>
+            <div className="text-2xl font-black font-mono tabular-nums text-white tracking-tight my-1">
+              {formatVND(metrics.totalAssets)}
+            </div>
+          </div>
+
+          <SparklineSvg
+            id="nw-spark-assets"
+            spark={revenueSpark}
+            stroke="#38bdf8"
+          />
+        </GlassCard>
+
+        {/* 2. Tổng Nghĩa Vụ Nợ */}
+        <GlassCard
+          glow="rose"
+          className="group !p-4 flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="icon-3d-pedestal icon-3d-rose w-8 h-8 rounded-xl shrink-0">
+                  <CreditCard className="w-4 h-4" />
+                </div>
+                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">
+                  Tổng Nghĩa Vụ Nợ
+                </span>
+              </div>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums border shrink-0 ${debtBadge.className}`}>
+                {debtBadge.label}
+              </span>
+            </div>
+            <div className="text-2xl font-black font-mono tabular-nums text-rose-300 tracking-tight my-1">
+              {formatVND(metrics.totalLiabilities)}
+            </div>
+          </div>
+
+          <SparklineSvg
+            id="nw-spark-debt"
+            spark={deficitSpark}
+            stroke="#fb7185"
+            fill={false}
+            dashed
+          />
+        </GlassCard>
+
+        {/* 3. Tài Sản Ròng (Shop) */}
         <GlassCard
           glow={isNetPositive ? "emerald" : "rose"}
           className="group !p-4 flex flex-col justify-between"
@@ -165,7 +231,7 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
           />
         </GlassCard>
 
-        {/* 2. Lợi Nhuận Ròng (Net Profit) */}
+        {/* 4. Lợi Nhuận Ròng (Kỳ này) */}
         <GlassCard
           glow={isProfitPositive ? "emerald" : "rose"}
           className="group !p-4 flex flex-col justify-between"
@@ -177,7 +243,7 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
                   {isProfitPositive ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
                 </div>
                 <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">
-                  Lợi Nhuận Ròng (Net Profit)
+                  Lợi Nhuận Ròng (Kỳ này)
                 </span>
               </div>
               <span
@@ -203,70 +269,6 @@ export const NetWorthCards: React.FC<Props> = ({ metrics, breakEven, chartData =
             id="nw-spark-profit"
             spark={profitSpark}
             stroke={isProfitPositive ? "#10b981" : "#f43f5e"}
-          />
-        </GlassCard>
-
-        {/* 3. Tổng Tài Sản Shop */}
-        <GlassCard
-          glow="cyan"
-          className="group !p-4 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="icon-3d-pedestal icon-3d-sky w-8 h-8 rounded-xl shrink-0">
-                  <Wallet className="w-4 h-4" />
-                </div>
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">
-                  Tổng Tài Sản Shop
-                </span>
-              </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
-                Khả dụng
-              </span>
-            </div>
-            <div className="text-2xl font-black font-mono tabular-nums text-white tracking-tight my-1">
-              {formatVND(metrics.totalAssets)}
-            </div>
-          </div>
-
-          <SparklineSvg
-            id="nw-spark-assets"
-            spark={revenueSpark}
-            stroke="#38bdf8"
-          />
-        </GlassCard>
-
-        {/* 4. Tổng Nghĩa Vụ Nợ Shop */}
-        <GlassCard
-          glow="rose"
-          className="group !p-4 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="icon-3d-pedestal icon-3d-rose w-8 h-8 rounded-xl shrink-0">
-                  <CreditCard className="w-4 h-4" />
-                </div>
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider truncate">
-                  Tổng Nghĩa Vụ Nợ Shop
-                </span>
-              </div>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums border shrink-0 ${debtBadge.className}`}>
-                {debtBadge.label}
-              </span>
-            </div>
-            <div className="text-2xl font-black font-mono tabular-nums text-rose-300 tracking-tight my-1">
-              {formatVND(metrics.totalLiabilities)}
-            </div>
-          </div>
-
-          <SparklineSvg
-            id="nw-spark-debt"
-            spark={deficitSpark}
-            stroke="#fb7185"
-            fill={false}
-            dashed
           />
         </GlassCard>
       </section>

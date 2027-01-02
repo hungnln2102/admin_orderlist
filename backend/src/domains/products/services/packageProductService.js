@@ -510,7 +510,7 @@ const getPackageProducts = async ({ connection = db, productNameId = null, usage
           expiredAt: r.warehouse_expired_at ? getVietnamDateString(r.warehouse_expired_at) : null,
           note: r.package_note || "",
           matchRule: r.match_rule || "information",
-          status: usedSlots >= totalSlots ? "expired" : usedSlots > 0 ? "warning" : "active",
+          status: usedSlots >= totalSlots ? "expired" : (totalSlots - usedSlots) <= 1 ? "warning" : "active",
           slotAssignments,
           costPerSlotDay,
           vacantSlots: Math.max(0, totalSlots - usedSlots),
@@ -1082,7 +1082,7 @@ const updatePackageProduct = async (id, payload) => withTransaction(async (trx) 
     expiredAt: payload.expiredAt || null,
     note: updated.package_note || "",
     matchRule: updated.match_rule || "information",
-    status: usedSlots >= updated.slot ? "expired" : "active",
+    status: usedSlots >= updated.slot ? "expired" : (updated.slot - usedSlots) <= 1 ? "warning" : "active",
   };
 
   await publishEventInTrx(trx, { eventName: EVENTS.PACKAGE_PRODUCT_UPDATED, aggregateType: "PRODUCT", aggregateId: resultItem.id, source: "PRODUCT", payload: resultItem });
